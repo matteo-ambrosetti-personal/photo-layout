@@ -1,0 +1,170 @@
+import { useCallback, useRef } from 'react';
+import type { Box } from '../../model/geometry';
+import type { Rect } from '../../model/types';
+import { useProjectStore } from '../../store/projectStore';
+import { create } from 'zustand';
+
+export type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+
+export interface SnapTargets {
+  xs: number[];
+  ys: number[];
+}
+
+/** Snap guides currently shown (in region-local mm). */
+export const useSnapLines = create<{ lines: { axis: 'x' | 'y'; pos: number; regionKey: string }[]; set(l: { axis: 'x' | 'y'; pos: number; regionKey: string }[]): void }>((set) => ({
+  lines: [],
+  set: (lines) => set({ lines }),
+}));
+
+const MIN_MM = 8;
+
+/**
+ * Moves or resizes a rectangle (in region-local mm) and snaps its edges and
+ * centre to the given targets. Returns the new box and the snap lines hit.
+ */
+export function editBox(start: Box, handle: Handle, dx: number, dy: number, region: { w: number; h: number }, targets: SnapTargets, threshold: number, keepAspect = false): { box: Box; snaps: { axis: 'x' | 'y'; pos: number }[] } {
+  let { x, y, w, h } = start;
+  const snaps: { axis: 'x' | 'y'; pos: number }[] = [];
+  const snap = (v: number, list: number[]) => {
+    let best = v;
+    let dist = threshold;
+    for (const t of list) {
+      const d = Math.abs(t - v);
+      if (d < dist) {
+        dist = d;
+        best = t;
+      }
+    }
+    return best;
+  };
+  if (handle === 'move') {
+    x += dx;
+    y += dy;
+    const candX = [x, x + w / 2, x + w];
+    const candY = [y, y + h / 2, y + h];
+    let bestDx = 0;
+    let bestX = Infinity;
+    candX.forEach((c) => {
+      const s = snap(c, targets.xs);
+      if (s !== c && Math.abs(s - c) < Math.abs(bestX)) {
+        bestX = s - c;
+        bestDx = s;
+      }
+    });
+    if (bestX !== Infinity) {
+      x += bestX;
+      snaps.push({ axis: 'x', pos: bestDx });
+    }
+    let bestY = Infinity;
+    let bestDy = 0;
+    candY.forEach((c) => {
+      const s = snap(c, targets.ys);
+      if (s !== c && Math.abs(s - c) < Math.abs(bestY)) {
+        bestY = s - c;
+        bestDy = s;
+      }
+    });
+    if (bestY !== Infinity) {
+      y += bestY;
+      snaps.push({ axis: 'y', pos: bestDy });
+    }
+    x = Math.min(region.w - Math.min(w, region.w), Math.max(0, x));
+    y = Math.min(region.h - Math.min(h, region.h), Math.max(0, y));
+    return { box: { x, y, w, h }, snaps };
+  }
+  let x0 = x;
+  let y0 = y;
+  let x1 = x + w;
+  let y1 = y + h;
+  if (handle.includes('w')) x0 = snapEdge(x0 + dx, targets.xs, snap, snaps, 'x');
+  if (handle.includes('e')) x1 = snapEdge(x1 + dx, targets.xs, snap, snaps, 'x');
+  if (handle.includes('n')) y0 = snapEdge(y0 + dy, targets.ys, snap, snaps, 'y');
+  if (handle.includes('s')) y1 = snapEdge(y1 + dy, targets.ys, snap, snaps, 'y');
+  x0 = Math.max(0, Math.min(x0, x1 - MIN_MM));
+  y0 = Math.max(0, Math.min(y0, y1 - MIN_MM));
+  x1 = Math.min(region.w, Math.max(x1, x0 + MIN_MM));
+  y1 = Math.min(region.h, Math.max(y1, y0 + MIN_MM));
+  if (keepAspect && handle.length === 2) {
+    const ratio = start.w / start.h;
+    const nw = x1 - x0;
+    const nh = nw / ratio;
+    if (handle.includes('n')) y0 = y1 - nh;
+    else y1 = y0 + nh;
+  }
+  return { box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, snaps };
+}
+
+function snapEdge(v: number, list: number[], snap: (v: number, l: number[]) => number, snaps: { axis: 'x' | 'y'; pos: number }[], axis: 'x' | 'y') {
+  const s = snap(v, list);
+  if (s !== v) snaps.push({ axis, pos: s });
+  return s;
+}
+
+export function snapTargetsFor(regionW: number, regionH: number, marginMm: number, gapMm: number, others: Box[]): SnapTargets {
+  const xs = [0, marginMm, regionW / 2, regionW - marginMm, regionW];
+  const ys = [0, marginMm, regionH / 2, regionH - marginMm, regionH];
+  for (const o of others) {
+    xs.push(o.x, o.x + o.w, o.x + o.w / 2, o.x - gapMm, o.x + o.w + gapMm);
+    ys.push(o.y, o.y + o.h, o.y + o.h / 2, o.y - gapMm, o.y + o.h + gapMm);
+  }
+  return { xs, ys };
+}
+
+/**
+ * Pointer handling for moving/resizing a rect stored normalised to its region.
+ * `apply` receives the new normalised rect and must write it to the project.
+ */
+export function useRectDrag(opts: {
+  rect: Rect;
+  regionMm: { w: number; h: number };
+  scale: number;
+  targets: () => SnapTargets;
+  regionKey: string;
+  apply(r: Rect): void;
+}) {
+  const ref = useRef(opts);
+  ref.current = opts;
+  return useCallback((e: React.PointerEvent, handle: Handle) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const o = ref.current;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const start: Box = { x: o.rect.x * o.regionMm.w, y: o.rect.y * o.regionMm.h, w: o.rect.w * o.regionMm.w, h: o.rect.h * o.regionMm.h };
+    const targets = o.targets();
+    const store = useProjectStore.getState();
+    store.beginGesture();
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      const c = ref.current;
+      const dx = (ev.clientX - startX) / c.scale;
+      const dy = (ev.clientY - startY) / c.scale;
+      const { box, snaps } = editBox(start, handle, dx, dy, c.regionMm, ev.altKey ? { xs: [], ys: [] } : targets, 6 / c.scale, ev.shiftKey);
+      c.apply({ x: box.x / c.regionMm.w, y: box.y / c.regionMm.h, w: box.w / c.regionMm.w, h: box.h / c.regionMm.h });
+      useSnapLines.getState().set(snaps.map((s) => ({ ...s, regionKey: c.regionKey })));
+    };
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+      useSnapLines.getState().set([]);
+      useProjectStore.getState().endGesture();
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  }, []);
+}
+
+export const HANDLES: { h: Handle; style: React.CSSProperties; cursor: string }[] = [
+  { h: 'nw', style: { left: -6, top: -6 }, cursor: 'nwse-resize' },
+  { h: 'n', style: { left: 'calc(50% - 6px)', top: -6 }, cursor: 'ns-resize' },
+  { h: 'ne', style: { right: -6, top: -6 }, cursor: 'nesw-resize' },
+  { h: 'e', style: { right: -6, top: 'calc(50% - 6px)' }, cursor: 'ew-resize' },
+  { h: 'se', style: { right: -6, bottom: -6 }, cursor: 'nwse-resize' },
+  { h: 's', style: { left: 'calc(50% - 6px)', bottom: -6 }, cursor: 'ns-resize' },
+  { h: 'sw', style: { left: -6, bottom: -6 }, cursor: 'nesw-resize' },
+  { h: 'w', style: { left: -6, top: 'calc(50% - 6px)' }, cursor: 'ew-resize' },
+];

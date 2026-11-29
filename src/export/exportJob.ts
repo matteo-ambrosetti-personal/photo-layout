@@ -1,0 +1,198 @@
+import { zip, type Zippable } from 'fflate';
+import { getBlob, db } from '../db/db';
+import type { Photo, Project, Sheet } from '../model/types';
+import { buildRenderSpec } from './renderSpec';
+import type { RenderPiece, RenderRequest, RenderSource } from './render.worker';
+import { WorkerPool } from '../imaging/workerPool';
+import { PdfWriter } from './pdfWriter';
+import { openPrintFile } from '../files/linker';
+import { pickExportFolder, supportsFolderAccess, writeFile } from '../files/fsAccess';
+import { absoluteFonts } from '../ui/fonts';
+import { buildManifest, manifestCsv } from './manifest';
+import { safeName } from './archive';
+
+export type ExportKind = 'pdf' | 'jpeg' | 'proof' | 'manifest';
+
+export interface ExportOptions {
+  kind: ExportKind;
+  sheetIndices: number[];
+  dpi: number;
+  quality: number;
+  includeBleed: boolean;
+  splitSpreads: boolean;
+  onProgress(done: number, total: number, label: string): void;
+  signal?: AbortSignal;
+}
+
+export interface ExportResult {
+  files: string[];
+  folder: string | null;
+}
+
+let pool: WorkerPool<RenderRequest, RenderPiece[]> | null = null;
+function renderPool() {
+  pool ??= new WorkerPool(() => new Worker(new URL('./render.worker.ts', import.meta.url), { type: 'module' }), 1);
+  return pool;
+}
+
+interface Output {
+  folderName: string | null;
+  write(name: string, data: Blob): Promise<void>;
+  stream(name: string): Promise<{ write(c: Uint8Array): Promise<void>; close(): Promise<void> }>;
+  finish(): Promise<void>;
+}
+
+/** Writes into a folder the user picks (Chrome), or collects a zip download elsewhere. */
+async function openOutput(zipName: string): Promise<Output> {
+  if (supportsFolderAccess()) {
+    const dir = await pickExportFolder();
+    return {
+      folderName: dir.name,
+      write: (name, data) => writeFile(dir, name, data),
+      async stream(name) {
+        const fh = await dir.getFileHandle(name, { create: true });
+        const w = await fh.createWritable();
+        return { write: (c) => w.write(c as Uint8Array<ArrayBuffer>), close: () => w.close() };
+      },
+      async finish() {},
+    };
+  }
+  const files: Zippable = {};
+  return {
+    folderName: null,
+    async write(name, data) {
+      files[name] = [new Uint8Array(await data.arrayBuffer()), { level: 0 }];
+    },
+    async stream(name) {
+      const parts: Uint8Array[] = [];
+      return {
+        write: async (c) => void parts.push(c),
+        close: async () => {
+          files[name] = [new Uint8Array(await new Blob(parts as Uint8Array<ArrayBuffer>[]).arrayBuffer()), { level: 0 }];
+        },
+      };
+    },
+    async finish() {
+      const bytes = await new Promise<Uint8Array>((res, rej) => zip(files, (e, d) => (e ? rej(e) : res(d))));
+      const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/zip' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${zipName}.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    },
+  };
+}
+
+function pageNumbers(project: Project, index: number): number[] {
+  const before = project.sheets.slice(0, index).filter((s) => s.kind === 'page').length;
+  return project.format.binding === 'spreads' ? [before * 2 + 1, before * 2 + 2] : [before + 1];
+}
+
+const p3 = (n: number) => String(n).padStart(3, '0');
+
+function pieceName(project: Project, index: number, suffix: string, ext: string): string {
+  const sheet = project.sheets[index];
+  if (sheet.kind === 'cover') return `cover.${ext}`;
+  const nums = pageNumbers(project, index);
+  if (suffix === 'L') return `page-${p3(nums[0])}.${ext}`;
+  if (suffix === 'R') return `page-${p3(nums[1])}.${ext}`;
+  if (nums.length === 2) return `spread-${String(index + 1).padStart(2, '0')}_pages-${p3(nums[0])}-${p3(nums[1])}.${ext}`;
+  return `page-${p3(nums[0])}.${ext}`;
+}
+
+async function sourcesFor(sheet: Sheet, photos: Record<string, Photo>, proof: boolean): Promise<Record<string, RenderSource>> {
+  const out: Record<string, RenderSource> = {};
+  for (const r of sheet.regions)
+    for (const f of r.frames) {
+      const p = f.placement && photos[f.placement.photoId];
+      if (!p || out[p.id]) continue;
+      if (proof) {
+        const blob = await getBlob(p.id, 'proxy');
+        if (blob) out[p.id] = { file: blob, kind: 'jpeg', orientation: 1 };
+      } else {
+        const { file, kind } = await openPrintFile(p);
+        out[p.id] = { file, kind, orientation: p.orientation };
+      }
+    }
+  return out;
+}
+
+const PT = 72 / 25.4;
+
+export async function runExport(project: Project, photos: Record<string, Photo>, opts: ExportOptions): Promise<ExportResult> {
+  const base = safeName(project.name);
+  if (opts.kind === 'manifest') {
+    const out = await openOutput(`${base}-layout`);
+    const folders = Object.fromEntries((await db.folders.toArray()).map((f) => [f.id, f.name]));
+    const m = buildManifest(project, photos, folders);
+    await out.write(`${base}-layout.json`, new Blob([JSON.stringify(m, null, 2)], { type: 'application/json' }));
+    await out.write(`${base}-layout.csv`, new Blob([manifestCsv(m)], { type: 'text/csv' }));
+    await out.finish();
+    return { files: [`${base}-layout.json`, `${base}-layout.csv`], folder: out.folderName };
+  }
+
+  const proof = opts.kind === 'proof';
+  const dpi = proof ? Math.min(opts.dpi, 120) : opts.dpi;
+  const quality = proof ? 0.8 : opts.quality;
+  const includeBleed = proof ? false : opts.includeBleed;
+  const out = await openOutput(proof ? `${base}-proof` : base);
+  const fonts = absoluteFonts();
+  const files: string[] = [];
+  const indices = opts.sheetIndices;
+  const covers = indices.filter((i) => project.sheets[i].kind === 'cover');
+  const pages = indices.filter((i) => project.sheets[i].kind !== 'cover');
+  const total = indices.length;
+  let done = 0;
+
+  const renderSheet = async (i: number): Promise<RenderPiece[]> => {
+    if (opts.signal?.aborted) throw new Error('Export cancelled');
+    const sheet = project.sheets[i];
+    opts.onProgress(done, total, `Reading originals for sheet ${i + 1}...`);
+    const sources = await sourcesFor(sheet, photos, proof);
+    const spec = buildRenderSpec(project.format, sheet, photos, { dpi, includeBleed, splitSpreads: opts.kind === 'jpeg' && opts.splitSpreads });
+    opts.onProgress(done, total, `Rendering sheet ${i + 1} (${spec.widthPx} × ${spec.heightPx} px)...`);
+    const pieces = await renderPool().run({ spec, sources, quality, fonts });
+    done++;
+    opts.onProgress(done, total, `Sheet ${i + 1} done`);
+    return pieces;
+  };
+
+  if (opts.kind === 'jpeg') {
+    for (const i of indices) {
+      const pieces = await renderSheet(i);
+      for (const piece of pieces) {
+        const name = pieceName(project, i, piece.suffix, 'jpg');
+        await out.write(name, new Blob([piece.jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }));
+        files.push(name);
+      }
+    }
+  } else {
+    const writePdf = async (name: string, list: number[]) => {
+      if (!list.length) return;
+      const s = await out.stream(name);
+      const pdf = new PdfWriter((c) => s.write(c));
+      try {
+        await pdf.begin();
+        for (const i of list) {
+          for (const piece of await renderSheet(i)) {
+            const mediaW = (piece.widthPx / dpi) * 25.4 * PT;
+            const mediaH = (piece.heightPx / dpi) * 25.4 * PT;
+            const k = mediaW / piece.widthPx;
+            const t = piece.trim;
+            await pdf.addPage({ jpeg: piece.jpeg, widthPx: piece.widthPx, heightPx: piece.heightPx, mediaW, mediaH, trim: { x: t.x * k, y: mediaH - (t.y + t.h) * k, w: t.w * k, h: t.h * k } });
+          }
+        }
+        await pdf.end(project.name);
+      } finally {
+        await s.close();
+      }
+      files.push(name);
+    };
+    const suffix = proof ? '-proof' : '';
+    await writePdf(`${base}${suffix}.pdf`, pages);
+    await writePdf(`${base}${suffix}-cover.pdf`, covers);
+  }
+  await out.finish();
+  return { files, folder: out.folderName };
+}

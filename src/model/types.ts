@@ -1,0 +1,173 @@
+// Core document model. Everything in a Project is plain JSON so it can be
+// autosaved to IndexedDB, kept in the undo history and written into a
+// .album archive. Geometry inside regions is normalised (0..1) so a layout
+// adapts when the album format changes.
+
+export type Id = string;
+export type Units = 'mm' | 'in';
+export type Binding = 'single' | 'spreads';
+
+export const SCHEMA_VERSION = 1;
+
+export interface AlbumFormat {
+  presetId: string | null;
+  /** Trim size of ONE page. A spread is twice as wide. */
+  widthMm: number;
+  heightMm: number;
+  binding: Binding;
+  bleedMm: number;
+  safeMm: number;
+  marginMm: number;
+  gapMm: number;
+  exportDpi: number;
+  /** Spine width used by the cover sheet. */
+  spineMm: number;
+}
+
+/** Normalised rectangle (0..1) relative to the region it belongs to. */
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type Tone = 'colour' | 'bw-neutral' | 'bw-contrast' | 'sepia';
+export type Rotation = 0 | 90 | 180 | 270;
+
+export interface Placement {
+  photoId: Id;
+  /** 1 = the image exactly covers (or fits) the frame. */
+  zoom: number;
+  /** Centre of the visible window in normalised displayed-image coordinates. */
+  cx: number;
+  cy: number;
+  rotation: Rotation;
+  flipH: boolean;
+  fit: 'cover' | 'contain';
+  tone: Tone;
+  /** CSS-filter style multipliers, 1 = unchanged. */
+  brightness: number;
+  contrast: number;
+  saturation: number;
+}
+
+export interface Frame {
+  id: Id;
+  rect: Rect;
+  placement: Placement | null;
+}
+
+export interface TextBox {
+  id: Id;
+  rect: Rect;
+  text: string;
+  fontFamily: string;
+  fontSizePt: number;
+  color: string;
+  align: 'left' | 'center' | 'right';
+  weight: 400 | 700;
+  italic: boolean;
+  /** 0 normal, 90 / -90 for spine text. */
+  rotation: 0 | 90 | -90;
+}
+
+export type RegionSide = 'full' | 'left' | 'right' | 'back' | 'spine' | 'front';
+
+export interface Region {
+  id: Id;
+  side: RegionSide;
+  /** Template id, or null when the frames were edited by hand. */
+  templateId: string | null;
+  frames: Frame[];
+  texts: TextBox[];
+  background: string;
+  /** Per-region overrides of the album margin and gap. */
+  marginMm: number | null;
+  gapMm: number | null;
+}
+
+export interface Sheet {
+  id: Id;
+  kind: 'page' | 'cover';
+  regions: Region[];
+}
+
+export interface ProjectSettings {
+  proxyLongEdge: number;
+  units: Units;
+  /** Suffixes stripped when matching developed files to RAW originals. */
+  developedSuffixes: string[];
+  showGuides: boolean;
+}
+
+export interface Project {
+  schemaVersion: number;
+  id: Id;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  format: AlbumFormat;
+  sheets: Sheet[];
+  settings: ProjectSettings;
+}
+
+export type PhotoKind = 'jpeg' | 'png' | 'webp' | 'avif' | 'tiff' | 'heic' | 'raw';
+
+/** A pointer to a file inside a linked folder (usually on the external SSD). */
+export interface FileRef {
+  folderId: Id;
+  relativePath: string;
+  fileName: string;
+  size: number;
+  lastModified: number;
+  fingerprint: string;
+  kind: PhotoKind;
+  /** Pixel dimensions of the decoded, orientation-corrected image. */
+  width: number;
+  height: number;
+}
+
+export type PrintSource = 'original' | 'developed' | 'embedded-preview' | 'proxy-only';
+
+/** The low-res proxy record and its mapping to the high-res file(s). */
+export interface Photo {
+  id: Id;
+  projectId: Id;
+  fileName: string;
+  stem: string;
+  /** Original file (null when only low-res copies were imported). */
+  original: FileRef | null;
+  /** Developed TIFF/JPEG linked to a RAW (or replacing any original). */
+  developed: FileRef | null;
+  printSource: PrintSource;
+  /** Pixel size of the print source, orientation applied. */
+  width: number;
+  height: number;
+  /** EXIF orientation of the original (1..8), used when a decoder ignores it. */
+  orientation: number;
+  captureDate: number | null;
+  camera: string | null;
+  colorProfile: string | null;
+  proxyWidth: number;
+  proxyHeight: number;
+  rating: number;
+  importedAt: number;
+}
+
+export interface LinkedFolder {
+  id: Id;
+  name: string;
+  handle: FileSystemDirectoryHandle;
+  addedAt: number;
+}
+
+export type LinkStatus = 'linked' | 'modified' | 'missing' | 'offline' | 'no-permission' | 'unlinked' | 'unknown';
+
+export interface CustomLayout {
+  id: Id;
+  name: string;
+  scope: 'page' | 'spread';
+  rects: Rect[];
+  createdAt: number;
+}

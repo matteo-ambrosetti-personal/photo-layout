@@ -1,0 +1,125 @@
+import type { PhotoKind } from '../model/types';
+import { decodeFile } from '../imaging/decode';
+import type { RenderSpec } from './renderSpec';
+import { injectIcc } from './jpegIcc';
+import { registerFonts, type FontDef } from '../ui/fonts-registry';
+
+export interface RenderSource {
+  file: Blob;
+  kind: PhotoKind;
+  orientation: number;
+}
+
+export interface RenderRequest {
+  spec: RenderSpec;
+  sources: Record<string, RenderSource>;
+  quality: number;
+  fonts: FontDef[];
+}
+
+export interface RenderPiece {
+  suffix: string;
+  jpeg: Uint8Array;
+  widthPx: number;
+  heightPx: number;
+  trim: { x: number; y: number; w: number; h: number };
+}
+
+let fontsReady: Promise<void> | null = null;
+
+self.onmessage = async (e: MessageEvent<{ id: number; req: RenderRequest }>) => {
+  const { id, req } = e.data;
+  try {
+    const pieces = await render(req);
+    self.postMessage({ id, ok: true, result: pieces }, { transfer: pieces.map((p) => p.jpeg.buffer) });
+  } catch (err) {
+    self.postMessage({ id, ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+};
+
+async function render(req: RenderRequest): Promise<RenderPiece[]> {
+  const { spec } = req;
+  if (req.fonts.length) {
+    fontsReady ??= registerFonts((self as unknown as { fonts: FontFaceSet }).fonts, req.fonts);
+    await fontsReady;
+  }
+  const canvas = new OffscreenCanvas(spec.widthPx, spec.heightPx);
+  const ctx = canvas.getContext('2d', { alpha: false })!;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, spec.widthPx, spec.heightPx);
+  for (const bg of spec.backgrounds) {
+    ctx.fillStyle = bg.color;
+    ctx.fillRect(bg.box.x, bg.box.y, bg.box.w, bg.box.h);
+  }
+
+  // Decode each source once per sheet, largest work first.
+  const decoded = new Map<string, ImageBitmap>();
+  try {
+    for (const img of spec.images) {
+      let src = decoded.get(img.photoId);
+      if (!src) {
+        const s = req.sources[img.photoId];
+        if (!s) throw new Error('Missing source image');
+        src = (await decodeFile(s.file, s.kind, s.orientation)).bitmap;
+        decoded.set(img.photoId, src);
+      }
+      const swap = img.rotation === 90 || img.rotation === 270;
+      const tw = Math.max(1, Math.round(swap ? img.dst.h : img.dst.w));
+      const th = Math.max(1, Math.round(swap ? img.dst.w : img.dst.h));
+      const sx = Math.max(0, Math.floor(img.src.x * src.width));
+      const sy = Math.max(0, Math.floor(img.src.y * src.height));
+      const sw = Math.max(1, Math.min(src.width - sx, Math.round(img.src.w * src.width)));
+      const sh = Math.max(1, Math.min(src.height - sy, Math.round(img.src.h * src.height)));
+      const crop = await createImageBitmap(src, sx, sy, sw, sh, { resizeWidth: tw, resizeHeight: th, resizeQuality: 'high' });
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(img.clip.x, img.clip.y, img.clip.w, img.clip.h);
+      ctx.clip();
+      ctx.filter = img.filter;
+      ctx.translate(img.dst.x + img.dst.w / 2, img.dst.y + img.dst.h / 2);
+      ctx.scale(img.flipH ? -1 : 1, 1);
+      ctx.rotate((img.rotation * Math.PI) / 180);
+      ctx.drawImage(crop, -tw / 2, -th / 2, tw, th);
+      ctx.restore();
+      crop.close();
+    }
+  } finally {
+    for (const b of decoded.values()) b.close();
+  }
+
+  for (const t of spec.texts) {
+    ctx.save();
+    ctx.font = t.font;
+    ctx.fillStyle = t.color;
+    ctx.textBaseline = 'alphabetic';
+    const innerW = t.rotation ? t.box.h : t.box.w;
+    const innerH = t.rotation ? t.box.w : t.box.h;
+    ctx.translate(t.box.x + t.box.w / 2, t.box.y + t.box.h / 2);
+    ctx.rotate((t.rotation * Math.PI) / 180);
+    ctx.translate(-innerW / 2, -innerH / 2);
+    ctx.textAlign = t.align;
+    const x = t.align === 'left' ? 0 : t.align === 'center' ? innerW / 2 : innerW;
+    const m = ctx.measureText('Hg');
+    const ascent = m.fontBoundingBoxAscent ?? t.fontPx * 0.8;
+    const descent = m.fontBoundingBoxDescent ?? t.fontPx * 0.2;
+    t.lines.forEach((line, i) => {
+      const top = i * t.lineHeightPx;
+      const baseline = top + (t.lineHeightPx - (ascent + descent)) / 2 + ascent;
+      ctx.fillText(line, x, baseline);
+    });
+    ctx.restore();
+  }
+
+  const out: RenderPiece[] = [];
+  for (const piece of spec.pieces) {
+    let target: OffscreenCanvas = canvas;
+    if (piece.box.x !== 0 || piece.box.w !== spec.widthPx) {
+      target = new OffscreenCanvas(piece.box.w, piece.box.h);
+      target.getContext('2d', { alpha: false })!.drawImage(canvas, piece.box.x, piece.box.y, piece.box.w, piece.box.h, 0, 0, piece.box.w, piece.box.h);
+    }
+    const blob = await target.convertToBlob({ type: 'image/jpeg', quality: req.quality });
+    const jpeg = injectIcc(new Uint8Array(await blob.arrayBuffer()));
+    out.push({ suffix: piece.suffix, jpeg, widthPx: target.width, heightPx: target.height, trim: piece.trim });
+  }
+  return out;
+}

@@ -1,0 +1,190 @@
+import { useMemo, useRef, useState } from 'react';
+import { FileImage, FileOutput, FileText, Package, Table } from 'lucide-react';
+import { Dialog, NumberField, ProgressBar, Seg } from '../components/common';
+import { useProjectStore } from '../../store/projectStore';
+import { useUI } from '../../store/uiStore';
+import { runExport, type ExportKind } from '../../export/exportJob';
+import { exportArchive } from '../../export/archive';
+import { preflight } from '../../export/preflight';
+import { checkLinks } from '../../files/linker';
+import { UserCancelled } from '../../files/fsAccess';
+import { flushSave } from '../../store/projectStore';
+import { sheetSizeMm } from '../../model/geometry';
+
+function parseRange(text: string, max: number): number[] | null {
+  const out = new Set<number>();
+  for (const part of text.split(',').map((s) => s.trim()).filter(Boolean)) {
+    const m = part.match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+    if (!m) return null;
+    const a = Number(m[1]);
+    const b = m[2] ? Number(m[2]) : a;
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) if (i >= 1 && i <= max) out.add(i - 1);
+  }
+  return [...out].sort((x, y) => x - y);
+}
+
+export function ExportDialog({ onClose }: { onClose(): void }) {
+  const project = useProjectStore((s) => s.project)!;
+  const photos = useProjectStore((s) => s.photos);
+  const linkStatus = useProjectStore((s) => s.linkStatus);
+  const notify = useUI((s) => s.notify);
+  const sheetIndex = useUI((s) => s.sheetIndex);
+  const [kind, setKind] = useState<ExportKind | 'archive'>('pdf');
+  const [range, setRange] = useState<'all' | 'current' | 'custom'>('all');
+  const [custom, setCustom] = useState(`1-${project.sheets.length}`);
+  const [dpi, setDpi] = useState(project.format.exportDpi);
+  const [quality, setQuality] = useState(95);
+  const [bleed, setBleed] = useState(true);
+  const [split, setSplit] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number; label: string } | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const errors = useMemo(() => preflight(project, photos, linkStatus).filter((i) => i.severity === 'error'), [project, photos, linkStatus]);
+
+  const indices = range === 'all' ? project.sheets.map((_, i) => i) : range === 'current' ? [sheetIndex] : parseRange(custom, project.sheets.length) ?? [];
+  const sample = project.sheets[0] && sheetSizeMm(project.format, project.sheets.find((s) => s.kind === 'page') ?? project.sheets[0]);
+  const pxW = sample ? Math.round(((sample.w + (bleed ? 2 * project.format.bleedMm : 0)) * dpi) / 25.4) : 0;
+  const pxH = sample ? Math.round(((sample.h + (bleed ? 2 * project.format.bleedMm : 0)) * dpi) / 25.4) : 0;
+
+  const start = async () => {
+    if (kind === 'archive') {
+      await flushSave();
+      await exportArchive(project.id);
+      return;
+    }
+    if ((kind === 'pdf' || kind === 'jpeg') && Object.keys(photos).length) {
+      // Make sure the drive is connected and the originals are where we expect.
+      setProgress({ done: 0, total: indices.length, label: 'Checking high-res links...' });
+      const used = new Set<string>();
+      for (const i of indices) for (const r of project.sheets[i].regions) for (const f of r.frames) if (f.placement) used.add(f.placement.photoId);
+      const st = await checkLinks(Object.values(photos).filter((p) => used.has(p.id)), true);
+      useProjectStore.getState().setLinkStatus(st);
+      const bad = Object.entries(st).filter(([, v]) => v !== 'linked' && v !== 'modified');
+      if (bad.length) {
+        setProgress(null);
+        notify(`${bad.length} photo(s) cannot be read at high resolution (${[...new Set(bad.map(([, v]) => v))].join(', ')}). Open Links to fix, or export a proof.`, 'error');
+        return;
+      }
+    }
+    abort.current = new AbortController();
+    try {
+      const res = await runExport(project, photos, {
+        kind,
+        sheetIndices: indices,
+        dpi,
+        quality: quality / 100,
+        includeBleed: bleed,
+        splitSpreads: split,
+        signal: abort.current.signal,
+        onProgress: (done, total, label) => setProgress({ done, total, label }),
+      });
+      notify(`Exported ${res.files.length} file(s)${res.folder ? ` to "${res.folder}"` : ''}.`, 'success');
+      onClose();
+    } catch (e) {
+      if (!(e instanceof UserCancelled)) notify(`Export stopped: ${e instanceof Error ? e.message : e}`, 'error');
+    } finally {
+      setProgress(null);
+      abort.current = null;
+    }
+  };
+
+  const KINDS: { value: ExportKind | 'archive'; icon: React.ReactNode; title: string; text: string }[] = [
+    { value: 'pdf', icon: <FileText size={18} />, title: 'Print PDF', text: 'One PDF from the high-res originals, with bleed and trim box. The cover, if any, goes in its own PDF.' },
+    { value: 'jpeg', icon: <FileImage size={18} />, title: 'JPEG per page or spread', text: 'High-res JPEG files with an sRGB profile, the format many photo-book labs ask for.' },
+    { value: 'proof', icon: <FileOutput size={18} />, title: 'Proof PDF', text: 'Small PDF made from the proxies, to share for approval. No drive needed.' },
+    { value: 'manifest', icon: <Table size={18} />, title: 'Layout manifest', text: 'JSON + CSV with every frame: position in mm, high-res path, crop in pixels, tone.' },
+    { value: 'archive', icon: <Package size={18} />, title: 'Project backup (.album)', text: 'Layout, mapping and proxies in one file, to back up or open on another Mac.' },
+  ];
+
+  const printKind = kind === 'pdf' || kind === 'jpeg';
+  return (
+    <Dialog
+      title="Export"
+      icon={<FileOutput size={18} />}
+      onClose={() => {
+        abort.current?.abort();
+        onClose();
+      }}
+      wide
+      footer={
+        <>
+          {progress && abort.current && (
+            <button className="btn" onClick={() => abort.current?.abort()}>
+              Cancel export
+            </button>
+          )}
+          <div className="spacer" />
+          <button className="btn primary" disabled={!!progress || (kind !== 'archive' && kind !== 'manifest' && !indices.length)} onClick={start}>
+            {kind === 'archive' ? 'Save backup' : 'Choose folder and export'}
+          </button>
+        </>
+      }
+    >
+      <div className="col" style={{ gap: 6 }}>
+        {KINDS.map((k) => (
+          <label key={k.value} className={`card row`} style={{ cursor: 'pointer', borderColor: kind === k.value ? 'var(--accent)' : undefined, alignItems: 'flex-start' }}>
+            <input type="radio" name="kind" checked={kind === k.value} onChange={() => setKind(k.value)} style={{ marginTop: 3 }} />
+            {k.icon}
+            <span className="col" style={{ gap: 2 }}>
+              <strong>{k.title}</strong>
+              <span className="small muted">{k.text}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+
+      {kind !== 'archive' && kind !== 'manifest' && (
+        <div className="row wrap" style={{ gap: 14, alignItems: 'flex-end' }}>
+          <div className="field" role="group" aria-label="Pages">
+            Pages
+            <Seg
+              value={range}
+              onChange={setRange}
+              options={[
+                { value: 'all', label: `All (${project.sheets.length})` },
+                { value: 'current', label: 'Current' },
+                { value: 'custom', label: 'Range' },
+              ]}
+            />
+          </div>
+          {range === 'custom' && (
+            <label className="field">
+              Sheets (e.g. 1-4, 7)
+              <input className="input" value={custom} onChange={(e) => setCustom(e.target.value)} style={{ width: 130 }} />
+            </label>
+          )}
+          {printKind && <NumberField label="Resolution" value={dpi} min={150} max={600} step={10} suffix="dpi" onChange={setDpi} />}
+          {printKind && <NumberField label="JPEG quality" value={quality} min={70} max={100} step={1} suffix="%" onChange={setQuality} />}
+        </div>
+      )}
+      {printKind && (
+        <div className="row wrap" style={{ gap: 16 }}>
+          <label className="row small">
+            <input type="checkbox" checked={bleed} onChange={(e) => setBleed(e.target.checked)} /> Include {project.format.bleedMm} mm bleed
+          </label>
+          {kind === 'jpeg' && project.format.binding === 'spreads' && (
+            <label className="row small">
+              <input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} /> Split spreads into single pages
+            </label>
+          )}
+          <span className="faint small">
+            {project.format.binding === 'spreads' && !(kind === 'jpeg' && split) ? 'Spread' : 'Page'} size about {split && kind === 'jpeg' ? Math.round(((project.format.widthMm + (bleed ? 2 * project.format.bleedMm : 0)) * dpi) / 25.4) : pxW} × {pxH} px
+          </span>
+        </div>
+      )}
+      {printKind && errors.length > 0 && (
+        <div className="card small" style={{ borderColor: 'var(--warn)' }}>
+          Preflight found {errors.length} error(s). You can still export, but check them first: {errors.slice(0, 3).map((e) => e.message).join(' · ')}
+        </div>
+      )}
+      {progress && (
+        <div className="col card">
+          <span className="small">{progress.label}</span>
+          <ProgressBar value={progress.done / Math.max(1, progress.total)} />
+          <span className="faint small">
+            {progress.done} of {progress.total} sheets
+          </span>
+        </div>
+      )}
+    </Dialog>
+  );
+}
