@@ -1,0 +1,40 @@
+# Manual deploy to the website over FTP(S).
+# One-time setup: in GitHub > Settings > Secrets and variables > Actions add
+#   FTP_SERVER   (e.g. ftp.your-domain.com)
+#   FTP_USERNAME
+#   FTP_PASSWORD
+# Then run it from the Actions tab ("Deploy to website" > Run workflow).
+name: Deploy to website
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_dir:
+        description: Folder on the server (must end with /)
+        default: /public_html/album/
+        required: true
+      protocol:
+        description: ftps (recommended) or ftp
+        default: ftps
+        required: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ${{ inputs.protocol }}
+          local-dir: ./dist/
+          server-dir: ${{ inputs.server_dir }}

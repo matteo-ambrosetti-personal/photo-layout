@@ -124,7 +124,7 @@ function PagePanel({ sheet, region, sheetIndex }: { sheet: Sheet; region: Region
               sheet={sheet}
               region={region}
               active={region.templateId === t.id}
-              suggested={templateCount(t) === placed && placed > 0}
+              suggested={templateCount(t) === placed && placed > 1}
               onClick={() =>
                 mutateRegion((r, s) => {
                   const overflow = applyTemplate(format, s, r, t);

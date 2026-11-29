@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { useDroppable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
@@ -56,14 +56,19 @@ export function PageStrip() {
 
 const StripItem = memo(function StripItem({ sheet, index, label, active, format, photos, onClick }: { sheet: Sheet; index: number; label: string; active: boolean; format: AlbumFormat; photos: Record<string, Photo>; onClick(): void }) {
   const sortable = useSortable({ id: `sheet:${sheet.id}`, data: { type: 'sheet', index } });
+  const el = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (active) el.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  }, [active]);
   const drop = useDroppable({ id: `sheet-drop:${sheet.id}`, data: { type: 'sheet-drop', sheetId: sheet.id } });
   const { h } = sheetSizeMm(format, sheet);
   const scale = MINI_H / (h + 2 * format.bleedMm);
   return (
     <div
-      ref={(el) => {
-        sortable.setNodeRef(el);
-        drop.setNodeRef(el);
+      ref={(node) => {
+        el.current = node;
+        sortable.setNodeRef(node);
+        drop.setNodeRef(node);
       }}
       {...sortable.attributes}
       {...sortable.listeners}

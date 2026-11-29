@@ -113,9 +113,10 @@ export function normaliseStem(stem: string, suffixes: string[]): string {
         changed = true;
       }
     }
-    // Lightroom / Photoshop numbered copies: IMG_1234-2, IMG_1234 (1)
+    // Lightroom / Photoshop numbered copies: IMG_1234-2, IMG_1234 (1). Only when the base
+    // ends in a camera-style counter (3+ digits) or an edit suffix, so names like 2026-07-14 stay intact.
     const m = s.match(/^(.*?)(?:-\d{1,2}| \(\d{1,2}\))$/);
-    if (m && m[1].length >= 3 && /\d/.test(m[1])) {
+    if (m && (/(^|[^\d])\d{3,}$/.test(m[1]) || suffixes.some((suf) => suf && m[1].toLowerCase().endsWith(suf.toLowerCase())))) {
       s = m[1];
       changed = true;
     }

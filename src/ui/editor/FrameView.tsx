@@ -69,7 +69,8 @@ export const FrameView = memo(function FrameView({ sheet, region, frame, photo, 
   const url = usePhotoUrl(frame.placement?.photoId, 'proxy', version);
   const status = useProjectStore((s) => (frame.placement ? s.linkStatus[frame.placement.photoId] : undefined));
 
-  const drag = useDraggable({ id: `frame:${frame.id}`, data: { type: 'frame', addr, photoId: frame.placement?.photoId }, disabled: !frame.placement || cropping || layoutEdit });
+  const dragDisabled = !frame.placement || cropping || layoutEdit;
+  const drag = useDraggable({ id: `frame:${frame.id}`, data: { type: 'frame', addr, photoId: frame.placement?.photoId }, disabled: dragDisabled });
   const drop = useDroppable({ id: `drop-frame:${frame.id}`, data: { type: 'frame', addr } });
 
   const w = Number(style.width);
@@ -158,8 +159,9 @@ export const FrameView = memo(function FrameView({ sheet, region, frame, photo, 
       ref={setRefs}
       className={classes}
       style={{ ...style, opacity: drag.isDragging ? 0.4 : 1, cursor: layoutEdit ? 'move' : cropping ? 'move' : p ? 'grab' : 'pointer' }}
-      {...(layoutEdit || cropping ? {} : drag.listeners)}
-      {...drag.attributes}
+      {...(dragDisabled ? {} : drag.listeners)}
+      {...(dragDisabled ? {} : drag.attributes)}
+      tabIndex={0}
       role="button"
       aria-label={p ? `Frame with ${photo?.fileName ?? 'photo'}` : 'Empty frame'}
       data-frame={frame.id}

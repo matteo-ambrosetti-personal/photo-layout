@@ -22,7 +22,7 @@ interface ProjectState {
   load(projectId: Id): Promise<boolean>;
   close(): void;
   /** Mutates the project through immer. Each call is one undo step (unless inside a gesture). */
-  update(recipe: (draft: Draft<Project>) => void, opts?: { history?: boolean }): void;
+  update(recipe: (draft: Draft<Project>) => unknown, opts?: { history?: boolean }): void;
   /** Start of a continuous edit (drag, slider): records one undo step for the whole gesture. */
   beginGesture(): void;
   endGesture(): void;
@@ -66,7 +66,10 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   update(recipe, opts) {
     const { project, gesture, past } = get();
     if (!project) return;
-    const next = produce(project, recipe);
+    // Wrap so a recipe that happens to return a value (e.g. Array.push) is never treated as a replacement.
+    const next = produce(project, (d) => {
+      recipe(d);
+    });
     if (next === project) return;
     const record = opts?.history !== false && !gesture;
     set({

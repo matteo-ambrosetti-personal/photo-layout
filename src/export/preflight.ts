@@ -18,6 +18,7 @@ export interface Issue {
 export function preflight(project: Project, photos: Record<Id, Photo>, linkStatus: Record<Id, LinkStatus>): Issue[] {
   const issues: Issue[] = [];
   const seenPhoto = new Set<Id>();
+  const emptySheets: number[] = [];
   project.sheets.forEach((sheet, sheetIndex) => {
     const where = sheetLabel(project, sheetIndex);
     let emptyFrames = 0;
@@ -54,8 +55,11 @@ export function preflight(project: Project, photos: Record<Id, Photo>, linkStatu
         if (!textInSafeArea(project.format, sheet, region.side, t)) issues.push({ severity: 'warning', message: `${where}: text "${t.text.slice(0, 24)}" is outside the safe area and may be trimmed`, sheetIndex, regionId: region.id, textId: t.id });
       }
     }
-    if (emptyFrames) issues.push({ severity: 'info', message: `${where}: ${emptyFrames} empty frame(s) (they export as the background colour)`, sheetIndex });
+    if (emptyFrames) emptySheets.push(sheetIndex);
   });
+  if (emptySheets.length === 1) issues.push({ severity: 'info', message: `${sheetLabel(project, emptySheets[0])} has empty frames (they export as the background colour)`, sheetIndex: emptySheets[0] });
+  else if (emptySheets.length > 1)
+    issues.push({ severity: 'info', message: `${emptySheets.length} pages or spreads have empty frames, starting with ${sheetLabel(project, emptySheets[0])} (they export as the background colour)`, sheetIndex: emptySheets[0] });
   if (Object.values(linkStatus).length === 0 && Object.keys(photos).length) issues.unshift({ severity: 'info', message: 'Links have not been checked yet in this session. Open Links > Check links with the drive connected.' });
   const order: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
   return issues.sort((a, b) => order[a.severity] - order[b.severity]);
