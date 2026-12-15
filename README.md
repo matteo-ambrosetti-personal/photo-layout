@@ -88,14 +88,14 @@ Safari and Firefox can open the app and import low-res copies, but they cannot k
 ## Hosting on your website (WordPress or any Apache host)
 
 1. Build: `npm ci && npm run build`. The app is in `dist/`.
-2. Upload the **contents** of `dist/` (including the hidden `.htaccess`) into a new folder, for example `public_html/album/`, with your FTP client (Cyberduck, FileZilla, Transmit).
+2. Upload the **contents** of `dist/` (including the hidden `.htaccess`) into a new folder, for example `public_html/lab/album-studio/`, with your FTP client (Cyberduck, FileZilla, Transmit).
 3. Open `https://your-domain/album/`. HTTPS is required for folder access and the offline app.
 
 The included `.htaccess` makes WordPress leave the folder alone, forces HTTPS, sets correct MIME types and caching, and has a commented block to password-protect the page.
 
 ### Optional: deploy from GitHub
 
-`.github/workflows/deploy-ftp.yml` builds and uploads on demand. Add the repository secrets `FTP_SERVER`, `FTP_USERNAME` and `FTP_PASSWORD`, then run **Actions > Deploy to website > Run workflow** (the target folder defaults to `/public_html/album/`).
+`.github/workflows/deploy-ftp.yml` builds and uploads on demand. Add the repository secrets `FTP_SERVER`, `FTP_USERNAME` and `FTP_PASSWORD`, then run **Actions > Deploy to website > Run workflow** (the target folder defaults to `/public_html/lab/album-studio/`; change it to the path your FTP client shows).
 
 ## Development
 

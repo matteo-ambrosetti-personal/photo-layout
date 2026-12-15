@@ -10,8 +10,8 @@ on:
   workflow_dispatch:
     inputs:
       server_dir:
-        description: Folder on the server (must end with /)
-        default: /public_html/album/
+        description: Folder on the server as your FTP client shows it (must end with /)
+        default: /public_html/lab/album-studio/
         required: true
       protocol:
         description: ftps (recommended) or ftp
