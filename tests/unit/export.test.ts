@@ -94,3 +94,34 @@ describe('wrapText', () => {
     expect(wrapText('a\nb', 10, measure)).toEqual(['a', 'b']);
   });
 });
+
+describe('PdfWriter composed sheets and PDF/X-4', () => {
+  it('places several page images with clipping, marks, a label mask and PDF/X metadata', async () => {
+    const chunks: Uint8Array[] = [];
+    const w = new PdfWriter(async (c) => void chunks.push(c), { pdfx: 'x4' });
+    await w.begin();
+    const img = new Uint8Array(jpeg.encode({ data: Buffer.alloc(20 * 20 * 4, 120), width: 20, height: 20 }, 80).data);
+    await w.addComposed({
+      mediaW: 1190.55,
+      mediaH: 841.89,
+      images: [
+        { jpeg: img, widthPx: 20, heightPx: 20, place: { x: 10, y: 10, w: 400, h: 560 }, clip: { x: 18, y: 18, w: 392, h: 552 }, rotate180: false },
+        { jpeg: img, widthPx: 20, heightPx: 20, place: { x: 410, y: 10, w: 400, h: 560 }, clip: { x: 410, y: 18, w: 392, h: 552 }, rotate180: true },
+      ],
+      lines: [{ x1: 0, y1: 0, x2: 10, y2: 10, width: 0.25, dash: [3, 2] }],
+      masks: [{ bits: new Uint8Array(2 * 4), widthPx: 16, heightPx: 4, place: { x: 5, y: 5, w: 40, h: 10 } }],
+    });
+    await w.end('Zine');
+    const doc = await PDFDocument.load(Buffer.concat(chunks));
+    expect(doc.getPageCount()).toBe(1);
+    const intents = doc.catalog.lookup(PDFName.of('OutputIntents'), PDFArray);
+    expect(intents.size()).toBe(1);
+    expect(doc.catalog.has(PDFName.of('Metadata'))).toBe(true);
+    const text = Buffer.concat(chunks).toString('latin1');
+    expect(text).toContain('/GTS_PDFXVersion (PDF/X-4)');
+    expect(text).toContain('<pdfxid:GTS_PDFXVersion>PDF/X-4</pdfxid:GTS_PDFXVersion>');
+    expect(text).toMatch(/\/ID \[<[0-9A-F]{32}> <[0-9A-F]{32}>\]/);
+    expect(text).toContain('re W n');
+    expect(text).toContain('/ImageMask true');
+  });
+});

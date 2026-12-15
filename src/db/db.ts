@@ -17,6 +17,14 @@ export interface BlobRow {
   blob: Blob;
 }
 
+export interface ProfileRow {
+  id: string;
+  name: string;
+  colorSpace: string;
+  bytes: Uint8Array;
+  addedAt: number;
+}
+
 export interface SettingRow {
   key: string;
   value: unknown;
@@ -30,6 +38,7 @@ export class AlbumDB extends Dexie {
   folders!: Table<LinkedFolder, string>;
   layouts!: Table<CustomLayout, string>;
   settings!: Table<SettingRow, string>;
+  profiles!: Table<ProfileRow, string>;
 
   constructor() {
     super('album-studio');
@@ -41,6 +50,7 @@ export class AlbumDB extends Dexie {
       layouts: 'id, createdAt',
       settings: 'key',
     });
+    this.version(2).stores({ profiles: 'id, addedAt' });
   }
 }
 

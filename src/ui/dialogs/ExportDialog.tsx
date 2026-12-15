@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
-import { FileImage, FileOutput, FileText, Package, Table } from 'lucide-react';
+import { BookOpenCheck, Crosshair, FileImage, FileOutput, FileStack, FileText, Package, Scissors, Table } from 'lucide-react';
+import { isDiy } from '../../model/production';
+import { technique } from '../../model/techniques';
 import { Dialog, NumberField, ProgressBar, Seg } from '../components/common';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
@@ -29,7 +31,8 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
   const linkStatus = useProjectStore((s) => s.linkStatus);
   const notify = useUI((s) => s.notify);
   const sheetIndex = useUI((s) => s.sheetIndex);
-  const [kind, setKind] = useState<ExportKind | 'archive'>('pdf');
+  const diy = isDiy(project.production);
+  const [kind, setKind] = useState<ExportKind | 'archive'>(diy ? 'imposed' : 'pdf');
   const [range, setRange] = useState<'all' | 'current' | 'custom'>('all');
   const [custom, setCustom] = useState(`1-${project.sheets.length}`);
   const [dpi, setDpi] = useState(project.format.exportDpi);
@@ -51,11 +54,12 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
       await exportArchive(project.id);
       return;
     }
-    if ((kind === 'pdf' || kind === 'jpeg') && Object.keys(photos).length) {
+    const wholeBook = kind === 'imposed' || kind === 'pages';
+    if ((kind === 'pdf' || kind === 'jpeg' || wholeBook) && Object.keys(photos).length) {
       // Make sure the drive is connected and the originals are where we expect.
       setProgress({ done: 0, total: indices.length, label: 'Checking high-res links...' });
       const used = new Set<string>();
-      for (const i of indices) for (const r of project.sheets[i].regions) for (const f of r.frames) if (f.placement) used.add(f.placement.photoId);
+      for (const i of wholeBook ? project.sheets.map((_, k) => k) : indices) for (const r of project.sheets[i].regions) for (const f of r.frames) if (f.placement) used.add(f.placement.photoId);
       const st = await checkLinks(Object.values(photos).filter((p) => used.has(p.id)), true);
       useProjectStore.getState().setLinkStatus(st);
       const bad = Object.entries(st).filter(([, v]) => v !== 'linked' && v !== 'modified');
@@ -87,15 +91,37 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
     }
   };
 
-  const KINDS: { value: ExportKind | 'archive'; icon: React.ReactNode; title: string; text: string }[] = [
-    { value: 'pdf', icon: <FileText size={18} />, title: 'Print PDF', text: 'One PDF from the high-res originals, with bleed and trim box. The cover, if any, goes in its own PDF.' },
-    { value: 'jpeg', icon: <FileImage size={18} />, title: 'JPEG per page or spread', text: 'High-res JPEG files with an sRGB profile, the format many photo-book labs ask for.' },
-    { value: 'proof', icon: <FileOutput size={18} />, title: 'Proof PDF', text: 'Small PDF made from the proxies, to share for approval. No drive needed.' },
-    { value: 'manifest', icon: <Table size={18} />, title: 'Layout manifest', text: 'JSON + CSV with every frame: position in mm, high-res path, crop in pixels, tone.' },
-    { value: 'archive', icon: <Package size={18} />, title: 'Project backup (.album)', text: 'Layout, mapping and proxies in one file, to back up or open on another Mac.' },
-  ];
+  type K = { value: ExportKind | 'archive'; icon: React.ReactNode; title: string; text: string };
+  const groups: { title: string; kinds: K[] }[] = [];
+  if (diy)
+    groups.push({
+      title: `Copy shop or my printer (${technique(project.production.techniqueId).name})`,
+      kinds: [
+        { value: 'imposed', icon: <BookOpenCheck size={18} />, title: 'Printed sheets PDF', text: 'Pages arranged on the printed sheets with crop and fold marks, creep and labels, plus print instructions and an assembly guide. Print at 100 %.' },
+        { value: 'dummy', icon: <FileStack size={18} />, title: 'Folding dummy', text: 'The same sheets with big page numbers: print on plain paper, fold and check the order before printing photos.' },
+        { value: 'templates', icon: <Crosshair size={18} />, title: 'Templates and duplex test', text: 'Punching or hole template for the binding, and a front/back alignment test for your printer.' },
+      ],
+    });
+  groups.push({
+    title: 'Online printer or photobook lab',
+    kinds: [
+      { value: 'pages', icon: <Scissors size={18} />, title: 'Pages PDF', text: 'Every book page on its own PDF page with bleed and trim box (PDF/X-4): what online printers that bind for you usually want.' },
+      { value: 'pdf', icon: <FileText size={18} />, title: 'Spreads PDF', text: 'The album as designed (spreads or pages) from the high-res originals, with bleed. The cover, if any, goes in its own PDF.' },
+      { value: 'jpeg', icon: <FileImage size={18} />, title: 'JPEG per page or spread', text: 'High-res JPEG files with an sRGB profile, the format many photo-book labs ask for.' },
+    ],
+  });
+  groups.push({
+    title: 'Share and archive',
+    kinds: [
+      { value: 'proof', icon: <FileOutput size={18} />, title: 'Proof PDF', text: 'Small PDF made from the proxies, to share for approval. No drive needed.' },
+      { value: 'manifest', icon: <Table size={18} />, title: 'Layout manifest', text: 'JSON + CSV with every frame: position in mm, high-res path, crop in pixels, tone.' },
+      { value: 'archive', icon: <Package size={18} />, title: 'Project backup (.album)', text: 'Layout, mapping and proxies in one file, to back up or open on another Mac.' },
+    ],
+  });
+  const noRange = kind === 'archive' || kind === 'manifest' || kind === 'imposed' || kind === 'pages' || kind === 'dummy' || kind === 'templates';
 
   const printKind = kind === 'pdf' || kind === 'jpeg';
+  const hiRes = printKind || kind === 'imposed' || kind === 'pages';
   return (
     <Dialog
       title="Export"
@@ -113,26 +139,37 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
             </button>
           )}
           <div className="spacer" />
-          <button className="btn primary" disabled={!!progress || (kind !== 'archive' && kind !== 'manifest' && !indices.length)} onClick={start}>
+          <button className="btn primary" disabled={!!progress || (!noRange && !indices.length)} onClick={start}>
             {kind === 'archive' ? 'Save backup' : 'Choose folder and export'}
           </button>
         </>
       }
     >
-      <div className="col" style={{ gap: 6 }}>
-        {KINDS.map((k) => (
-          <label key={k.value} className={`card row`} style={{ cursor: 'pointer', borderColor: kind === k.value ? 'var(--accent)' : undefined, alignItems: 'flex-start' }}>
-            <input type="radio" name="kind" checked={kind === k.value} onChange={() => setKind(k.value)} style={{ marginTop: 3 }} />
-            {k.icon}
-            <span className="col" style={{ gap: 2 }}>
-              <strong>{k.title}</strong>
-              <span className="small muted">{k.text}</span>
-            </span>
-          </label>
-        ))}
-      </div>
+      {groups.map((g) => (
+        <div key={g.title} className="col" style={{ gap: 6 }}>
+          <span className="section-title">{g.title}</span>
+          {g.kinds.map((k) => (
+            <label key={k.value} className={`card row`} style={{ cursor: 'pointer', borderColor: kind === k.value ? 'var(--accent)' : undefined, alignItems: 'flex-start' }}>
+              <input type="radio" name="kind" checked={kind === k.value} onChange={() => setKind(k.value)} style={{ marginTop: 3 }} aria-label={k.title} />
+              {k.icon}
+              <span className="col" style={{ gap: 2 }}>
+                <strong>{k.title}</strong>
+                <span className="small muted">{k.text}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      ))}
 
-      {kind !== 'archive' && kind !== 'manifest' && (
+      {(kind === 'imposed' || kind === 'pages') && (
+        <div className="row wrap" style={{ gap: 14, alignItems: 'flex-end' }}>
+          <NumberField label="Resolution" value={dpi} min={150} max={600} step={10} suffix="dpi" onChange={setDpi} />
+          <NumberField label="JPEG quality" value={quality} min={70} max={100} step={1} suffix="%" onChange={setQuality} />
+          <span className="faint small">Paper, sheet size, sides and marks come from Print & bind.</span>
+        </div>
+      )}
+
+      {!noRange && (
         <div className="row wrap" style={{ gap: 14, alignItems: 'flex-end' }}>
           <div className="field" role="group" aria-label="Pages">
             Pages
@@ -171,7 +208,7 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
           </span>
         </div>
       )}
-      {printKind && errors.length > 0 && (
+      {hiRes && errors.length > 0 && (
         <div className="card small" style={{ borderColor: 'var(--warn)' }}>
           Preflight found {errors.length} error(s). You can still export, but check them first: {errors.slice(0, 3).map((e) => e.message).join(' · ')}
         </div>

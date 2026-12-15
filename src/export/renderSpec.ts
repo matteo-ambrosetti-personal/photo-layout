@@ -38,6 +38,21 @@ export interface SpecOptions {
   dpi: number;
   includeBleed: boolean;
   splitSpreads: boolean;
+  /** Render only this window of the sheet (trim coordinates, mm), e.g. one page of a spread with its bleed. */
+  viewportMm?: Box;
+}
+
+/** Window covering one book page of a design sheet, with bleed on every side. */
+export function pageViewport(format: AlbumFormat, sheet: Sheet, half: 'L' | 'R' | 'whole'): Box {
+  const b = format.bleedMm;
+  const { w, h } = sheetSizeMm(format, sheet);
+  if (half === 'whole') return { x: -b, y: -b, w: w + 2 * b, h: h + 2 * b };
+  const x0 = half === 'L' ? 0 : format.widthMm;
+  return { x: x0 - b, y: -b, w: format.widthMm + 2 * b, h: h + 2 * b };
+}
+
+function intersects(a: Box, b: Box): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
 let measure: { font: string; measureText(s: string): { width: number } } | null = null;
@@ -53,11 +68,14 @@ export function buildRenderSpec(format: AlbumFormat, sheet: Sheet, photos: Recor
   const { w: SW, h: SH } = sheetSizeMm(format, sheet);
   const b = opts.includeBleed ? format.bleedMm : 0;
   const k = opts.dpi / 25.4;
-  const X = (mm: number) => (mm + b) * k;
-  const toPx = (box: Box): Box => ({ x: X(box.x), y: X(box.y), w: box.w * k, h: box.h * k });
+  const vp: Box = opts.viewportMm ?? { x: -b, y: -b, w: SW + 2 * b, h: SH + 2 * b };
+  const X = (mm: number) => (mm - vp.x) * k;
+  const Y = (mm: number) => (mm - vp.y) * k;
+  const toPx = (box: Box): Box => ({ x: X(box.x), y: Y(box.y), w: box.w * k, h: box.h * k });
+  const visible = (box: Box) => !opts.viewportMm || intersects(box, vp);
   const spec: RenderSpec = {
-    widthPx: Math.round((SW + 2 * b) * k),
-    heightPx: Math.round((SH + 2 * b) * k),
+    widthPx: Math.round(vp.w * k),
+    heightPx: Math.round(vp.h * k),
     backgrounds: [],
     images: [],
     texts: [],
@@ -74,6 +92,7 @@ export function buildRenderSpec(format: AlbumFormat, sheet: Sheet, photos: Recor
       const photo = p ? photos[p.photoId] : undefined;
       if (!p || !photo) continue;
       const fb = frameBoxMm(format, sheet, region.side, frame.rect);
+      if (!visible(fb)) continue;
       const l = layoutPlacement(fb.w, fb.h, photo.width, photo.height, p);
       if (l.visible.w <= 0 || l.visible.h <= 0) continue;
       spec.images.push({
@@ -89,6 +108,7 @@ export function buildRenderSpec(format: AlbumFormat, sheet: Sheet, photos: Recor
     for (const t of region.texts) {
       if (!t.text.trim()) continue;
       const box = rectToBox(t.rect, rb);
+      if (!visible(box)) continue;
       const innerW = t.rotation ? box.h : box.w;
       const fontPx = t.fontSizePt * PT_TO_MM * k;
       spec.texts.push({
@@ -104,8 +124,13 @@ export function buildRenderSpec(format: AlbumFormat, sheet: Sheet, photos: Recor
     }
   }
 
-  const trimAll: Box = { x: X(0), y: X(0), w: SW * k, h: SH * k };
+  const trimAll: Box = { x: X(0), y: Y(0), w: SW * k, h: SH * k };
   const full: Box = { x: 0, y: 0, w: spec.widthPx, h: spec.heightPx };
+  if (opts.viewportMm) {
+    const bv = format.bleedMm;
+    spec.pieces.push({ suffix: '', box: full, trim: { x: bv * k, y: bv * k, w: (vp.w - 2 * bv) * k, h: (vp.h - 2 * bv) * k } });
+    return spec;
+  }
   if (opts.splitSpreads && sheet.kind === 'page' && format.binding === 'spreads') {
     const W = format.widthMm;
     for (const [suffix, x0] of [['L', 0], ['R', W]] as const) {

@@ -15,6 +15,8 @@ export interface RenderRequest {
   sources: Record<string, RenderSource>;
   quality: number;
   fonts: FontDef[];
+  /** Convert to CMYK with this stored profile. */
+  cmyk?: { profileId: string; intent: 'relative' | 'perceptual' };
 }
 
 export interface RenderPiece {

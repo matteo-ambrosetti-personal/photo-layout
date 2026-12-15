@@ -137,7 +137,7 @@ test('drag, crop, B&W and export high-res JPEG + PDF', async ({ page }) => {
   await page.locator('.toast').click();
   await expect(page.locator('.toast')).toHaveCount(0);
   await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await page.getByText('Print PDF').click();
+  await page.getByRole('radio', { name: 'Spreads PDF', exact: true }).check();
   await page.getByRole('radio', { name: 'Range', exact: true }).click();
   await page.getByLabel(/Sheets/).fill('1-2');
   await page.getByRole('button', { name: 'Choose folder and export' }).click();

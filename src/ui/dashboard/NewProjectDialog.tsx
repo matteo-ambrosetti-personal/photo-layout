@@ -100,7 +100,7 @@ export function NewProjectDialog({ onClose }: { onClose(): void }) {
       <div className="row wrap" style={{ gap: 14, alignItems: 'flex-end' }}>
         <label className="field">
           How will it be made?
-          <select className="select" value={techniqueId} onChange={(e) => setTechniqueId(e.target.value as TechniqueId)} style={{ minWidth: 280 }}>
+          <select className="select" aria-label="How will it be made?" value={techniqueId} onChange={(e) => setTechniqueId(e.target.value as TechniqueId)} style={{ minWidth: 280 }}>
             {(Object.keys(FAMILY_LABEL) as Family[]).map((fam) => (
               <optgroup key={fam} label={FAMILY_LABEL[fam]}>
                 {TECHNIQUES.filter((x) => x.family === fam).map((x) => (
@@ -115,7 +115,7 @@ export function NewProjectDialog({ onClose }: { onClose(): void }) {
         {diy && (
           <label className="field">
             Paper
-            <select className="select" value={paperId} onChange={(e) => setPaperId(e.target.value)}>
+            <select className="select" aria-label="Paper stock" value={paperId} onChange={(e) => setPaperId(e.target.value)}>
               {PAPERS.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.name}

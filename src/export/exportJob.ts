@@ -10,8 +10,10 @@ import { pickExportFolder, supportsFolderAccess, writeFile } from '../files/fsAc
 import { absoluteFonts } from '../ui/fonts';
 import { buildManifest, manifestCsv } from './manifest';
 import { safeName } from './archive';
+import { bookPages } from '../model/bookPages';
+import { runPrintExport } from './printExports';
 
-export type ExportKind = 'pdf' | 'jpeg' | 'proof' | 'manifest';
+export type ExportKind = 'pdf' | 'jpeg' | 'proof' | 'manifest' | 'imposed' | 'pages' | 'dummy' | 'templates';
 
 export interface ExportOptions {
   kind: ExportKind;
@@ -30,12 +32,12 @@ export interface ExportResult {
 }
 
 let pool: WorkerPool<RenderRequest, RenderPiece[]> | null = null;
-function renderPool() {
+export function renderPool() {
   pool ??= new WorkerPool(() => new Worker(new URL('./render.worker.ts', import.meta.url), { type: 'module' }), 1);
   return pool;
 }
 
-interface Output {
+export interface Output {
   folderName: string | null;
   write(name: string, data: Blob): Promise<void>;
   stream(name: string): Promise<{ write(c: Uint8Array): Promise<void>; close(): Promise<void> }>;
@@ -43,7 +45,7 @@ interface Output {
 }
 
 /** Writes into a folder the user picks (Chrome), or collects a zip download elsewhere. */
-async function openOutput(zipName: string): Promise<Output> {
+export async function openOutput(zipName: string): Promise<Output> {
   if (supportsFolderAccess()) {
     const dir = await pickExportFolder();
     return {
@@ -85,8 +87,7 @@ async function openOutput(zipName: string): Promise<Output> {
 }
 
 function pageNumbers(project: Project, index: number): number[] {
-  const before = project.sheets.slice(0, index).filter((s) => s.kind === 'page').length;
-  return project.format.binding === 'spreads' ? [before * 2 + 1, before * 2 + 2] : [before + 1];
+  return bookPages(project).pages.filter((p) => p.sheetIndex === index).map((p) => p.number);
 }
 
 const p3 = (n: number) => String(n).padStart(3, '0');
@@ -95,18 +96,19 @@ function pieceName(project: Project, index: number, suffix: string, ext: string)
   const sheet = project.sheets[index];
   if (sheet.kind === 'cover') return `cover.${ext}`;
   const nums = pageNumbers(project, index);
-  if (suffix === 'L') return `page-${p3(nums[0])}.${ext}`;
-  if (suffix === 'R') return `page-${p3(nums[1])}.${ext}`;
+  const map = bookPages(project);
+  const half = map.pages.find((p) => p.sheetIndex === index && p.half === suffix);
+  if (suffix === 'L' || suffix === 'R') return half ? `page-${p3(half.number)}.${ext}` : `inside-cover-${suffix === 'L' ? 'front' : 'back'}.${ext}`;
   if (nums.length === 2) return `spread-${String(index + 1).padStart(2, '0')}_pages-${p3(nums[0])}-${p3(nums[1])}.${ext}`;
   return `page-${p3(nums[0])}.${ext}`;
 }
 
-async function sourcesFor(sheet: Sheet, photos: Record<string, Photo>, proof: boolean): Promise<Record<string, RenderSource>> {
+export async function sourcesFor(sheet: Sheet, photos: Record<string, Photo>, proof: boolean, only?: Set<string>): Promise<Record<string, RenderSource>> {
   const out: Record<string, RenderSource> = {};
   for (const r of sheet.regions)
     for (const f of r.frames) {
       const p = f.placement && photos[f.placement.photoId];
-      if (!p || out[p.id]) continue;
+      if (!p || out[p.id] || (only && !only.has(p.id))) continue;
       if (proof) {
         const blob = await getBlob(p.id, 'proxy');
         if (blob) out[p.id] = { file: blob, kind: 'jpeg', orientation: 1 };
@@ -121,6 +123,7 @@ async function sourcesFor(sheet: Sheet, photos: Record<string, Photo>, proof: bo
 const PT = 72 / 25.4;
 
 export async function runExport(project: Project, photos: Record<string, Photo>, opts: ExportOptions): Promise<ExportResult> {
+  if (opts.kind === 'imposed' || opts.kind === 'pages' || opts.kind === 'dummy' || opts.kind === 'templates') return runPrintExport(project, photos, { ...opts, kind: opts.kind });
   const base = safeName(project.name);
   if (opts.kind === 'manifest') {
     const out = await openOutput(`${base}-layout`);
@@ -171,7 +174,7 @@ export async function runExport(project: Project, photos: Record<string, Photo>,
     const writePdf = async (name: string, list: number[]) => {
       if (!list.length) return;
       const s = await out.stream(name);
-      const pdf = new PdfWriter((c) => s.write(c));
+      const pdf = new PdfWriter((c) => s.write(c), proof ? {} : { pdfx: 'x4' });
       try {
         await pdf.begin();
         for (const i of list) {
