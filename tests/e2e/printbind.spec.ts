@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber } from 'pdf-lib';
 import { pickerMockScript, tiffBase64, writeFixtures } from './fixtures';
-import { goStep, importAndPickAll, openExport, openProduction } from './steps';
+import { chooseBook, goStep, importAndPickAll, openExport, openProduction } from './steps';
 
 const hasPdftoppm = (() => {
   try {
@@ -65,30 +65,19 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
   await page.addInitScript(pickerMockScript);
   await page.goto('/');
   await page.evaluate(writeFixtures, tiffBase64(1200, 800));
-  // Wizard: custom 140 × 200 mm pages, saddle stitch on office paper, 8 pages
   await page.getByRole('button', { name: 'New album' }).first().click();
-  await page.getByRole('button', { name: 'Custom size' }).click();
-  await page.getByLabel('Width (mm)').fill('140');
-  await page.getByLabel('Width (mm)').blur();
-  await page.getByLabel('Height (mm)').fill('200');
-  await page.getByLabel('Height (mm)').blur();
-  await page.getByLabel('How will it be made?').selectOption('saddle');
-  await page.getByLabel('Paper stock').selectOption('office-80');
-  await page.getByLabel('Pages', { exact: true }).fill('8');
-  await page.getByLabel('Pages', { exact: true }).blur();
   await page.getByRole('button', { name: 'Create album' }).click();
   await importAndPickAll(page);
+  // Book: A5 pages folded into a booklet of office paper, 8 pages. Two A5 pages fill an A4 sheet
+  // exactly, so the step derives A4 with no bleed and no trimming.
+  await chooseBook(page, { shape: 'A4 shape', size: '14.8 × 21 cm', kind: 'Folded booklet', paper: 'Office paper', pages: 8 });
+  await expect(page.locator('.book-summary')).toContainText('A5 · 14.8 × 21 cm · 8 pages');
+  await expect(page.locator('.sheet-nav')).toContainText('Sheet 1 of 2, front and back');
+  await expect(page.locator('.sheet-pair figure')).toHaveCount(2);
+  await expect(page.locator('.stepper .step', { hasText: 'Book' })).toContainText('14.8 × 21 cm');
   await goStep(page, 'Layout');
   await expect(page.getByText('Page 1').first()).toBeVisible();
   await expect(page.locator('.strip-item')).toHaveCount(5);
-
-  // A3 sheets
-  await openProduction(page);
-  await page.getByRole('tab', { name: 'Printing' }).click();
-  await page.getByLabel('Sheet size').selectOption('A3');
-  await expect(page.locator('.imposition-preview svg')).toHaveCount(2);
-  await expect(page.getByText(/2 × A3 both sides/)).toBeVisible();
-  await page.locator('.dialog footer').getByRole('button', { name: 'Apply' }).click();
 
   // Photos: autofill puts one photo on page 1 and the rest on page 2
   await goStep(page, 'Layout');
@@ -104,11 +93,11 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
   const doc = await PDFDocument.load(sheets);
   expect(doc.getPageCount()).toBe(4); // 2 sheets × 2 sides
   const p0 = doc.getPage(0);
-  expect(Math.round((p0.getWidth() * 25.4) / 72)).toBe(420);
-  expect(Math.round((p0.getHeight() * 25.4) / 72)).toBe(297);
+  expect(Math.round((p0.getWidth() * 25.4) / 72)).toBe(297);
+  expect(Math.round((p0.getHeight() * 25.4) / 72)).toBe(210);
   const xobj = (p0.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict) as PDFDict).keys().map((k) => k.asString());
   expect(xobj.filter((k) => k.startsWith('/Im'))).toHaveLength(2); // pages 8 and 1
-  expect(xobj.filter((k) => k.startsWith('/Mk'))).toHaveLength(1); // sheet label
+  expect(xobj.filter((k) => k.startsWith('/Mk'))).toHaveLength(0); // folded only: no marks to trim by
   expect(doc.catalog.has(PDFName.of('OutputIntents'))).toBe(true);
   const instructions = (await readExport(page, 'PRINT-INSTRUCTIONS.txt')).toString('utf8');
   expect(instructions).toContain('flip on the SHORT edge');
@@ -136,9 +125,9 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
   const pages = await PDFDocument.load(await readExport(page, 'My album-pages.pdf'));
   expect(pages.getPageCount()).toBe(8);
   const pg = pages.getPage(0);
-  expect(Math.round((pg.getWidth() * 25.4) / 72)).toBe(146);
+  expect(Math.round((pg.getWidth() * 25.4) / 72)).toBe(148); // no bleed: the page is never trimmed
   const trim = pg.node.lookup(PDFName.of('TrimBox'), PDFArray).asArray().map((n) => (n as PDFNumber).asNumber());
-  expect(Math.round(((trim[2] - trim[0]) * 25.4) / 72)).toBe(140);
+  expect(Math.round(((trim[2] - trim[0]) * 25.4) / 72)).toBe(148);
 
   // Folding dummy and templates
   await exportKind(page, 'Folding dummy');
@@ -151,22 +140,20 @@ test('one-sided paper with Japanese fold prints one side only', async ({ page })
   await page.addInitScript(pickerMockScript);
   await page.goto('/');
   await page.getByRole('button', { name: 'New album' }).first().click();
-  await page.getByRole('button', { name: 'Custom size' }).click();
-  await page.getByLabel('Width (mm)').fill('120');
-  await page.getByLabel('Width (mm)').blur();
-  await page.getByLabel('Height (mm)').fill('170');
-  await page.getByLabel('Height (mm)').blur();
-  await page.getByLabel('How will it be made?').selectOption('japanese-fold');
-  await page.getByLabel('Paper stock').selectOption('lustre-260');
-  await page.getByLabel('Pages', { exact: true }).fill('6');
-  await page.getByLabel('Pages', { exact: true }).blur();
   await page.getByRole('button', { name: 'Create album' }).click();
-  await openProduction(page);
-  await page.getByRole('tab', { name: 'Printing' }).click();
-  await page.getByLabel('Sheet size').selectOption('A4');
-  await expect(page.locator('.imposition-preview svg')).toHaveCount(1); // front only
-  await expect(page.getByText(/one side/).first()).toBeVisible();
-  await page.locator('.dialog footer').getByRole('button', { name: 'Apply' }).click();
+  await chooseBook(page, { shape: '3:2', size: '10 × 15 cm', kind: 'Photo paper, one side', option: 'Japanese fold', paper: 'Photo paper', pages: 6 });
+  await expect(page.locator('.sheet-nav')).toContainText('Sheet 1 of 3, one side');
+  await expect(page.locator('.sheet-pair figure')).toHaveCount(1); // front only
+  // Paper that prints on one side is offered only to books that need one side
+  await page.locator('.kind-card', { hasText: 'Folded booklet' }).locator('.kind-main').click();
+  await expect(page.getByRole('radio', { name: /^Photo paper/ })).toBeDisabled();
+  await page.locator('.kind-card', { hasText: 'Photo paper, one side' }).locator('.kind-main').click();
+  await page.getByRole('radio', { name: /^Photo paper/ }).click();
+  // the booklet counted pages in fours (8); back to 6
+  await expect(page.locator('.pages-count')).toHaveText('8 pages');
+  await page.getByRole('button', { name: 'Fewer pages', exact: true }).click();
+  await expect(page.locator('.pages-count')).toHaveText('6 pages');
+  await expect(page.locator('.sheet-nav')).toContainText('Sheet 1 of 3, one side');
   await exportKind(page, 'Printed sheets PDF');
   const doc = await PDFDocument.load(await readExport(page, 'My album-sheets.pdf'));
   expect(doc.getPageCount()).toBe(3); // three folded leaves, fronts only
@@ -177,16 +164,9 @@ test('CMYK: load a printer profile, soft proof and export a CMYK PDF', async ({ 
   await page.goto('/');
   await page.evaluate(writeFixtures, tiffBase64(1200, 800));
   await page.getByRole('button', { name: 'New album' }).first().click();
-  await page.getByRole('button', { name: 'Custom size' }).click();
-  await page.getByLabel('Width (mm)').fill('140');
-  await page.getByLabel('Width (mm)').blur();
-  await page.getByLabel('Height (mm)').fill('200');
-  await page.getByLabel('Height (mm)').blur();
-  await page.getByLabel('How will it be made?').selectOption('stab');
-  await page.getByLabel('Pages', { exact: true }).fill('4');
-  await page.getByLabel('Pages', { exact: true }).blur();
   await page.getByRole('button', { name: 'Create album' }).click();
   await importAndPickAll(page);
+  await chooseBook(page, { shape: 'A4 shape', size: '14.8 × 21 cm', kind: 'Stack of pages', option: 'Stitched (Japanese stab)', pages: 4 });
   await goStep(page, 'Layout');
   await expect(page.locator('.thumb')).toHaveCount(4);
   // put port.jpg (red top / blue bottom) on page 1
@@ -196,8 +176,6 @@ test('CMYK: load a printer profile, soft proof and export a CMYK PDF', async ({ 
   await page.getByRole('radio', { name: 'CMYK (printer profile)' }).click();
   await page.getByLabel('CMYK profile file').setInputFiles('tests/fixtures/test-cmyk.icc');
   await expect(page.getByText('Album Studio test CMYK (synthetic)', { exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Printing' }).click();
-  await page.getByLabel('Sheet size').selectOption('A3');
   await page.locator('.dialog footer').getByRole('button', { name: 'Apply' }).click();
   await goStep(page, 'Layout');
 

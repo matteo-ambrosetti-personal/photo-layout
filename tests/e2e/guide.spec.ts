@@ -1,4 +1,4 @@
-import { goStep } from './steps';
+import { chooseBook, goStep } from './steps';
 import { expect, test, type Page } from '@playwright/test';
 
 // WebGL in headless Chromium needs the software rasteriser
@@ -75,10 +75,8 @@ test('guide for a project opens from Print & bind and uses its pages', async ({ 
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
   await page.getByRole('button', { name: 'New album' }).first().click();
-  await page.getByLabel('How will it be made?').selectOption('japanese-fold');
-  await page.getByLabel('Pages', { exact: true }).fill('12');
-  await page.getByLabel('Pages', { exact: true }).blur();
   await page.getByRole('button', { name: 'Create album' }).click();
+  await chooseBook(page, { shape: '3:2', size: '10 × 15 cm', kind: 'Photo paper, one side', option: 'Japanese fold', pages: 12 });
   await goStep(page, 'Print & make');
   await page.getByRole('button', { name: 'Open the steps' }).click();
   await expect(page).toHaveURL(/#\/p\/[^/]+\/guide\/japanese-fold$/);

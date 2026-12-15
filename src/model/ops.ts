@@ -1,5 +1,5 @@
 import { bindingSides, newPlacement, NO_BINDING, regionBoxMm, regionGapMm, regionMarginMm, type LayoutCtx } from './geometry';
-import { bookPages, innerEdge, labelForSheet, type PageMap } from './bookPages';
+import { spreadsForPages, bookPages, innerEdge, labelForSheet, type PageMap } from './bookPages';
 import { bindingMarginMm, defaultProduction } from './production';
 import { makeFormat, presetById } from './formats';
 import { BUILTIN_TEMPLATES, findTemplate, templateCount, templateRects, type Template } from './templates';
@@ -264,6 +264,21 @@ export function removePhotoEverywhere(project: Project, photoId: Id): void {
   forEachPlacement(project, (_p, { frame }) => {
     if (frame.placement?.photoId === photoId) frame.placement = null;
   });
+}
+
+/**
+ * Adds pages at the end, or removes trailing pages that are empty, until the album has
+ * `pages` book pages. Returns how many sheets over the target were kept because they hold photos or text.
+ */
+export function setBookPageCount(project: Project, pages: number): number {
+  const want = project.format.binding === 'spreads' ? spreadsForPages(pages, project.production.numbering) : pages;
+  const count = () => project.sheets.filter((s) => s.kind === 'page').length;
+  while (count() < want) project.sheets.push(makePageSheet(project.format));
+  for (let i = project.sheets.length - 1; i >= 0 && count() > want; i--) {
+    const s = project.sheets[i];
+    if (s.kind === 'page' && s.regions.every((r) => r.frames.every((f) => !f.placement) && !r.texts.length)) project.sheets.splice(i, 1);
+  }
+  return count() - want;
 }
 
 /** Human page label: "Cover", "Pages 2-3", "Page 1". */
