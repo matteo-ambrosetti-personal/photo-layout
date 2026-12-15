@@ -2,7 +2,7 @@ import { memo, useMemo, useRef, type CSSProperties } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { ImagePlus } from 'lucide-react';
 import type { AlbumFormat, Frame, Photo, Placement, Region, Sheet } from '../../model/types';
-import { dpiLevel, effectiveDpi, layoutPlacement, regionBoxMm, regionGapMm, regionMarginMm, rectToBox, toneFilter, type Box } from '../../model/geometry';
+import { dpiLevel, frameDpi, layoutPlacement, regionBoxMm, regionGapMm, regionMarginMm, rectToBox, toneFilter, type Box } from '../../model/geometry';
 import { usePhotoUrl } from '../components/common';
 import { useUI } from '../../store/uiStore';
 import { useProjectStore } from '../../store/projectStore';
@@ -54,12 +54,13 @@ interface FrameViewProps {
   frame: Frame;
   photo?: Photo;
   style: CSSProperties;
-  boxMm: Box;
+  /** The binding margin, region mm: frames edited by hand stay out of it. */
+  keepOut?: Box | null;
   scale: number;
   format: AlbumFormat;
 }
 
-export const FrameView = memo(function FrameView({ sheet, region, frame, photo, style, boxMm, scale, format }: FrameViewProps) {
+export const FrameView = memo(function FrameView({ sheet, region, frame, photo, style, keepOut, scale, format }: FrameViewProps) {
   const addr = useMemo(() => ({ sheetId: sheet.id, regionId: region.id, frameId: frame.id }), [sheet.id, region.id, frame.id]);
   const selected = useUI((s) => s.selection.type === 'frame' && s.selection.frameId === frame.id);
   const cropping = useUI((s) => s.cropFrameId === frame.id);
@@ -77,7 +78,7 @@ export const FrameView = memo(function FrameView({ sheet, region, frame, photo, 
   const w = Number(style.width);
   const h = Number(style.height);
   const p = frame.placement;
-  const dpi = p && photo ? effectiveDpi(boxMm.w, boxMm.h, photo.width, photo.height, p) : null;
+  const dpi = frameDpi(format, sheet, region.side, frame, photo);
   const level = dpi ? dpiLevel(dpi) : null;
 
   // ----- crop: pan with pointer, zoom with wheel -----
@@ -130,6 +131,7 @@ export const FrameView = memo(function FrameView({ sheet, region, frame, photo, 
     regionMm: regionBox,
     scale,
     regionKey: region.id,
+    keepOut,
     targets: () =>
       snapTargetsFor(
         regionBox.w,

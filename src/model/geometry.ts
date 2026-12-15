@@ -1,4 +1,4 @@
-import type { AlbumFormat, Frame, Placement, Rect, Region, RegionSide, Rotation, Sheet, TextBox, Tone } from './types';
+import type { AlbumFormat, Frame, Photo, Placement, Rect, Region, RegionSide, Rotation, Sheet, TextBox, Tone } from './types';
 
 /**
  * Pure geometry shared by the on-screen editor and the export renderer.
@@ -171,6 +171,16 @@ export function effectiveDpi(frameWmm: number, frameHmm: number, imgW: number, i
   const l = layoutPlacement(frameWmm, frameHmm, imgW, imgH, p);
   const { w: iw } = rotatedSize(imgW, imgH, p.rotation);
   return (iw * 25.4) / l.display.w;
+}
+
+/**
+ * Print resolution of the photo in a frame, as the canvas badge, the inspector, preflight and the
+ * export manifest all report it: the frame box includes the bleed on outer edges.
+ */
+export function frameDpi(format: AlbumFormat, sheet: Pick<Sheet, 'kind'>, side: RegionSide, frame: Pick<Frame, 'rect' | 'placement'>, photo: Pick<Photo, 'width' | 'height'> | undefined): number | null {
+  if (!frame.placement || !photo || !photo.width || !photo.height) return null;
+  const box = frameBoxMm(format, sheet, side, frame.rect);
+  return effectiveDpi(box.w, box.h, photo.width, photo.height, frame.placement);
 }
 
 export type DpiLevel = 'good' | 'fair' | 'low';

@@ -8,9 +8,12 @@ import { useUI } from '../../store/uiStore';
 import { SheetView } from './SheetView';
 import { sheetSizeMm } from '../../model/geometry';
 import { makeCoverSheet, makePageSheet, sheetLabel } from '../../model/ops';
-import { bookPages } from '../../model/bookPages';
+import { bookPages, printedHalf } from '../../model/bookPages';
+import { isDiy } from '../../model/production';
 import { useMemo } from 'react';
 import type { AlbumFormat, Photo, Sheet } from '../../model/types';
+import { navigate } from '../App';
+import { stepPath } from '../project/steps';
 
 const MINI_H = 76;
 
@@ -21,6 +24,7 @@ export function PageStrip() {
   const setSheet = useUI((s) => s.setSheet);
   const update = useProjectStore.getState().update;
   const hasCover = project.sheets.some((s) => s.kind === 'cover');
+  const diy = isDiy(project.production);
   const map = useMemo(() => bookPages(project), [project]);
   return (
     <nav className="strip" aria-label="Pages">
@@ -35,22 +39,28 @@ export function PageStrip() {
             format={project.format}
             photos={photos}
             onClick={() => setSheet(i)}
-            unprinted={map.unprinted.filter((u) => u.sheetIndex === i).map((u) => (u.half === 'L' ? 'left' : 'right') as 'left' | 'right').join(',')}
+            half={project.format.binding === 'spreads' && s.kind === 'page' ? (printedHalf(map, i) ?? '') : ''}
           />
         ))}
       </SortableContext>
-      <button
-        className="strip-add"
-        title={project.format.binding === 'spreads' ? 'Add a spread' : 'Add a page'}
-        aria-label="Add page"
-        onClick={() => {
-          update((d) => void d.sheets.push(makePageSheet(d.format)));
-          setSheet(project.sheets.length);
-        }}
-      >
-        <Plus size={18} />
-      </button>
-      {!hasCover && (
+      {diy ? (
+        <button className="strip-add text" title="The number of pages is part of the book: change it in the Book step" onClick={() => navigate(stepPath(project.id, 'book'))}>
+          Pages: Book step
+        </button>
+      ) : (
+        <button
+          className="strip-add"
+          title={project.format.binding === 'spreads' ? 'Add a spread' : 'Add a page'}
+          aria-label="Add page"
+          onClick={() => {
+            update((d) => void d.sheets.push(makePageSheet(d.format)));
+            setSheet(project.sheets.length);
+          }}
+        >
+          <Plus size={18} />
+        </button>
+      )}
+      {!hasCover && !diy && (
         <button
           className="strip-add"
           title="Add a cover (front, spine and back)"
@@ -67,15 +77,37 @@ export function PageStrip() {
   );
 }
 
-const StripItem = memo(function StripItem({ sheet, index, label, active, format, photos, onClick, unprinted }: { sheet: Sheet; index: number; label: string; active: boolean; format: AlbumFormat; photos: Record<string, Photo>; onClick(): void; unprinted: string }) {
+const StripItem = memo(function StripItem({
+  sheet,
+  index,
+  label,
+  active,
+  format,
+  photos,
+  onClick,
+  half,
+}: {
+  sheet: Sheet;
+  index: number;
+  label: string;
+  active: boolean;
+  format: AlbumFormat;
+  photos: Record<string, Photo>;
+  onClick(): void;
+  half: '' | 'left' | 'right';
+}) {
   const sortable = useSortable({ id: `sheet:${sheet.id}`, data: { type: 'sheet', index } });
   const el = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (active) el.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
   }, [active]);
   const drop = useDroppable({ id: `sheet-drop:${sheet.id}`, data: { type: 'sheet-drop', sheetId: sheet.id } });
-  const { h } = sheetSizeMm(format, sheet);
-  const scale = MINI_H / (h + 2 * format.bleedMm);
+  const { w, h } = sheetSizeMm(format, sheet);
+  const b = format.bleedMm;
+  const scale = MINI_H / (h + 2 * b);
+  // A spread with one printed page (inside a cover) shows just that page.
+  const shownW = half ? format.widthMm + b : w + 2 * b;
+  const shownX = half === 'right' ? b + format.widthMm : 0;
   return (
     <div
       ref={(node) => {
@@ -91,8 +123,10 @@ const StripItem = memo(function StripItem({ sheet, index, label, active, format,
       aria-label={label}
       aria-current={active}
     >
-      <div className="mini" style={{ pointerEvents: 'none' }}>
-        <SheetView sheet={sheet} format={format} scale={scale} photos={photos} interactive={false} quality="thumb" unprinted={unprinted ? (unprinted.split(',') as ('left' | 'right')[]) : undefined} />
+      <div className="mini" style={{ pointerEvents: 'none', width: shownW * scale, height: MINI_H, overflow: 'hidden', position: 'relative' }}>
+        <div style={{ position: 'absolute', left: -shownX * scale, top: 0 }}>
+          <SheetView sheet={sheet} format={format} scale={scale} photos={photos} interactive={false} quality="thumb" />
+        </div>
       </div>
       <span className="label">{label}</span>
     </div>

@@ -863,6 +863,7 @@ input[type='color'] {
   touch-action: none;
 }
 .strip-item .mini {
+  box-sizing: content-box;
   border: 2px solid transparent;
   border-radius: 3px;
 }
@@ -1005,17 +1006,6 @@ table.plain th {
   background: repeating-linear-gradient(135deg, rgba(90, 150, 255, 0.16) 0 4px, transparent 4px 9px);
   border-left: 1px dashed rgba(90, 150, 255, 0.6);
   border-right: 1px dashed rgba(90, 150, 255, 0.6);
-}
-.unprinted {
-  position: absolute;
-  z-index: 10;
-  pointer-events: none;
-  background: repeating-linear-gradient(45deg, rgba(40, 40, 44, 0.78) 0 10px, rgba(52, 52, 58, 0.78) 10px 20px);
-  display: grid;
-  place-items: center;
-  text-align: center;
-  color: #d8d6d0;
-  font-size: 12px;
 }
 .technique-grid {
   display: grid;
@@ -1937,4 +1927,301 @@ kbd {
   max-height: 300px;
   width: auto;
   height: auto;
+}
+
+/* ---------- layout step: views ---------- */
+.sheet-window {
+  position: relative;
+}
+.canvas-stage.preview {
+  place-items: start center;
+  overflow: auto;
+  padding: 16px 12px 24px;
+}
+.btn.warn {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 50%, var(--border));
+}
+.page-crop {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+}
+.page-crop.blank {
+  background: #ecebe6;
+}
+.page-crop .sheet {
+  box-shadow: none;
+}
+.print-sheet-view,
+.finished-book {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+.finished-book.strip {
+  align-self: center;
+}
+.psv-head {
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.psv-sides {
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+  justify-content: center;
+}
+.psv-sides.vertical {
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.psv-sides figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.psv-sides figcaption {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.psv-side {
+  position: relative;
+  background: #fff;
+  box-shadow: 0 6px 30px rgba(0, 0, 0, 0.5);
+}
+.psv-slot {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: #fbfaf7;
+}
+.psv-slot.empty {
+  background: #ececec;
+}
+.psv-slot.spine {
+  background: #e9e4d8;
+}
+.psv-slot.glue {
+  background: repeating-linear-gradient(45deg, #fff4d6 0 3px, #e0b54a 3px 4px);
+}
+.psv-slot.page {
+  cursor: pointer;
+}
+/* Drawn above the page content, which would otherwise paint over an outline. */
+.psv-slot.page::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  pointer-events: none;
+  z-index: 3;
+}
+.psv-slot.page.current::after {
+  border: 3px solid var(--accent);
+}
+.psv-slot.page:hover::after {
+  border-color: var(--accent-strong);
+  border-width: 3px;
+}
+.psv-slot.page:focus-visible::after {
+  border: 3px solid var(--focus);
+}
+.psv-num {
+  position: absolute;
+  left: 6%;
+  top: 5%;
+  min-width: 1.7em;
+  padding: 0.1em 0.35em;
+  border-radius: 1em;
+  background: rgba(20, 20, 22, 0.78);
+  color: #fff;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  pointer-events: none;
+  z-index: 4;
+}
+.psv-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.psv-marks svg {
+  display: block;
+}
+.psv-legend {
+  color: var(--text-dim);
+}
+.psv-note {
+  margin: 0;
+}
+.psv-lab .sheet {
+  box-shadow: 0 6px 30px rgba(0, 0, 0, 0.5);
+}
+
+.fb-stage {
+  position: relative;
+  perspective: 2400px;
+  margin-top: 8px;
+}
+.fb-page {
+  position: absolute;
+  top: 0;
+  overflow: hidden;
+  background: #fbfaf7;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.fb-page.left {
+  left: 0;
+}
+.fb-page.right {
+  right: 0;
+}
+.fb-page.none {
+  background: none;
+  box-shadow: none;
+}
+.fb-gutter {
+  position: absolute;
+  top: 0;
+  width: 36px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.16) 45%, rgba(0, 0, 0, 0.28) 50%, rgba(0, 0, 0, 0.16) 55%, rgba(0, 0, 0, 0) 100%);
+  z-index: 1;
+}
+.fb-leaf {
+  position: absolute;
+  top: 0;
+  transform-style: preserve-3d;
+  animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1);
+  animation-fill-mode: forwards;
+  z-index: 3;
+}
+.fb-leaf.next {
+  transform-origin: left center;
+  animation-name: fb-turn-next;
+}
+.fb-leaf.prev {
+  transform-origin: right center;
+  animation-name: fb-turn-prev;
+}
+.fb-face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  backface-visibility: hidden;
+  background: #fbfaf7;
+}
+.fb-face.back {
+  transform: rotateY(180deg);
+}
+@keyframes fb-turn-next {
+  from {
+    transform: rotateY(0deg);
+  }
+  to {
+    transform: rotateY(-180deg);
+  }
+}
+@keyframes fb-turn-prev {
+  from {
+    transform: rotateY(0deg);
+  }
+  to {
+    transform: rotateY(180deg);
+  }
+}
+.fb-controls {
+  gap: 10px;
+}
+.fb-controls input[type='range'] {
+  width: min(360px, 40vw);
+}
+.fb-label {
+  min-width: 110px;
+  font-weight: 600;
+}
+.fb-strip {
+  display: flex;
+  overflow-x: auto;
+  padding: 30px 20px;
+  perspective: 1600px;
+}
+.fb-panel {
+  flex: none;
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+.fb-panel.even {
+  transform: rotateY(14deg);
+  transform-origin: right center;
+}
+.fb-panel.odd {
+  transform: rotateY(-14deg);
+  transform-origin: left center;
+}
+
+.where-printed .where-art {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  align-self: center;
+}
+.where-printed .where-art svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  max-height: 200px;
+  width: auto;
+}
+.where-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.where-split figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.where-split .where-art svg {
+  max-height: 140px;
+}
+.where-split figcaption {
+  color: var(--text-dim);
+  text-align: center;
+}
+.advanced-switch {
+  align-self: flex-start;
+  margin: 2px 12px 12px;
+  text-align: left;
+  height: auto;
+  min-height: 26px;
+  white-space: normal;
+}
+.strip-add.text {
+  width: 84px;
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 4px;
+  text-align: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-leaf {
+    animation: none;
+  }
 }

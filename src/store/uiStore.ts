@@ -12,6 +12,8 @@ export type TrayMode = 'grid' | 'strip';
 export type PhotosView = 'grid' | 'film';
 export type PhotosFilter = 'all' | 'picked' | 'unpicked';
 export type TraySort = 'date' | 'name' | 'imported';
+/** Layout step: edit pages, see the printed sheet, or leaf through the finished book. */
+export type LayoutView = 'design' | 'sheet' | 'book';
 
 export type DialogName = null | 'import' | 'links' | 'export' | 'preflight' | 'format' | 'autofill' | 'shortcuts' | 'saveLayout' | 'production';
 
@@ -20,6 +22,11 @@ interface UIState {
   selection: Selection;
   cropFrameId: Id | null;
   layoutEdit: boolean;
+  layoutView: LayoutView;
+  setLayoutView(v: LayoutView): void;
+  /** Show the advanced tools (frames by hand, text, margins, adjustments). Remembered per browser. */
+  advanced: boolean;
+  setAdvanced(v: boolean): void;
   /** Show photos through the CMYK printer profile. */
   softProof: boolean;
   setSoftProof(v: boolean): void;
@@ -79,6 +86,13 @@ export const useUI = create<UIState>((set) => ({
   selection: { type: 'none' },
   cropFrameId: null,
   layoutEdit: false,
+  layoutView: 'design',
+  setLayoutView: (v) => set({ layoutView: v, cropFrameId: null, layoutEdit: false }),
+  advanced: readPref<string>('advanced', 'off', (v) => v === 'on' || v === 'off') === 'on',
+  setAdvanced: (v) => {
+    writePref('advanced', v ? 'on' : 'off');
+    set(v ? { advanced: true } : { advanced: false, layoutEdit: false });
+  },
   softProof: false,
   setSoftProof: (v) => set({ softProof: v }),
   traySelection: [],
@@ -116,5 +130,5 @@ export const useUI = create<UIState>((set) => ({
   setTraySearch: (s) => set({ traySearch: s }),
   openDialog: (d) => set({ dialog: d }),
   notify: (text, tone = 'info') => set({ toast: { id: ++toastId, text, tone } }),
-  reset: () => set({ sheetIndex: 0, selection: { type: 'none' }, cropFrameId: null, layoutEdit: false, traySelection: [], dialog: null, photoFocus: null, photosFilter: 'all', trayFilter: 'picked' }),
+  reset: () => set({ sheetIndex: 0, selection: { type: 'none' }, cropFrameId: null, layoutEdit: false, layoutView: 'design', traySelection: [], dialog: null, photoFocus: null, photosFilter: 'all', trayFilter: 'picked' }),
 }));

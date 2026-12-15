@@ -217,7 +217,9 @@ test('layouts, text, autofill, cover, reorder and archive round trip', async ({ 
   // left page now has 4 frames, the right page keeps 2 from the panorama round trip
   await expect(page.locator('.canvas-stage .frame')).toHaveCount(6);
 
-  // Add a text box and edit it
+  // Add a text box and edit it (an advanced tool)
+  await expect(page.getByRole('button', { name: 'Text', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   await page.getByLabel('Text', { exact: true }).fill('Iceland 2026');
   await expect(page.locator('.canvas-stage .textbox')).toContainText('Iceland 2026');
