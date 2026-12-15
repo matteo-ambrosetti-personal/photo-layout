@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, Copy, Download, FolderOpen, Plus, Trash2, Upload } from 'lucide-react';
+import { BookOpen, BookOpenCheck, Copy, Download, FolderOpen, Plus, Trash2, Upload } from 'lucide-react';
 import { db, deleteProjectEverything, type ProjectRow } from '../../db/db';
 import { describeFormat } from '../../model/formats';
 import { pageCount } from '../../model/ops';
@@ -53,6 +53,9 @@ export function Dashboard() {
           </div>
           <div className="spacer" />
           <input ref={fileInput} type="file" accept=".album,application/zip" hidden onChange={(e) => e.target.files?.[0] && onImport(e.target.files[0])} />
+          <button className="btn" onClick={() => navigate('/guide')}>
+            <BookOpenCheck size={15} /> Binding techniques
+          </button>
           <button className="btn" onClick={() => fileInput.current?.click()}>
             <Upload size={15} /> Import .album
           </button>
