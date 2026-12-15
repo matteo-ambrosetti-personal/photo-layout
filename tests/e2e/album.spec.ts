@@ -98,7 +98,7 @@ test('drag, crop, B&W and export high-res JPEG + PDF', async ({ page }) => {
 
   // JPEG of the current spread
   await openExport(page);
-  await page.getByText('JPEG per page or spread').click();
+  await page.getByRole('dialog').getByText('JPEG per page or spread').click();
   await page.getByRole('radio', { name: 'Current', exact: true }).click();
   await page.getByRole('button', { name: 'Choose folder and export' }).click();
   expect(await waitForExportToast(page)).toContain('Exported 1 file');

@@ -1,11 +1,8 @@
 import { create } from 'zustand';
 import type { Id } from '../model/types';
+import type { ExportKind } from '../export/exportJob';
 
-export type Selection =
-  | { type: 'none' }
-  | { type: 'region'; regionId: Id }
-  | { type: 'frame'; regionId: Id; frameId: Id }
-  | { type: 'text'; regionId: Id; textId: Id };
+export type Selection = { type: 'none' } | { type: 'region'; regionId: Id } | { type: 'frame'; regionId: Id; frameId: Id } | { type: 'text'; regionId: Id; textId: Id };
 
 export type TrayFilter = 'picked' | 'unplaced' | 'all';
 export type TrayMode = 'grid' | 'strip';
@@ -47,6 +44,9 @@ interface UIState {
   setPhotoFocus(id: Id | null): void;
   traySearch: string;
   dialog: DialogName;
+  /** The file the export dialog opens on (set by the Print step's cards). */
+  exportKind: ExportKind | 'archive' | null;
+  openExport(kind: ExportKind | 'archive'): void;
   toast: { id: number; text: string; tone: 'info' | 'error' | 'success' } | null;
   setSheet(i: number): void;
   select(s: Selection): void;
@@ -119,6 +119,7 @@ export const useUI = create<UIState>((set) => ({
   setPhotoFocus: (id) => set({ photoFocus: id }),
   traySearch: '',
   dialog: null,
+  exportKind: null,
   toast: null,
   setSheet: (i) => set({ sheetIndex: i, selection: { type: 'none' }, cropFrameId: null }),
   select: (s) => set((st) => ({ selection: s, cropFrameId: s.type === 'frame' && s.frameId === st.cropFrameId ? st.cropFrameId : null })),
@@ -128,7 +129,8 @@ export const useUI = create<UIState>((set) => ({
   setTrayFilter: (f) => set({ trayFilter: f }),
   setTraySort: (s) => set({ traySort: s }),
   setTraySearch: (s) => set({ traySearch: s }),
-  openDialog: (d) => set({ dialog: d }),
+  openDialog: (d) => set({ dialog: d, exportKind: null }),
+  openExport: (kind) => set({ dialog: 'export', exportKind: kind }),
   notify: (text, tone = 'info') => set({ toast: { id: ++toastId, text, tone } }),
   reset: () => set({ sheetIndex: 0, selection: { type: 'none' }, cropFrameId: null, layoutEdit: false, layoutView: 'design', traySelection: [], dialog: null, photoFocus: null, photosFilter: 'all', trayFilter: 'picked' }),
 }));

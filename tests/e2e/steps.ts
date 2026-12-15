@@ -46,7 +46,11 @@ export interface BookPick {
 export async function chooseBook(page: Page, b: BookPick) {
   await goStep(page, 'Book');
   await page.getByRole('radiogroup', { name: 'Page shape' }).getByRole('radio', { name: b.shape }).click();
-  if (b.shape !== 'Square') await page.getByRole('radiogroup', { name: 'Orientation' }).getByRole('radio', { name: b.landscape ? 'Landscape' : 'Portrait' }).click();
+  if (b.shape !== 'Square')
+    await page
+      .getByRole('radiogroup', { name: 'Orientation' })
+      .getByRole('radio', { name: b.landscape ? 'Landscape' : 'Portrait' })
+      .click();
   if (b.size) {
     const size = page.getByRole('radiogroup', { name: 'Page size' }).getByRole('radio', { name: b.size });
     await size.click();
@@ -85,5 +89,5 @@ export async function chooseBook(page: Page, b: BookPick) {
 /** Open the export dialog from the Print & make step. */
 export async function openExport(page: Page) {
   await goStep(page, 'Print & make');
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Proof, layout manifest or backup...' }).click();
 }

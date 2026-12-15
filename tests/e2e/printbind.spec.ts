@@ -103,7 +103,7 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
   expect(instructions).toContain('flip on the SHORT edge');
   expect(instructions).toContain('Number of sheets: 2');
   const guide = (await readExport(page, 'assembly-guide.html')).toString('utf8');
-  expect(guide).toContain('Nest the sheets');
+  expect(guide).toContain('Put the sheets inside each other');
 
   if (hasPdftoppm) {
     const dir = mkdtempSync(join(tmpdir(), 'album-'));

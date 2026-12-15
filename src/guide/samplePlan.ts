@@ -1,7 +1,8 @@
 import { technique } from '../model/techniques';
 import { defaultProduction, paperById, withTechnique } from '../model/production';
 import { impose, type ImpositionPlan } from '../export/imposition';
-import type { Production, TechniqueId } from '../model/types';
+import { bookPages } from '../model/bookPages';
+import type { Production, Project, TechniqueId } from '../model/types';
 
 /** A sample book (or the user's album) imposed with the given technique. */
 export function samplePlan(id: TechniqueId): { plan: ImpositionPlan; prod: Production } {
@@ -18,5 +19,13 @@ export function samplePlan(id: TechniqueId): { plan: ImpositionPlan; prod: Produ
     H = plan.maxPage.h;
     plan = impose({ pageCount: pages, trimW: W, trimH: H, bleed: 3, prod });
   }
+  return { plan, prod };
+}
+
+/** The album imposed with its own technique, or with another one to compare. */
+export function projectPlan(project: Project, id: TechniqueId = project.production.techniqueId): { plan: ImpositionPlan; prod: Production } {
+  const prod = project.production.techniqueId === id ? project.production : withTechnique(project.production, id);
+  const preview = { ...project, production: prod };
+  const plan = impose({ pageCount: bookPages(preview).pages.length, trimW: project.format.widthMm, trimH: project.format.heightMm, bleed: project.format.bleedMm, prod });
   return { plan, prod };
 }

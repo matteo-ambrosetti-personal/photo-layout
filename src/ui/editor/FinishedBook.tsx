@@ -8,7 +8,7 @@ import type { Photo, Project } from '../../model/types';
 import type { PageMap } from '../../model/bookPages';
 import { FaceView, type Face } from './PageView';
 
-interface Opening {
+export interface Opening {
   left: Face | null;
   right: Face | null;
 }
@@ -43,6 +43,28 @@ function Flip({ project, photos, map, sheetIndex, width, height }: { project: Pr
     const i = openings.findIndex((o) => (o.left?.kind === 'page' && nums.includes(o.left.n)) || (o.right?.kind === 'page' && nums.includes(o.right.n)));
     return Math.max(0, i);
   }, [openings, map, sheetIndex]);
+  const f = project.format;
+  return <FlipBook openings={openings} startAt={startAt} aspect={f.widthMm / f.heightMm} width={width} height={height} render={(x, w) => <FaceView project={project} photos={photos} map={map} face={x} widthPx={w} quality="proxy" />} />;
+}
+
+/** Leafing through openings of pages drawn by `render`, with a page-turn animation. */
+export function FlipBook({
+  openings,
+  startAt = 0,
+  aspect,
+  width,
+  height,
+  render,
+  note = 'Use the arrow keys to turn the pages. Covers and the insides of covers are not shown as pages.',
+}: {
+  openings: Opening[];
+  startAt?: number;
+  aspect: number;
+  width: number;
+  height: number;
+  render: (face: Face, widthPx: number) => React.ReactNode;
+  note?: string;
+}) {
   const [at, setAt] = useState(startAt);
   const [turn, setTurn] = useState<null | { to: number; dir: 1 | -1 }>(null);
   const timer = useRef<number>(0);
@@ -70,9 +92,9 @@ function Flip({ project, photos, map, sheetIndex, width, height }: { project: Pr
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const f = project.format;
-  const pageW = Math.max(60, Math.min((width - 120) / 2, ((height - 130) * f.widthMm) / f.heightMm));
-  const pageH = (pageW * f.heightMm) / f.widthMm;
+  if (!openings.length) return null;
+  const pageW = Math.max(60, Math.min((width - 120) / 2, (height - 130) * aspect));
+  const pageH = pageW / aspect;
   const cur = openings[i];
   const next = turn ? openings[turn.to] : null;
   // While a leaf turns, the pages under it already show where it is going.
@@ -80,7 +102,7 @@ function Flip({ project, photos, map, sheetIndex, width, height }: { project: Pr
     left: turn && turn.dir === -1 ? next!.left : cur.left,
     right: turn && turn.dir === 1 ? next!.right : cur.right,
   };
-  const face = (x: Face | null) => (x ? <FaceView project={project} photos={photos} map={map} face={x} widthPx={pageW} quality="proxy" /> : null);
+  const face = (x: Face | null) => (x ? render(x, pageW) : null);
   const label = (o: Opening) => {
     const name = (x: Face | null) => (!x ? null : x.kind === 'cover' ? (x.which === 'front' ? 'Front cover' : 'Back cover') : `Page ${x.n}`);
     const l = name(o.left);
@@ -127,7 +149,7 @@ function Flip({ project, photos, map, sheetIndex, width, height }: { project: Pr
           {label(cur)}
         </span>
       </div>
-      <p className="faint small">Use the arrow keys to turn the pages. Covers and the insides of covers are not shown as pages.</p>
+      {note && <p className="faint small">{note}</p>}
     </div>
   );
 }

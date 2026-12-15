@@ -1,29 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Pause, Play } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import { navigate } from '../App';
 import { db } from '../../db/db';
 import { migrateProject } from '../../model/migrations';
 import { FAMILY_LABEL, TECHNIQUES, technique, type Family } from '../../model/techniques';
-import { bookPages } from '../../model/bookPages';
-import { impose, type ImpositionPlan } from '../../export/imposition';
-import { samplePlan } from '../../guide/samplePlan';
-import { withTechnique } from '../../model/production';
+import { readingOpenings } from '../../model/bookPages';
+import type { ImpositionPlan } from '../../export/imposition';
+import { projectPlan, samplePlan } from '../../guide/samplePlan';
 import { innerLines, legendSvg, sideSvg } from '../../guide/sheetSvg';
-import { explodedSvg } from '../../guide/explodedSvg';
-import { guideSteps, type GuideStep } from '../../guide/steps';
-import { stepDiagram } from '../../guide/diagrams';
-import { albumPageImages, placeholderPage, sheetCanvas } from '../../guide/pageImages';
+import { guideSteps } from '../../guide/steps';
+import { albumPageImages, placeholderPage } from '../../guide/pageImages';
 import type { Production, Project, TechniqueId } from '../../model/types';
-import { Seg, SliderRow } from '../components/common';
-import type { BookScene } from '../../guide/three/bookScene';
+import { FlipBook } from '../editor/FinishedBook';
+import { StepPlayer } from './StepPlayer';
 
-type Tab = 'overview' | '2d' | 'exploded' | '3d' | 'exploded3d' | 'steps';
+type Tab = 'steps' | 'sheets' | 'book' | 'about';
 
 interface Ctx {
   plan: ImpositionPlan;
   prod: Production;
-  pageImage: (n: number | null) => HTMLCanvasElement | null;
-  sheetImage: (i: number, back: boolean) => HTMLCanvasElement | null;
   thumbs: Record<number, string>;
   title: string;
 }
@@ -61,9 +56,7 @@ export default function GuideView({ projectId, techniqueId }: { projectId: strin
     let prod: Production;
     let title: string;
     if (project) {
-      prod = project.production.techniqueId === id ? project.production : withTechnique(project.production, id);
-      const preview = { ...project, production: prod };
-      plan = impose({ pageCount: bookPages(preview).pages.length, trimW: project.format.widthMm, trimH: project.format.heightMm, bleed: project.format.bleedMm, prod });
+      ({ plan, prod } = projectPlan(project, id));
       title = project.name;
     } else {
       ({ plan, prod } = samplePlan(id));
@@ -83,20 +76,16 @@ export default function GuideView({ projectId, techniqueId }: { projectId: strin
       const c = pageImage(n);
       if (c) thumbs[n] = c.toDataURL('image/jpeg', 0.7);
     }
-    const sheetCache = new Map<string, HTMLCanvasElement>();
-    const sheetImage = (i: number, back: boolean) => {
-      const sh = plan.sheets[i];
-      const side = back ? sh?.back : sh?.front;
-      if (!side) return null;
-      const key = `${i}:${back}`;
-      if (!sheetCache.has(key)) sheetCache.set(key, sheetCanvas(plan, side, pageImage, prod.paper.tone));
-      return sheetCache.get(key)!;
-    };
-    return { plan, prod, pageImage, sheetImage, thumbs, title };
+    return { plan, prod, thumbs, title };
   }, [id, project, images]);
 
   const back = () => navigate(projectId ? `/p/${projectId}/print` : '/');
-  if (projectId && !project) return <div className="muted" style={{ padding: 40 }}>Loading...</div>;
+  if (projectId && !project)
+    return (
+      <div className="muted" style={{ padding: 40 }}>
+        Loading...
+      </div>
+    );
 
   return (
     <div className="dashboard guide">
@@ -139,7 +128,14 @@ function Catalogue({ projectId }: { projectId: string | null }) {
               const { plan } = samplePlan(t.id);
               const first = plan.sheets[0];
               return (
-                <div key={t.id} className="project-card" role="button" tabIndex={0} onClick={() => navigate(projectId ? `/p/${projectId}/guide/${t.id}` : `/guide/${t.id}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(projectId ? `/p/${projectId}/guide/${t.id}` : `/guide/${t.id}`)}>
+                <div
+                  key={t.id}
+                  className="project-card"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => navigate(projectId ? `/p/${projectId}/guide/${t.id}` : `/guide/${t.id}`)}
+                  onKeyDown={(e) => e.key === 'Enter' && navigate(projectId ? `/p/${projectId}/guide/${t.id}` : `/guide/${t.id}`)}
+                >
                   <div className="cover" style={{ background: '#2a2a2e' }} dangerouslySetInnerHTML={{ __html: first ? sideSvg(plan, first.front, { width: 200, showFoldLines: true, lines: innerLines(plan, 0, false) }) : '' }} />
                   <div className="meta">
                     <strong>{t.name}</strong>
@@ -147,7 +143,10 @@ function Catalogue({ projectId }: { projectId: string | null }) {
                     <span className="row wrap" style={{ gap: 4, marginTop: 4 }}>
                       {t.sides === 'one' ? <span className="badge ok">one-sided paper OK</span> : t.sides === 'both' ? <span className="badge">double-sided</span> : null}
                       {t.liesFlat && <span className="badge">lies flat</span>}
-                      <span className="badge">{'●'.repeat(t.difficulty)}{'○'.repeat(3 - t.difficulty)}</span>
+                      <span className="badge">
+                        {'●'.repeat(t.difficulty)}
+                        {'○'.repeat(3 - t.difficulty)}
+                      </span>
                     </span>
                   </div>
                 </div>
@@ -169,12 +168,10 @@ function TechniquePage({ ctx }: { ctx: Ctx }) {
       <div className="tabs" role="tablist">
         {(
           [
-            ['steps', 'Step by step'],
-            ['3d', '3D'],
-            ['exploded3d', 'Exploded 3D'],
-            ['2d', 'Printed sheets (2D)'],
-            ['exploded', 'Exploded 2D'],
-            ['overview', 'About'],
+            ['steps', 'Steps'],
+            ['sheets', 'Printed sheets'],
+            ['book', 'Finished book'],
+            ['about', 'About'],
           ] as [Tab, string][]
         ).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
@@ -182,7 +179,7 @@ function TechniquePage({ ctx }: { ctx: Ctx }) {
           </button>
         ))}
       </div>
-      {tab === 'overview' && (
+      {tab === 'about' && (
         <div className="card col">
           <p style={{ margin: 0 }}>{t.description}</p>
           {t.variants && <span className="small">Variants: {t.variants.map((v) => v.name).join(', ')}</span>}
@@ -203,15 +200,9 @@ function TechniquePage({ ctx }: { ctx: Ctx }) {
           )}
         </div>
       )}
-      {tab === '2d' && <SheetsView ctx={ctx} />}
-      {tab === 'exploded' && (
-        <div className="col" style={{ gap: 8 }}>
-          <div className="imposition-preview" style={{ background: '#fff' }} dangerouslySetInnerHTML={{ __html: explodedSvg(ctx.plan, 760) }} />
-          <span className="small muted">Cross-section seen from the head of the book: how the printed pieces sit once folded, nested or stacked.</span>
-        </div>
-      )}
-      {(tab === '3d' || tab === 'exploded3d') && <BookView ctx={ctx} exploded={tab === 'exploded3d'} />}
-      {tab === 'steps' && <StepsView ctx={ctx} steps={steps} />}
+      {tab === 'sheets' && <SheetsView ctx={ctx} />}
+      {tab === 'book' && <BookView ctx={ctx} />}
+      {tab === 'steps' && <StepPlayer steps={steps} plan={ctx.plan} thumbs={ctx.thumbs} />}
     </div>
   );
 }
@@ -250,110 +241,31 @@ function SheetsView({ ctx }: { ctx: Ctx }) {
   );
 }
 
-/** Mounts the 3D scene (three.js is loaded only here). */
-function useBookScene(ctx: Ctx) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [scene, setScene] = useState<BookScene | null>(null);
-  useEffect(() => {
-    let s: BookScene | null = null;
-    let live = true;
-    void import('../../guide/three/bookScene').then(({ BookScene }) => {
-      if (!live || !canvas.current) return;
-      s = new BookScene(canvas.current, ctx.plan, ctx.prod, ctx.pageImage, ctx.sheetImage);
-      setScene(s);
-    });
-    // the canvas can be hidden (Diagram view) and shown again, so watch its own size
-    const ro = new ResizeObserver(() => s?.resize());
-    if (canvas.current) ro.observe(canvas.current);
-    return () => {
-      live = false;
-      ro.disconnect();
-      s?.dispose();
-    };
-  }, [ctx]);
-  return { canvas, scene };
-}
-
-function BookView({ ctx, exploded }: { ctx: Ctx; exploded: boolean }) {
-  const { canvas, scene } = useBookScene(ctx);
-  const spreads = Math.max(1, Math.ceil(ctx.plan.pages / 2));
-  const [open, setOpen] = useState(exploded ? 0 : Math.min(2, spreads));
-  const [explode, setExplode] = useState(exploded ? 1 : 0);
-  useEffect(() => {
-    setExplode(exploded ? 1 : 0);
-    setOpen(exploded ? 0 : Math.min(2, spreads));
-  }, [exploded, spreads]);
-  useEffect(() => scene?.showBook({ explode, open }), [scene, explode, open]);
-  return (
-    <div className="col" style={{ gap: 8 }}>
-      <canvas ref={canvas} className="guide-canvas" aria-label="3D view of the book" />
-      <div className="grid2">
-        <SliderRow label="Open at" value={open} min={0} max={spreads} step={1} format={(v) => (v === 0 ? 'closed' : `spread ${v}`)} onChange={setOpen} />
-        <SliderRow label="Explode" value={explode} min={0} max={1} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onChange={setExplode} />
-      </div>
-      <span className="small muted">Drag to rotate, scroll to zoom. Pages show {ctx.title === 'Sample book' ? 'sample numbers' : 'your album'}.</span>
-    </div>
-  );
-}
-
-function StepsView({ ctx, steps }: { ctx: Ctx; steps: GuideStep[] }) {
-  const { canvas, scene } = useBookScene(ctx);
-  const [i, setI] = useState(0);
-  const [playing, setPlaying] = useState(true);
-  const [view, setView] = useState<'3d' | '2d'>('3d');
-  const step = steps[i];
-  useEffect(() => {
-    if (!scene || !step) return;
-    scene.playStep(step);
-  }, [scene, step]);
-  useEffect(() => {
-    if (!playing) return;
-    const id = setTimeout(() => setI((x) => (x + 1) % steps.length), 4300);
-    return () => clearTimeout(id);
-  }, [playing, i, steps.length]);
-  if (!step) return null;
-  return (
-    <div className="guide-steps">
-      <ol className="step-list">
-        {steps.map((s, k) => (
-          <li key={s.id + k}>
-            <button className={k === i ? 'active' : ''} onClick={() => (setI(k), setPlaying(false))}>
-              <span className="num">{k + 1}</span> {s.title}
-            </button>
-          </li>
-        ))}
-      </ol>
-      <div className="col" style={{ gap: 10, minWidth: 0 }}>
-        <div className="row">
-          <Seg
-            value={view}
-            onChange={setView}
-            options={[
-              { value: '3d', label: '3D animation' },
-              { value: '2d', label: 'Diagram' },
-            ]}
-          />
-          <div className="spacer" />
-          <button className="btn icon sm" aria-label="Previous step" onClick={() => (setI((i - 1 + steps.length) % steps.length), setPlaying(false))}>
-            <ChevronLeft size={14} />
-          </button>
-          <button className="btn sm" onClick={() => setPlaying(!playing)}>
-            {playing ? <Pause size={13} /> : <Play size={13} />} {playing ? 'Pause' : 'Play all'}
-          </button>
-          <button className="btn icon sm" aria-label="Next step" onClick={() => (setI((i + 1) % steps.length), setPlaying(false))}>
-            <ChevronRight size={14} />
-          </button>
+/** The finished object with the album's pages (or numbered samples): a flip-through, or the opened-out strip for folded strips. */
+function BookView({ ctx }: { ctx: Ctx }) {
+  const { plan, thumbs } = ctx;
+  const page = plan.forms.flatMap((f) => f.front).find((s) => s.kind === 'page');
+  const aspect = page ? page.w / page.h : 0.7;
+  const img = (n: number, w: number) => (thumbs[n] ? <img src={thumbs[n]} alt={`Page ${n}`} style={{ width: w, height: w / aspect, display: 'block', objectFit: 'cover' }} /> : null);
+  const sample = ctx.title === 'Sample book' ? ' Numbers stand in for your photos.' : '';
+  if (plan.technique.structure === 'accordion' || plan.technique.structure === 'flag') {
+    const n = plan.pages;
+    const pageW = Math.max(40, Math.min(150, 860 / Math.max(1, n)));
+    return (
+      <div className="finished-book strip">
+        <div className="fb-strip" style={{ maxWidth: 900 }}>
+          {Array.from({ length: n }, (_, i) => (
+            <div key={i} className={`fb-panel ${i % 2 ? 'odd' : 'even'}`} style={{ width: pageW, height: pageW / aspect }}>
+              {img(i + 1, pageW)}
+            </div>
+          ))}
         </div>
-        <canvas ref={canvas} className="guide-canvas" style={{ display: view === '3d' ? 'block' : 'none' }} aria-label={`Animation: ${step.title}`} />
-        {view === '2d' && <div className="step-diagram" dangerouslySetInnerHTML={{ __html: stepDiagram(step, ctx.plan, ctx.prod) }} />}
-        <div className="card col" style={{ gap: 4 }}>
-          <strong>
-            {i + 1}. {step.title}
-          </strong>
-          <span>{step.text}</span>
-          {step.tip && <span className="small" style={{ color: 'var(--accent)' }}>{step.tip}</span>}
-        </div>
+        <p className="faint small">
+          The {n} pages opened out. They fold back and forth along the joins.{sample}
+        </p>
       </div>
-    </div>
-  );
+    );
+  }
+  const openings = readingOpenings(plan.pages).map((o) => ({ left: o.left === null ? null : { kind: 'page' as const, n: o.left }, right: o.right === null ? null : { kind: 'page' as const, n: o.right } }));
+  return <FlipBook openings={openings} aspect={aspect} width={900} height={560} render={(f, w) => (f.kind === 'page' ? img(f.n, w) : null)} note={`Use the arrow keys to turn the pages.${sample}`} />;
 }
