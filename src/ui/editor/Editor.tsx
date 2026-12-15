@@ -12,6 +12,7 @@ import { PageStrip } from './PageStrip';
 import { navigate } from '../App';
 import { dropPhotosOnRegion, findFrame, moveSheet, swapFrames, type FrameAddress } from '../../model/ops';
 import { newPlacement } from '../../model/geometry';
+import { bookPages, isUnprinted } from '../../model/bookPages';
 import { useShortcuts } from './shortcuts';
 import { Dialogs } from '../dialogs/Dialogs';
 import { checkLinks } from '../../files/linker';
@@ -107,7 +108,10 @@ export function Editor({ projectId }: { projectId: string }) {
       } else if (over.type === 'sheet-drop' && over.sheetId) {
         const sheet = store.project?.sheets.find((s) => s.id === over.sheetId);
         if (!sheet) return;
-        const target = sheet.regions.find((r) => r.frames.some((f) => !f.placement)) ?? sheet.regions[sheet.regions.length - 1];
+        const map = bookPages(store.project!);
+        const idx = store.project!.sheets.indexOf(sheet);
+        const printed = sheet.regions.filter((r) => !isUnprinted(map, idx, r.side));
+        const target = printed.find((r) => r.frames.some((f) => !f.placement)) ?? printed[printed.length - 1] ?? sheet.regions[0];
         store.update((d) => dropPhotosOnRegion(d, sheet.id, target.id, a.photoIds, tone, store.customLayouts));
       }
       return;

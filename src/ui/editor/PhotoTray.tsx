@@ -5,6 +5,7 @@ import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
 import { photoUsage, removePhotoEverywhere, findFrame, dropPhotosOnRegion } from '../../model/ops';
 import { newPlacement } from '../../model/geometry';
+import { bookPages, isUnprinted } from '../../model/bookPages';
 import type { Photo } from '../../model/types';
 import { ProgressBar, Seg, usePhotoUrl } from '../components/common';
 import { handleNativeDrop, useImportJob } from '../dialogs/importActions';
@@ -61,7 +62,9 @@ export function PhotoTray() {
           return;
         }
       }
-      const region = sheet.regions.find((r) => r.frames.some((f) => !f.placement)) ?? sheet.regions[sheet.regions.length - 1];
+      const map = bookPages(store.project!);
+      const printed = sheet.regions.filter((r) => !isUnprinted(map, ui.sheetIndex, r.side));
+      const region = printed.find((r) => r.frames.some((f) => !f.placement)) ?? printed[printed.length - 1] ?? sheet.regions[0];
       dropPhotosOnRegion(d, sheet.id, region.id, [id], 'colour', store.customLayouts);
     });
   };

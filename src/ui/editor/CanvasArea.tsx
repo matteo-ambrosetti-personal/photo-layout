@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Columns2, Crop, Grid3x3, LayoutTemplate, Plus, RectangleHorizontal, Save, ScrollText, Type } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Columns2, Crop, Droplets, Grid3x3, LayoutTemplate, Plus, RectangleHorizontal, Save, ScrollText, Type } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
 import { SheetView } from './SheetView';
@@ -16,6 +16,7 @@ export function CanvasArea() {
   const photos = useProjectStore((s) => s.photos);
   const sheetIndex = useUI((s) => Math.min(s.sheetIndex, project.sheets.length - 1));
   const layoutEdit = useUI((s) => s.layoutEdit);
+  const softProof = useUI((s) => s.softProof);
   const cropFrameId = useUI((s) => s.cropFrameId);
   const selection = useUI((s) => s.selection);
   const { setSheet, setLayoutEdit, setCrop, select, openDialog } = useUI.getState();
@@ -125,6 +126,11 @@ export function CanvasArea() {
         <button className="btn sm" onClick={addText} title="Add a text box">
           <Type size={14} /> Text
         </button>
+        {project.production.colour.mode === 'cmyk' && (
+          <button className={`btn sm ${softProof ? 'active' : ''}`} title="Show photos through the printer's CMYK profile (approximate)" disabled={!project.production.colour.profileId} onClick={() => useUI.getState().setSoftProof(!softProof)}>
+            <Droplets size={14} /> CMYK proof
+          </button>
+        )}
         <button
           className={`btn sm ${project.production.preview ? 'active' : ''}`}
           title={`Simulate ${project.production.paper.name} on screen (approximate)`}

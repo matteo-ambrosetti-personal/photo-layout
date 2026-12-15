@@ -53,7 +53,7 @@ class PageRenderer {
     private dpi: number,
     private quality: number,
     private dummy: boolean,
-    private cmyk: { profileId: string; intent: 'relative' | 'perceptual' } | null,
+    private cmyk: { profileId: string; intent: 'relative' | 'perceptual'; profile: Uint8Array } | null,
   ) {
     this.map = bookPages(project);
   }
@@ -217,7 +217,7 @@ export async function runPrintExport(project: Project, photos: Record<string, Ph
   const out = await openOutput(`${base}-print`);
   const files: string[] = [];
   const pdfOpts = await pdfOptions(project);
-  const cmyk = prod.colour.mode === 'cmyk' && prod.colour.profileId ? { profileId: prod.colour.profileId, intent: prod.colour.intent } : null;
+  const cmyk = prod.colour.mode === 'cmyk' && prod.colour.profileId ? { profileId: prod.colour.profileId, intent: prod.colour.intent, profile: (await loadCmykSetup(prod.colour.profileId)).profile } : null;
 
   const writePdf = async (name: string, fill: (w: PdfWriter) => Promise<void>) => {
     const s = await out.stream(name);

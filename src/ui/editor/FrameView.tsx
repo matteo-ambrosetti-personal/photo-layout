@@ -8,6 +8,7 @@ import { useUI } from '../../store/uiStore';
 import { useProjectStore } from '../../store/projectStore';
 import { findFrame } from '../../model/ops';
 import { HANDLES, snapTargetsFor, useRectDrag } from './boxEdit';
+import { useSoftProof } from './softProof';
 
 /** The image inside a frame, positioned exactly like the export renderer does. */
 export function PlacedImage({ placement, photo, w, h, url, ghost }: { placement: Placement; photo: Photo; w: number; h: number; url: string | null; ghost?: boolean }) {
@@ -35,7 +36,7 @@ export function PlacedImage({ placement, photo, w, h, url, ghost }: { placement:
 
 export const StaticFrame = memo(function StaticFrame({ frame, photo, style, quality }: { frame: Frame; photo?: Photo; style: CSSProperties; quality: 'proxy' | 'thumb' }) {
   const version = useProjectStore((s) => (frame.placement ? s.blobVersion[frame.placement.photoId] ?? 0 : 0));
-  const url = usePhotoUrl(frame.placement?.photoId, quality, version);
+  const url = useSoftProof(frame.placement?.photoId, quality, usePhotoUrl(frame.placement?.photoId, quality, version), version);
   const w = Number(style.width);
   const h = Number(style.height);
   return (
@@ -66,7 +67,7 @@ export const FrameView = memo(function FrameView({ sheet, region, frame, photo, 
   const select = useUI((s) => s.select);
   const setCrop = useUI((s) => s.setCrop);
   const version = useProjectStore((s) => (frame.placement ? s.blobVersion[frame.placement.photoId] ?? 0 : 0));
-  const url = usePhotoUrl(frame.placement?.photoId, 'proxy', version);
+  const url = useSoftProof(frame.placement?.photoId, 'proxy', usePhotoUrl(frame.placement?.photoId, 'proxy', version), version);
   const status = useProjectStore((s) => (frame.placement ? s.linkStatus[frame.placement.photoId] : undefined));
 
   const dragDisabled = !frame.placement || cropping || layoutEdit;

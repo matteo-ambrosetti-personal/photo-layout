@@ -11,7 +11,8 @@ import { absoluteFonts } from '../ui/fonts';
 import { buildManifest, manifestCsv } from './manifest';
 import { safeName } from './archive';
 import { bookPages } from '../model/bookPages';
-import { runPrintExport } from './printExports';
+import { pdfOptions, runPrintExport } from './printExports';
+import { loadCmykSetup } from './cmyk/profiles';
 
 export type ExportKind = 'pdf' | 'jpeg' | 'proof' | 'manifest' | 'imposed' | 'pages' | 'dummy' | 'templates';
 
@@ -141,6 +142,8 @@ export async function runExport(project: Project, photos: Record<string, Photo>,
   const includeBleed = proof ? false : opts.includeBleed;
   const out = await openOutput(proof ? `${base}-proof` : base);
   const fonts = absoluteFonts();
+  const c = project.production.colour;
+  const cmyk = !proof && opts.kind === 'pdf' && c.mode === 'cmyk' && c.profileId ? { profileId: c.profileId, intent: c.intent, profile: (await loadCmykSetup(c.profileId)).profile } : undefined;
   const files: string[] = [];
   const indices = opts.sheetIndices;
   const covers = indices.filter((i) => project.sheets[i].kind === 'cover');
@@ -155,7 +158,7 @@ export async function runExport(project: Project, photos: Record<string, Photo>,
     const sources = await sourcesFor(sheet, photos, proof);
     const spec = buildRenderSpec(project.format, sheet, photos, { dpi, includeBleed, splitSpreads: opts.kind === 'jpeg' && opts.splitSpreads });
     opts.onProgress(done, total, `Rendering sheet ${i + 1} (${spec.widthPx} × ${spec.heightPx} px)...`);
-    const pieces = await renderPool().run({ spec, sources, quality, fonts });
+    const pieces = await renderPool().run({ spec, sources, quality, fonts, cmyk });
     done++;
     opts.onProgress(done, total, `Sheet ${i + 1} done`);
     return pieces;
@@ -174,7 +177,7 @@ export async function runExport(project: Project, photos: Record<string, Photo>,
     const writePdf = async (name: string, list: number[]) => {
       if (!list.length) return;
       const s = await out.stream(name);
-      const pdf = new PdfWriter((c) => s.write(c), proof ? {} : { pdfx: 'x4' });
+      const pdf = new PdfWriter((chunk) => s.write(chunk), proof ? {} : await pdfOptions(project));
       try {
         await pdf.begin();
         for (const i of list) {

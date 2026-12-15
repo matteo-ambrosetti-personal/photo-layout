@@ -17,6 +17,9 @@ interface UIState {
   selection: Selection;
   cropFrameId: Id | null;
   layoutEdit: boolean;
+  /** Show photos through the CMYK printer profile. */
+  softProof: boolean;
+  setSoftProof(v: boolean): void;
   traySelection: Id[];
   trayFilter: TrayFilter;
   traySort: TraySort;
@@ -43,6 +46,8 @@ export const useUI = create<UIState>((set) => ({
   selection: { type: 'none' },
   cropFrameId: null,
   layoutEdit: false,
+  softProof: false,
+  setSoftProof: (v) => set({ softProof: v }),
   traySelection: [],
   trayFilter: 'all',
   traySort: 'date',

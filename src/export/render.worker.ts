@@ -3,6 +3,7 @@ import { decodeFile } from '../imaging/decode';
 import type { RenderSpec } from './renderSpec';
 import { injectIcc } from './jpegIcc';
 import { registerFonts, type FontDef } from '../ui/fonts-registry';
+import lcmsWasmUrl from 'lcms-wasm/dist/lcms.wasm?url';
 
 export interface RenderSource {
   file: Blob;
@@ -15,13 +16,15 @@ export interface RenderRequest {
   sources: Record<string, RenderSource>;
   quality: number;
   fonts: FontDef[];
-  /** Convert to CMYK with this stored profile. */
-  cmyk?: { profileId: string; intent: 'relative' | 'perceptual' };
+  /** Convert to CMYK with this profile (bytes sent with the request). */
+  cmyk?: { profileId: string; intent: 'relative' | 'perceptual'; profile?: Uint8Array };
 }
 
 export interface RenderPiece {
   suffix: string;
+  /** JPEG bytes: RGB with an sRGB profile, or 4-channel CMYK when requested. */
   jpeg: Uint8Array;
+  colour: 'rgb' | 'cmyk';
   widthPx: number;
   heightPx: number;
   trim: { x: number; y: number; w: number; h: number };
@@ -119,9 +122,18 @@ async function render(req: RenderRequest): Promise<RenderPiece[]> {
       target = new OffscreenCanvas(piece.box.w, piece.box.h);
       target.getContext('2d', { alpha: false })!.drawImage(canvas, piece.box.x, piece.box.y, piece.box.w, piece.box.h, 0, 0, piece.box.w, piece.box.h);
     }
+    if (req.cmyk?.profile) {
+      const { rgbaToCmyk } = await import('./cmyk/transform');
+      const { encodeCmykJpeg } = await import('./cmyk/jpegCmyk');
+      const rgba = target.getContext('2d')!.getImageData(0, 0, target.width, target.height).data;
+      const cmyk = await rgbaToCmyk(rgba, req.cmyk.profileId, req.cmyk.profile, req.cmyk.intent, new URL(lcmsWasmUrl, import.meta.url).href);
+      const jpeg = encodeCmykJpeg(cmyk, target.width, target.height, Math.round(req.quality * 100));
+      out.push({ suffix: piece.suffix, jpeg, colour: 'cmyk', widthPx: target.width, heightPx: target.height, trim: piece.trim });
+      continue;
+    }
     const blob = await target.convertToBlob({ type: 'image/jpeg', quality: req.quality });
     const jpeg = injectIcc(new Uint8Array(await blob.arrayBuffer()));
-    out.push({ suffix: piece.suffix, jpeg, widthPx: target.width, heightPx: target.height, trim: piece.trim });
+    out.push({ suffix: piece.suffix, jpeg, colour: 'rgb', widthPx: target.width, heightPx: target.height, trim: piece.trim });
   }
   return out;
 }

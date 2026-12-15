@@ -28,6 +28,7 @@
     "fflate": "^0.8.3",
     "heic-to": "^1.6.7",
     "immer": "^11.2.13",
+    "lcms-wasm": "^1.0.5",
     "lucide-react": "^1.84.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

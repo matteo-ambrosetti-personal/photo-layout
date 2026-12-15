@@ -171,3 +171,57 @@ test('one-sided paper with Japanese fold prints one side only', async ({ page })
   const doc = await PDFDocument.load(await readExport(page, 'My album-sheets.pdf'));
   expect(doc.getPageCount()).toBe(3); // three folded leaves, fronts only
 });
+
+test('CMYK: load a printer profile, soft proof and export a CMYK PDF', async ({ page }) => {
+  await page.addInitScript(pickerMockScript);
+  await page.goto('/');
+  await page.evaluate(writeFixtures, tiffBase64(1200, 800));
+  await page.getByRole('button', { name: 'New album' }).first().click();
+  await page.getByRole('button', { name: 'Custom size' }).click();
+  await page.getByLabel('Width (mm)').fill('140');
+  await page.getByLabel('Width (mm)').blur();
+  await page.getByLabel('Height (mm)').fill('200');
+  await page.getByLabel('Height (mm)').blur();
+  await page.getByLabel('How will it be made?').selectOption('stab');
+  await page.getByLabel('Pages', { exact: true }).fill('4');
+  await page.getByLabel('Pages', { exact: true }).blur();
+  await page.getByRole('button', { name: 'Create album' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: /Link a folder/ }).click();
+  await expect(page.locator('.thumb')).toHaveCount(4);
+  await page.keyboard.press('Escape');
+  // put port.jpg (red top / blue bottom) on page 1
+  await page.locator('.thumb[data-photo="port.jpg"]').dblclick();
+  await page.getByRole('button', { name: /Japanese stab/ }).click();
+  await page.getByRole('tab', { name: 'Colour' }).click();
+  await page.getByRole('radio', { name: 'CMYK (printer profile)' }).click();
+  await page.getByLabel('CMYK profile file').setInputFiles('tests/fixtures/test-cmyk.icc');
+  await expect(page.getByText('Album Studio test CMYK (synthetic)', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Printing' }).click();
+  await page.getByLabel('Sheet size').selectOption('A3');
+  await page.locator('.dialog footer').getByRole('button', { name: 'Apply' }).click();
+
+  // soft proof swaps the displayed image for a converted one
+  const img = page.locator('.canvas-stage .frame img').first();
+  const before = await img.getAttribute('src');
+  await page.getByRole('button', { name: 'CMYK proof' }).click();
+  await expect.poll(async () => (await img.getAttribute('src')) !== before, { timeout: 20_000 }).toBe(true);
+
+  await exportKind(page, 'Pages PDF');
+  const bytes = await readExport(page, 'My album-pages.pdf');
+  const text = bytes.toString('latin1');
+  expect(text).toContain('/N 4 /Alternate /DeviceCMYK');
+  expect(text).toContain('/GTS_PDFXVersion (PDF/X-4)');
+  expect((await PDFDocument.load(bytes)).getPageCount()).toBe(4);
+  if (hasPdftoppm) {
+    const dir = mkdtempSync(join(tmpdir(), 'cmyk-'));
+    writeFileSync(join(dir, 'p.pdf'), bytes);
+    execFileSync('pdftoppm', ['-r', '20', '-f', '1', '-l', '1', join(dir, 'p.pdf'), join(dir, 'p')]);
+    const ppm = readFileSync(join(dir, readdirSync(dir).find((f) => f.endsWith('.ppm'))!));
+    const [r1, g1, b1] = ppmSample(ppm, 0.55, 0.3); // red half of the photo
+    const [r2, , b2] = ppmSample(ppm, 0.55, 0.7); // blue half
+    expect(r1).toBeGreaterThan(g1 + 60);
+    expect(r1).toBeGreaterThan(b1 + 60);
+    expect(b2).toBeGreaterThan(r2 + 60);
+  }
+});
