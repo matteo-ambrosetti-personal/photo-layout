@@ -1,3 +1,4 @@
+import { goStep } from './steps';
 import { expect, test, type Page } from '@playwright/test';
 
 // WebGL in headless Chromium needs the software rasteriser
@@ -78,17 +79,17 @@ test('guide for a project opens from Print & bind and uses its pages', async ({ 
   await page.getByLabel('Pages', { exact: true }).fill('12');
   await page.getByLabel('Pages', { exact: true }).blur();
   await page.getByRole('button', { name: 'Create album' }).click();
-  await expect(page.getByText('Page 1').first()).toBeVisible();
-  await page.getByRole('button', { name: /Japanese fold/ }).click();
-  await page.getByRole('button', { name: 'Step-by-step guide' }).click();
+  await goStep(page, 'Print & make');
+  await page.getByRole('button', { name: 'Open the steps' }).click();
   await expect(page).toHaveURL(/#\/p\/[^/]+\/guide\/japanese-fold$/);
   await expect(page.getByText(/with this technique/)).toBeVisible();
   await page.getByRole('button', { name: 'Pause' }).click();
   await page.locator('.step-list button', { hasText: 'Print the sheets' }).click();
   await expect(page.locator('.guide-steps .card')).toContainText(/Print 6 sheets on one side/);
   await expect.poll(() => paperShare(page, /^Animation: Print the sheets/), { timeout: 20_000 }).toBeGreaterThan(0.01);
-  // back to the editor
+  // back to the Print & make step
   await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page.getByText('Page 1').first()).toBeVisible();
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/print$/);
+  await expect(page.locator('.stepper .step.active')).toContainText('Print & make');
   expect(errors).toEqual([]);
 });

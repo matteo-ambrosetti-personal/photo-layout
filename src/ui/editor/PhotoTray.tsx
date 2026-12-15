@@ -1,30 +1,33 @@
 import { memo, useMemo, useState } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
-import { ImagePlus, Search, Star, Trash2, Wand2, X } from 'lucide-react';
+import { GalleryHorizontal, ImagePlus, PanelLeft, Search, Star, Trash2, Wand2, X } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
-import { photoUsage, removePhotoEverywhere, findFrame, dropPhotosOnRegion } from '../../model/ops';
+import { isPicked, photoUsage, removePhotoEverywhere, findFrame, dropPhotosOnRegion } from '../../model/ops';
 import { newPlacement } from '../../model/geometry';
 import { bookPages, isUnprinted } from '../../model/bookPages';
 import type { Photo } from '../../model/types';
 import { ProgressBar, Seg, usePhotoUrl } from '../components/common';
 import { handleNativeDrop, useImportJob } from '../dialogs/importActions';
+import { navigate } from '../App';
+import { stepPath } from '../project/steps';
 
 export function PhotoTray() {
   const photos = useProjectStore((s) => s.photos);
   const project = useProjectStore((s) => s.project)!;
   const linkStatus = useProjectStore((s) => s.linkStatus);
-  const { traySelection, trayFilter, traySort, traySearch, setTraySelection, setTrayFilter, setTraySort, setTraySearch, openDialog, notify } = useUI();
+  const { traySelection, trayFilter, trayMode, traySort, traySearch, setTraySelection, setTrayFilter, setTrayMode, setTraySort, setTraySearch, openDialog, notify } = useUI();
   const job = useImportJob();
   const [nativeOver, setNativeOver] = useState(false);
   const usage = useMemo(() => photoUsage(project), [project]);
   const total = Object.keys(photos).length;
+  const pickedCount = useMemo(() => Object.values(photos).filter((p) => isPicked(p, usage)).length, [photos, usage]);
   const drop = useDroppable({ id: 'drop-tray', data: { type: 'tray' } });
 
   const list = useMemo(() => {
     let l = Object.values(photos);
-    if (trayFilter === 'unused') l = l.filter((p) => !usage.has(p.id));
-    if (trayFilter === 'used') l = l.filter((p) => usage.has(p.id));
+    if (trayFilter === 'picked') l = l.filter((p) => isPicked(p, usage));
+    if (trayFilter === 'unplaced') l = l.filter((p) => isPicked(p, usage) && !usage.has(p.id));
     const q = traySearch.trim().toLowerCase();
     if (q) l = l.filter((p) => p.fileName.toLowerCase().includes(q) || p.camera?.toLowerCase().includes(q));
     const cmp: Record<typeof traySort, (a: Photo, b: Photo) => number> = {
@@ -87,7 +90,10 @@ export function PhotoTray() {
     <aside className="tray" aria-label="Photos">
       <div className="tray-head">
         <div className="row">
-          <strong className="grow">Photos</strong>
+          <strong className="grow tray-title">Photos</strong>
+          <button className="btn icon sm ghost" title={trayMode === 'grid' ? 'Show photos in a strip above the pages' : 'Show photos in a column on the left'} aria-label={trayMode === 'grid' ? 'Photos in a strip' : 'Photos in a column'} onClick={() => setTrayMode(trayMode === 'grid' ? 'strip' : 'grid')}>
+            {trayMode === 'grid' ? <GalleryHorizontal size={14} /> : <PanelLeft size={14} />}
+          </button>
           <button className="btn sm" title="Fill empty pages automatically" disabled={!total} onClick={() => openDialog('autofill')}>
             <Wand2 size={14} /> Autofill
           </button>
@@ -97,7 +103,12 @@ export function PhotoTray() {
         </div>
         <div className="row" style={{ position: 'relative' }}>
           <Search size={14} className="faint" style={{ position: 'absolute', left: 8 }} />
-          <input className="input grow" style={{ paddingLeft: 26 }} placeholder="Search file names" value={traySearch} onChange={(e) => setTraySearch(e.target.value)} aria-label="Search photos" />
+          <input className="input grow" style={{ paddingLeft: 26 }} placeholder="Search names" value={traySearch} onChange={(e) => setTraySearch(e.target.value)} aria-label="Search photos" />
+          <select className="select tray-sort" value={traySort} onChange={(e) => setTraySort(e.target.value as typeof traySort)} aria-label="Sort" title="Sort by">
+            <option value="date">Date</option>
+            <option value="name">Name</option>
+            <option value="imported">Import</option>
+          </select>
         </div>
         <div className="row">
           <Seg
@@ -105,16 +116,11 @@ export function PhotoTray() {
             onChange={setTrayFilter}
             label="Filter"
             options={[
-              { value: 'all', label: 'All' },
-              { value: 'unused', label: 'Unused' },
-              { value: 'used', label: 'Used' },
+              { value: 'picked', label: 'Picked', title: 'Photos picked for the book in step 1' },
+              { value: 'unplaced', label: 'Not placed', title: 'Picked photos that are not on a page yet' },
+              { value: 'all', label: 'All', title: 'Every imported photo' },
             ]}
           />
-          <select className="select grow" value={traySort} onChange={(e) => setTraySort(e.target.value as typeof traySort)} aria-label="Sort">
-            <option value="date">By date</option>
-            <option value="name">By name</option>
-            <option value="imported">By import</option>
-          </select>
         </div>
       </div>
       <div
@@ -135,8 +141,29 @@ export function PhotoTray() {
         }}
       >
         {total === 0 && !job.running && (
-          <div className="muted small" style={{ gridColumn: '1 / -1', padding: '20px 6px', textAlign: 'center' }}>
+          <div className="muted small tray-note">
             Click <strong>Add</strong> to link the folder with your photos, or drag photos or a folder from Finder here.
+          </div>
+        )}
+        {total > 0 && !list.length && (
+          <div className="muted small tray-note">
+            {trayFilter === 'picked' && pickedCount === 0 ? (
+              <>
+                No photos picked yet.{' '}
+                <button className="link" onClick={() => navigate(stepPath(project.id, 'photos'))}>
+                  Pick them in step 1
+                </button>{' '}
+                or{' '}
+                <button className="link" onClick={() => setTrayFilter('all')}>
+                  show all {total}
+                </button>
+                .
+              </>
+            ) : trayFilter === 'unplaced' ? (
+              'Every picked photo is on a page.'
+            ) : (
+              'No photos match.'
+            )}
           </div>
         )}
         {list.map((p) => (
@@ -176,7 +203,7 @@ export function PhotoTray() {
           </div>
         ) : (
           <span className="muted">
-            {total} photos · {usage.size} placed
+            {pickedCount} picked · {usage.size} placed{total > pickedCount ? ` · ${total - pickedCount} not picked` : ''}
           </span>
         )}
       </div>

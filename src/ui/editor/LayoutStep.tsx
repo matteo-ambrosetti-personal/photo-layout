@@ -1,21 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { DndContext, DragOverlay, PointerSensor, KeyboardSensor, pointerWithin, closestCenter, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
-import { useProjectStore, flushSave } from '../../store/projectStore';
+import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
-import { clearPhotoUrls, usePhotoUrl } from '../components/common';
-import { TopBar } from './TopBar';
+import { usePhotoUrl } from '../components/common';
 import { PhotoTray } from './PhotoTray';
 import { CanvasArea } from './CanvasArea';
 import { Inspector } from './Inspector';
 import { PageStrip } from './PageStrip';
-import { navigate } from '../App';
 import { dropPhotosOnRegion, findFrame, moveSheet, swapFrames, type FrameAddress } from '../../model/ops';
 import { newPlacement } from '../../model/geometry';
 import { bookPages, isUnprinted } from '../../model/bookPages';
 import { useShortcuts } from './shortcuts';
-import { Dialogs } from '../dialogs/Dialogs';
-import { checkLinks } from '../../files/linker';
 
 type DragData = { type: 'photo'; photoIds: string[] } | { type: 'frame'; addr: FrameAddress; photoId?: string } | { type: 'sheet'; index: number };
 
@@ -37,46 +33,14 @@ const collision: CollisionDetection = (args) => {
     });
 };
 
-export function Editor({ projectId }: { projectId: string }) {
-  const project = useProjectStore((s) => s.project);
-  const load = useProjectStore((s) => s.load);
-  const [missing, setMissing] = useState(false);
+/** Step 3: the page editor (tray, canvas, inspector and page strip). */
+export function LayoutStep() {
   const [active, setActive] = useState<DragData | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    useUI.getState().reset();
-    load(projectId).then(async (ok) => {
-      if (!live) return;
-      if (!ok) setMissing(true);
-      else {
-        // Quietly check links (no permission prompt) so badges show the drive state.
-        const photos = Object.values(useProjectStore.getState().photos);
-        if (photos.length) useProjectStore.getState().setLinkStatus(await checkLinks(photos, false));
-      }
-    });
-    return () => {
-      live = false;
-      void flushSave();
-      useProjectStore.getState().close();
-      clearPhotoUrls();
-    };
-  }, [projectId, load]);
+  const trayMode = useUI((s) => s.trayMode);
 
   useShortcuts();
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
-
-  if (missing)
-    return (
-      <div className="empty-state" style={{ margin: 40 }}>
-        <h2>Album not found</h2>
-        <button className="btn" onClick={() => navigate('/')}>
-          Back to albums
-        </button>
-      </div>
-    );
-  if (!project) return <div className="muted" style={{ padding: 40 }}>Opening album...</div>;
 
   const onDragStart = (e: DragStartEvent) => setActive((e.active.data.current as DragData) ?? null);
   const onDragEnd = (e: DragEndEvent) => {
@@ -137,15 +101,13 @@ export function Editor({ projectId }: { projectId: string }) {
 
   return (
     <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActive(null)} autoScroll={false}>
-      <div className="editor">
-        <TopBar />
+      <div className={`editor ${trayMode === 'strip' ? 'tray-strip' : ''}`}>
         <PhotoTray />
         <CanvasArea />
         <Inspector />
         <PageStrip />
       </div>
       <DragOverlay dropAnimation={null}>{active && active.type !== 'sheet' ? <DragPreview data={active} /> : null}</DragOverlay>
-      <Dialogs />
     </DndContext>
   );
 }

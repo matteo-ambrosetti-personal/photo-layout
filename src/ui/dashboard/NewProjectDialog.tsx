@@ -47,7 +47,7 @@ export function NewProjectDialog({ onClose }: { onClose(): void }) {
     reflowProject(p);
     p.settings.units = units;
     await db.projects.put({ id: p.id, name: p.name, updatedAt: p.updatedAt, data: p, coverPhotoId: null });
-    navigate(`/p/${p.id}`);
+    navigate(`/p/${p.id}/photos`);
   };
 
   const groups = ['Square', 'Landscape', 'Portrait'] as const;

@@ -1,5 +1,5 @@
 # Album Studio: static web app. Upload the contents of dist/ into this folder
-# (for example public_html/lab/album-studio/). Nothing here talks to a server: photos
+# (for example public_html/album-studio/). Nothing here talks to a server: photos
 # and projects stay in the visitor's browser.
 
 Options -Indexes

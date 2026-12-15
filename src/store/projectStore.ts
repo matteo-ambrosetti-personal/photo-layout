@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { produce, type Draft } from 'immer';
 import { db } from '../db/db';
 import { migrateProject } from '../model/migrations';
-import { reflowProject } from '../model/ops';
+import { normalisePicks, reflowProject } from '../model/ops';
 import type { CustomLayout, Id, LinkStatus, Photo, Project } from '../model/types';
 
 const HISTORY_LIMIT = 150;
@@ -31,6 +31,8 @@ interface ProjectState {
   redo(): void;
   upsertPhotos(photos: Photo[]): Promise<void>;
   updatePhoto(id: Id, patch: Partial<Photo>): Promise<void>;
+  /** Same patch for several photos in one write. */
+  updatePhotos(ids: Id[], patch: Partial<Photo>): Promise<void>;
   removePhotos(ids: Id[]): Promise<void>;
   setLinkStatus(entries: Record<Id, LinkStatus>): void;
   bumpBlobVersion(ids: Id[]): void;
@@ -54,7 +56,13 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     if (!row) return false;
     const customLayouts = await db.layouts.orderBy('createdAt').toArray();
     const project = produce(migrateProject(row.data), (d) => reflowProject(d as Project, customLayouts));
-    const photos = await db.photos.where('projectId').equals(projectId).toArray();
+    let photos = await db.photos.where('projectId').equals(projectId).toArray();
+    const fixed = normalisePicks(project, photos);
+    if (fixed.length) {
+      await db.photos.bulkPut(fixed);
+      const byId = new Map(fixed.map((p) => [p.id, p]));
+      photos = photos.map((p) => byId.get(p.id) ?? p);
+    }
     set({ project, photos: Object.fromEntries(photos.map((p) => [p.id, p])), customLayouts, past: [], future: [], linkStatus: {}, lastSavedAt: row.updatedAt });
     return true;
   },
@@ -121,6 +129,14 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     const next = { ...cur, ...patch };
     await db.photos.put(next);
     set({ photos: { ...get().photos, [id]: next } });
+  },
+
+  async updatePhotos(ids, patch) {
+    const cur = get().photos;
+    const next = ids.filter((id) => cur[id]).map((id) => ({ ...cur[id], ...patch }));
+    if (!next.length) return;
+    await db.photos.bulkPut(next);
+    set({ photos: { ...get().photos, ...Object.fromEntries(next.map((p) => [p.id, p])) } });
   },
 
   async removePhotos(ids) {

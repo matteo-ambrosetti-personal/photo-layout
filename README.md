@@ -85,17 +85,12 @@ Safari and Firefox can open the app and import low-res copies, but they cannot k
 - **Backups**: the dashboard's download button saves a `.album` file (layout, mapping, proxies). Import it on another Mac and relink the SSD folder once.
 - **Storage**: the app asks the browser for persistent storage so proxies are not evicted. Clearing site data for the website deletes the albums, so keep `.album` backups of important projects.
 
-## Hosting on your website (WordPress or any Apache host)
+## Hosting
 
-1. Build: `npm ci && npm run build`. The app is in `dist/`.
-2. Upload the **contents** of `dist/` (including the hidden `.htaccess`) into a new folder, for example `public_html/lab/album-studio/`, with your FTP client (Cyberduck, FileZilla, Transmit).
-3. Open `https://your-domain/album/`. HTTPS is required for folder access and the offline app.
+The build in `dist/` is a static site that works from any folder over HTTPS (HTTPS is required for folder access and the offline app).
 
-The included `.htaccess` makes WordPress leave the folder alone, forces HTTPS, sets correct MIME types and caching, and has a commented block to password-protect the page.
-
-### Optional: deploy from GitHub
-
-`.github/workflows/deploy-ftp.yml` builds and uploads on demand. Add the repository secrets `FTP_SERVER`, `FTP_USERNAME` and `FTP_PASSWORD`, then run **Actions > Deploy to website > Run workflow** (the target folder defaults to `/public_html/lab/album-studio/`; change it to the path your FTP client shows).
+- **The author's site** serves it at `/lab/album-studio/` from the website repository. `scripts/publish-site.sh` builds the app and copies it into that repository's `public/lab/album-studio/`; commit it there on a branch and open a pull request. Merging it deploys the site.
+- **Any Apache host** (for example WordPress): upload the contents of `dist/`, including the hidden `.htaccess`, into a folder with an FTP client. The `.htaccess` makes WordPress leave the folder alone, forces HTTPS, sets MIME types and caching, and has a commented block to password-protect the page.
 
 ## Development
 

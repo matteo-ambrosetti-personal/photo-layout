@@ -95,7 +95,7 @@ export default function GuideView({ projectId, techniqueId }: { projectId: strin
     return { plan, prod, pageImage, sheetImage, thumbs, title };
   }, [id, project, images]);
 
-  const back = () => navigate(projectId ? `/p/${projectId}` : '/');
+  const back = () => navigate(projectId ? `/p/${projectId}/print` : '/');
   if (projectId && !project) return <div className="muted" style={{ padding: 40 }}>Loading...</div>;
 
   return (

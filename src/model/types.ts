@@ -235,6 +235,8 @@ export interface Photo {
   proxyWidth: number;
   proxyHeight: number;
   rating: number;
+  /** Chosen for the book in the Photos step ("Use this"). Older records lack it: see normalisePicks. */
+  picked?: boolean;
   importedAt: number;
 }
 

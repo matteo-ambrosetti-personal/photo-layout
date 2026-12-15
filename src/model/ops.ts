@@ -3,7 +3,7 @@ import { bookPages, innerEdge, labelForSheet, type PageMap } from './bookPages';
 import { bindingMarginMm, defaultProduction } from './production';
 import { makeFormat, presetById } from './formats';
 import { BUILTIN_TEMPLATES, findTemplate, templateCount, templateRects, type Template } from './templates';
-import type { AlbumFormat, CustomLayout, Frame, Id, Placement, Project, Region, RegionSide, Sheet, Tone } from './types';
+import type { AlbumFormat, CustomLayout, Frame, Id, Photo, Placement, Project, Region, RegionSide, Sheet, Tone } from './types';
 import { SCHEMA_VERSION } from './types';
 
 /**
@@ -236,6 +236,22 @@ export function photoUsage(project: Project): Map<Id, number> {
       for (const f of r.frames)
         if (f.placement) m.set(f.placement.photoId, (m.get(f.placement.photoId) ?? 0) + 1);
   return m;
+}
+
+/**
+ * Photos saved before the Photos step have no pick flag: the ones already on a
+ * page count as picked, the rest are not. Returns only the records that changed.
+ */
+export function normalisePicks(project: Project, photos: Photo[]): Photo[] {
+  const used = photoUsage(project);
+  const changed: Photo[] = [];
+  for (const p of photos) if (p.picked === undefined) changed.push({ ...p, picked: used.has(p.id) });
+  return changed;
+}
+
+/** Placing a photo on a page also picks it. */
+export function isPicked(photo: Photo, used: Map<Id, number>): boolean {
+  return !!photo.picked || used.has(photo.id);
 }
 
 export function forEachPlacement(project: Project, fn: (p: Placement, ctx: { sheet: Sheet; region: Region; frame: Frame; sheetIndex: number }) => void): void {

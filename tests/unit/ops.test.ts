@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyTemplate, createProject, dropPhotosOnRegion, photoUsage, placePhoto, setFormat, setSpreadMode, sheetLabel, swapFrames } from '../../src/model/ops';
+import { applyTemplate, createProject, dropPhotosOnRegion, isPicked, normalisePicks, photoUsage, placePhoto, setFormat, setSpreadMode, sheetLabel, swapFrames } from '../../src/model/ops';
+import type { Photo } from '../../src/model/types';
 import { makeFormat, presetById } from '../../src/model/formats';
 import { findTemplate } from '../../src/model/templates';
 
@@ -63,5 +64,31 @@ describe('project ops', () => {
     const after = p.sheets[0].regions[0].frames[0].rect.x;
     expect(after).toBeCloseTo(10 / 200);
     expect(before).toBeCloseTo(10 / 300);
+  });
+});
+
+describe('picked photos', () => {
+  const photo = (id: string, picked?: boolean) =>
+    ({ id, projectId: 'p', fileName: `${id}.jpg`, stem: id, original: null, developed: null, printSource: 'original', width: 3000, height: 2000, orientation: 1, captureDate: null, camera: null, colorProfile: null, proxyWidth: 1600, proxyHeight: 1067, rating: 0, picked, importedAt: 0 }) as Photo;
+
+  it('albums from before picking count placed photos as picked', () => {
+    const p = mk();
+    const sheet = p.sheets[1];
+    placePhoto(p, { sheetId: sheet.id, regionId: sheet.regions[0].id, frameId: sheet.regions[0].frames[0].id }, 'a');
+    const fixed = normalisePicks(p, [photo('a'), photo('b'), photo('c', true), photo('d', false)]);
+    expect(fixed.map((x) => [x.id, x.picked])).toEqual([
+      ['a', true],
+      ['b', false],
+    ]);
+  });
+
+  it('a placed photo is picked even when its flag says no', () => {
+    const p = mk();
+    const sheet = p.sheets[1];
+    placePhoto(p, { sheetId: sheet.id, regionId: sheet.regions[0].id, frameId: sheet.regions[0].frames[0].id }, 'd');
+    const used = photoUsage(p);
+    expect(isPicked(photo('d', false), used)).toBe(true);
+    expect(isPicked(photo('e', false), used)).toBe(false);
+    expect(isPicked(photo('f', true), used)).toBe(true);
   });
 });

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber } from 'pdf-lib';
 import { pickerMockScript, tiffBase64, writeFixtures } from './fixtures';
+import { goStep, importAndPickAll, openExport, openProduction } from './steps';
 
 const hasPdftoppm = (() => {
   try {
@@ -29,7 +30,7 @@ async function readExport(page: Page, name: string): Promise<Buffer> {
 
 async function exportKind(page: Page, title: string) {
   if (await page.locator('.toast').count()) await page.locator('.toast').click();
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await openExport(page);
   await page.getByRole('radio', { name: title, exact: true }).check();
   await page.getByRole('button', { name: 'Choose folder and export' }).click();
   await expect(page.locator('.toast')).toContainText(/Exported|stopped|cannot/, { timeout: 90_000 });
@@ -76,11 +77,13 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
   await page.getByLabel('Pages', { exact: true }).fill('8');
   await page.getByLabel('Pages', { exact: true }).blur();
   await page.getByRole('button', { name: 'Create album' }).click();
+  await importAndPickAll(page);
+  await goStep(page, 'Layout');
   await expect(page.getByText('Page 1').first()).toBeVisible();
   await expect(page.locator('.strip-item')).toHaveCount(5);
 
   // A3 sheets
-  await page.getByRole('button', { name: /Saddle stitch/ }).click();
+  await openProduction(page);
   await page.getByRole('tab', { name: 'Printing' }).click();
   await page.getByLabel('Sheet size').selectOption('A3');
   await expect(page.locator('.imposition-preview svg')).toHaveCount(2);
@@ -88,13 +91,10 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
   await page.locator('.dialog footer').getByRole('button', { name: 'Apply' }).click();
 
   // Photos: autofill puts one photo on page 1 and the rest on page 2
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('button', { name: /Link a folder/ }).click();
+  await goStep(page, 'Layout');
   await expect(page.locator('.thumb')).toHaveCount(4);
-  await page.keyboard.press('Escape');
-  await page.locator('.toast').click();
   await page.getByRole('button', { name: 'Autofill' }).click();
-  await page.getByRole('radio', { name: 'All unused' }).click();
+  await page.getByRole('radio', { name: /Picked, not placed/ }).click();
   await page.getByRole('radio', { name: 'First page' }).click();
   await page.getByRole('button', { name: /Place 4 photo/ }).click();
 
@@ -161,7 +161,7 @@ test('one-sided paper with Japanese fold prints one side only', async ({ page })
   await page.getByLabel('Pages', { exact: true }).fill('6');
   await page.getByLabel('Pages', { exact: true }).blur();
   await page.getByRole('button', { name: 'Create album' }).click();
-  await page.getByRole('button', { name: /Japanese fold/ }).click();
+  await openProduction(page);
   await page.getByRole('tab', { name: 'Printing' }).click();
   await page.getByLabel('Sheet size').selectOption('A4');
   await expect(page.locator('.imposition-preview svg')).toHaveCount(1); // front only
@@ -186,13 +186,12 @@ test('CMYK: load a printer profile, soft proof and export a CMYK PDF', async ({ 
   await page.getByLabel('Pages', { exact: true }).fill('4');
   await page.getByLabel('Pages', { exact: true }).blur();
   await page.getByRole('button', { name: 'Create album' }).click();
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('button', { name: /Link a folder/ }).click();
+  await importAndPickAll(page);
+  await goStep(page, 'Layout');
   await expect(page.locator('.thumb')).toHaveCount(4);
-  await page.keyboard.press('Escape');
   // put port.jpg (red top / blue bottom) on page 1
   await page.locator('.thumb[data-photo="port.jpg"]').dblclick();
-  await page.getByRole('button', { name: /Japanese stab/ }).click();
+  await openProduction(page);
   await page.getByRole('tab', { name: 'Colour' }).click();
   await page.getByRole('radio', { name: 'CMYK (printer profile)' }).click();
   await page.getByLabel('CMYK profile file').setInputFiles('tests/fixtures/test-cmyk.icc');
@@ -200,6 +199,7 @@ test('CMYK: load a printer profile, soft proof and export a CMYK PDF', async ({ 
   await page.getByRole('tab', { name: 'Printing' }).click();
   await page.getByLabel('Sheet size').selectOption('A3');
   await page.locator('.dialog footer').getByRole('button', { name: 'Apply' }).click();
+  await goStep(page, 'Layout');
 
   // soft proof swaps the displayed image for a converted one
   const img = page.locator('.canvas-stage .frame img').first();

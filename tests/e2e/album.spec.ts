@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PDFDocument, PDFName, PDFArray, PDFNumber } from 'pdf-lib';
 import { pickerMockScript, tiffBase64, writeFixtures } from './fixtures';
+import { goStep, importAndPickAll, openExport } from './steps';
 
 async function dragTo(page: Page, src: Locator, dst: Locator) {
   const a = (await src.boundingBox())!;
@@ -18,12 +19,11 @@ async function newAlbumWithPhotos(page: Page) {
   await page.evaluate(writeFixtures, tiffBase64(1200, 800));
   await page.getByRole('button', { name: 'New album' }).first().click();
   await page.getByRole('button', { name: 'Create album' }).click();
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/photos$/);
+  await importAndPickAll(page);
+  await goStep(page, 'Layout');
   await expect(page.getByText('Pages 1-2').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('button', { name: /Link a folder/ }).click();
   await expect(page.locator('.thumb')).toHaveCount(4);
-  await expect(page.locator('.toast')).toContainText('4 photos added');
-  await page.keyboard.press('Escape');
 }
 
 async function waitForExportToast(page: Page) {
@@ -97,7 +97,7 @@ test('drag, crop, B&W and export high-res JPEG + PDF', async ({ page }) => {
   await expect(frames.nth(1).locator('img')).toHaveCSS('filter', 'grayscale(1)');
 
   // JPEG of the current spread
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await openExport(page);
   await page.getByText('JPEG per page or spread').click();
   await page.getByRole('radio', { name: 'Current', exact: true }).click();
   await page.getByRole('button', { name: 'Choose folder and export' }).click();
@@ -136,7 +136,7 @@ test('drag, crop, B&W and export high-res JPEG + PDF', async ({ page }) => {
   // Print PDF of the first two spreads
   await page.locator('.toast').click();
   await expect(page.locator('.toast')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await openExport(page);
   await page.getByRole('radio', { name: 'Spreads PDF', exact: true }).check();
   await page.getByRole('radio', { name: 'Range', exact: true }).click();
   await page.getByLabel(/Sheets/).fill('1-2');
@@ -202,7 +202,7 @@ test('layouts, text, autofill, cover, reorder and archive round trip', async ({ 
   await newAlbumWithPhotos(page);
   // Autofill all unused photos from the first page
   await page.getByRole('button', { name: 'Autofill' }).click();
-  await page.getByRole('radio', { name: 'All unused' }).click();
+  await page.getByRole('radio', { name: /Picked, not placed/ }).click();
   await page.getByRole('button', { name: /Place 4 photo/ }).click();
   await expect(page.locator('.thumb .uses')).toHaveCount(4);
 
