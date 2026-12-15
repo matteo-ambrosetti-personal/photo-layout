@@ -242,3 +242,37 @@ test('layouts, text, autofill, cover, reorder and archive round trip', async ({ 
   await expect(page.locator('.thumb')).toHaveCount(4);
   await expect(page.locator('.strip-item')).toHaveCount(11);
 });
+
+test('albums saved by an older version still list and open', async ({ page }) => {
+  await newAlbumWithPhotos(page);
+  // Leave the editor first, or it saves the album again on the way out.
+  await page.goto('/');
+  await expect(page.locator('.project-card')).toHaveCount(1);
+  // Strip what older versions did not save, as an album from before Print & bind looks.
+  await page.evaluate(async () => {
+    const req = indexedDB.open('album-studio');
+    const db: IDBDatabase = await new Promise((r) => (req.onsuccess = () => r(req.result)));
+    await new Promise<void>((r) => {
+      const tx = db.transaction('projects', 'readwrite');
+      const store = tx.objectStore('projects');
+      const q = store.getAll();
+      q.onsuccess = () => {
+        for (const row of q.result) {
+          delete row.data.production;
+          row.data.schemaVersion = 1;
+          store.put(row);
+        }
+      };
+      tx.oncomplete = () => r();
+    });
+    db.close();
+  });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.reload();
+  await expect(page.locator('.project-card')).toHaveCount(1);
+  await expect(page.locator('.project-card')).toContainText('pages');
+  await page.locator('.project-card').getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByText('Pages 1-2').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});

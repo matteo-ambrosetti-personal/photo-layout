@@ -3,6 +3,7 @@ import { BookOpen, BookOpenCheck, Copy, Download, FolderOpen, Plus, Trash2, Uplo
 import { db, deleteProjectEverything, type ProjectRow } from '../../db/db';
 import { describeFormat } from '../../model/formats';
 import { pageCount } from '../../model/ops';
+import { migrateProject } from '../../model/migrations';
 import { navigate } from '../App';
 import { usePhotoUrl } from '../components/common';
 import { NewProjectDialog } from './NewProjectDialog';
@@ -17,7 +18,18 @@ export function Dashboard() {
   const notify = useUI((s) => s.notify);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const refresh = useCallback(async () => setRows(await db.projects.orderBy('updatedAt').reverse().toArray()), []);
+  const refresh = useCallback(async () => {
+    const all = await db.projects.orderBy('updatedAt').reverse().toArray();
+    // Albums saved by an older version lack the newer settings: upgrade them as they are read,
+    // as opening one does, so the list never reads a setting that is not there.
+    setRows(all.map((r) => {
+      try {
+        return { ...r, data: migrateProject(r.data) };
+      } catch {
+        return r;
+      }
+    }));
+  }, []);
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -104,6 +116,15 @@ export function Dashboard() {
 function ProjectCard({ row, onChanged, onExport }: { row: ProjectRow; onChanged(): void; onExport(): void }) {
   const url = usePhotoUrl(row.coverPhotoId, 'thumb');
   const p = row.data;
+  // One album that cannot be read must not take the whole list down with it.
+  let format = '';
+  let pages: number | null = null;
+  try {
+    format = describeFormat(p.format);
+    pages = pageCount(p);
+  } catch {
+    /* shown without its format or page count */
+  }
   const stop = (fn: () => void) => (e: React.MouseEvent) => {
     e.stopPropagation();
     fn();
@@ -115,9 +136,9 @@ function ProjectCard({ row, onChanged, onExport }: { row: ProjectRow; onChanged(
         <div className="row">
           <strong className="grow ellipsis">{row.name}</strong>
         </div>
-        <div className="muted small ellipsis">{describeFormat(p.format)}</div>
+        <div className="muted small ellipsis">{format}</div>
         <div className="faint small">
-          {pageCount(p)} pages · edited {new Date(row.updatedAt).toLocaleDateString()}
+          {pages !== null && `${pages} pages · `}edited {new Date(row.updatedAt).toLocaleDateString()}
         </div>
         <div className="row" style={{ marginTop: 6, gap: 4 }}>
           <button className="btn sm" onClick={stop(() => navigate(`/p/${row.id}`))}>
