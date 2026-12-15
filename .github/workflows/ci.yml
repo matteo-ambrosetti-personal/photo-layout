@@ -20,9 +20,6 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
-        env:
-          # the browser's own output, so a crash on the runner says why
-          DEBUG: pw:browser
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
