@@ -63,6 +63,7 @@ export class BookScene {
   private table!: THREE.Mesh;
   private camGoal: { target: THREE.Vector3; position: THREE.Vector3; start: number } | null = null;
   private mode: 'none' | 'book' | 'step' = 'none';
+  private fittedExplode = -1;
   structure: string;
 
   constructor(
@@ -492,10 +493,12 @@ export class BookScene {
         this.chainFold(1 - Math.max(v.explode, v.open > 0 ? 0.7 : 0), v.open > 0 ? 1 : 0);
       } else this.apply(this.bookPoses(v));
     };
-    if (this.mode !== 'book') {
-      // frame every state the sliders can reach, so the camera stays put while dragging
+    if (this.mode !== 'book' || Math.abs(view.explode - this.fittedExplode) > 0.25) {
+      // frame the book closed and open at this explode level, so turning pages keeps the camera still;
+      // larger explode changes reframe smoothly
       const most = Math.max(1, Math.ceil(this.plan.pages / 2));
-      this.fit([0, 1, 2, 3].map((j) => () => pose({ explode: j & 1 ? 1 : 0, open: j & 2 ? Math.min(2, most) : 0 })), this.mode !== 'none');
+      this.fit([0, Math.min(2, most)].map((open) => () => pose({ explode: view.explode, open })), this.mode !== 'none');
+      this.fittedExplode = view.explode;
       this.mode = 'book';
     }
     pose(view);
