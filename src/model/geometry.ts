@@ -45,6 +45,26 @@ export function regionMarginMm(format: AlbumFormat, region: Pick<Region, 'margin
   return region.marginMm ?? format.marginMm;
 }
 
+/** Margins of a region, plus the binding margin on its spine side. */
+export interface LayoutCtx {
+  bindingMm: number;
+  inner: 'left' | 'right' | 'none';
+}
+
+export const NO_BINDING: LayoutCtx = { bindingMm: 0, inner: 'none' };
+
+export function bindingSides(ctx: LayoutCtx): { left?: number; right?: number } {
+  if (ctx.inner === 'left') return { left: ctx.bindingMm };
+  if (ctx.inner === 'right') return { right: ctx.bindingMm };
+  return {};
+}
+
+/** The hatched binding zone of a region (region-local mm), or null. */
+export function bindingZone(region: { w: number; h: number }, ctx: LayoutCtx): Box | null {
+  if (ctx.inner === 'none' || ctx.bindingMm <= 0) return null;
+  return ctx.inner === 'left' ? { x: 0, y: 0, w: ctx.bindingMm, h: region.h } : { x: region.w - ctx.bindingMm, y: 0, w: ctx.bindingMm, h: region.h };
+}
+
 export function regionGapMm(format: AlbumFormat, region: Pick<Region, 'gapMm'>): number {
   return region.gapMm ?? format.gapMm;
 }

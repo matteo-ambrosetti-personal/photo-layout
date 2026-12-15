@@ -1,7 +1,8 @@
 import { memo, useMemo } from 'react';
 import { useDroppable } from '@dnd-kit/core';
-import type { AlbumFormat, Photo, Region, Sheet } from '../../model/types';
-import { frameBoxMm, regionBoxMm, sheetSizeMm } from '../../model/geometry';
+import type { AlbumFormat, PaperSpec, Photo, Region, Sheet } from '../../model/types';
+import { bindingZone, frameBoxMm, regionBoxMm, sheetSizeMm, type LayoutCtx } from '../../model/geometry';
+import { paperFilter, paperOverlays } from './paperLook';
 import { FrameView, StaticFrame } from './FrameView';
 import { TextView } from './TextView';
 import { useUI } from '../../store/uiStore';
@@ -16,18 +17,39 @@ export interface SheetViewProps {
   showGuides?: boolean;
   quality?: 'proxy' | 'thumb';
   sheetIndex?: number;
+  /** Simulated paper (screen only). */
+  paper?: PaperSpec | null;
+  /** Binding margin per region id, drawn as a hatched zone with the guides. */
+  binding?: Record<string, LayoutCtx>;
+  /** Spread halves that are not printed (inside covers). */
+  unprinted?: ('left' | 'right')[];
 }
 
 /** Renders a page or spread. The outer box includes the bleed. */
-export const SheetView = memo(function SheetView({ sheet, format, scale, photos, interactive, showGuides, quality = 'proxy' }: SheetViewProps) {
+export const SheetView = memo(function SheetView({ sheet, format, scale, photos, interactive, showGuides, quality = 'proxy', paper, binding, unprinted }: SheetViewProps) {
   const { w, h } = sheetSizeMm(format, sheet);
   const b = format.bleedMm;
   const px = (mm: number) => mm * scale;
   return (
-    <div className="sheet" style={{ width: px(w + 2 * b), height: px(h + 2 * b), background: sheet.regions[0]?.background ?? '#fff' }} data-sheet={sheet.id}>
+    <div className="sheet" style={{ width: px(w + 2 * b), height: px(h + 2 * b), background: sheet.regions[0]?.background ?? '#fff', filter: paper ? paperFilter(paper) : undefined }} data-sheet={sheet.id}>
       {sheet.regions.map((r) => (
         <RegionView key={r.id} sheet={sheet} region={r} format={format} scale={scale} photos={photos} interactive={interactive} quality={quality} />
       ))}
+      {paper && paperOverlays(paper).map((st, i) => <div key={i} className="paper-layer" style={st} />)}
+      {unprinted?.map((side) => (
+        <div key={side} className="unprinted" style={{ left: side === 'left' ? 0 : px(b + format.widthMm), width: px(format.widthMm + b), top: 0, height: px(h + 2 * b) }}>
+          {scale > 0.6 && <span>{side === 'left' ? 'Inside front cover' : 'Inside back cover'}<br />not printed</span>}
+        </div>
+      ))}
+      {showGuides && binding &&
+        sheet.regions.map((r) => {
+          const ctx = binding[r.id];
+          if (!ctx) return null;
+          const rb = regionBoxMm(format, sheet, r.side);
+          const z = bindingZone(rb, ctx);
+          if (!z) return null;
+          return <div key={`bz-${r.id}`} className="binding-zone" title={`Binding margin ${ctx.bindingMm} mm`} style={{ left: px(rb.x + z.x + b), top: px(b), width: px(z.w), height: px(h) }} />;
+        })}
       {showGuides && <Guides sheet={sheet} format={format} scale={scale} />}
     </div>
   );

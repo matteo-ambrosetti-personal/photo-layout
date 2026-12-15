@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Copy, Crop, FlipHorizontal2, Italic, Maximize, Minimize, RotateCcw, RotateCw, Trash2, Undo, X } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
-import { applyTemplate, duplicateSheet, findFrame, forEachPlacement, makePageSheet, reflowRegion, templatesForRegion } from '../../model/ops';
-import { dpiLevel, effectiveDpi, frameBoxMm, regionBoxMm, regionGapMm, regionMarginMm, rotatedSize } from '../../model/geometry';
+import { applyTemplate, duplicateSheet, findFrame, forEachPlacement, layoutCtx, makePageSheet, reflowRegion, templatesForRegion } from '../../model/ops';
+import { bindingSides, dpiLevel, effectiveDpi, frameBoxMm, regionBoxMm, regionGapMm, regionMarginMm, rotatedSize, type LayoutCtx } from '../../model/geometry';
 import { templateCount, templateRects, type Template } from '../../model/templates';
 import type { AlbumFormat, Placement, Region, Rotation, Sheet, TextBox, Tone } from '../../model/types';
 import { Seg, SliderRow, usePhotoUrl } from '../components/common';
@@ -84,6 +84,7 @@ function PagePanel({ sheet, region, sheetIndex }: { sheet: Sheet; region: Region
       { history },
     );
   const margin = regionMarginMm(format, region);
+  const ctx = layoutCtx(project, sheetIndex, region);
   const gap = regionGapMm(format, region);
 
   return (
@@ -118,6 +119,7 @@ function PagePanel({ sheet, region, sheetIndex }: { sheet: Sheet; region: Region
         <div className="layout-grid">
           {filtered.map((t) => (
             <LayoutThumb
+              ctx={ctx}
               key={t.id}
               t={t}
               format={format}
@@ -258,9 +260,9 @@ function setTone(sheetIndex: number | null, tone: Tone) {
   );
 }
 
-function LayoutThumb({ t, format, sheet, region, active, suggested, onClick }: { t: Template; format: AlbumFormat; sheet: Sheet; region: Region; active: boolean; suggested: boolean; onClick(): void }) {
+function LayoutThumb({ t, format, sheet, region, active, suggested, onClick, ctx }: { t: Template; format: AlbumFormat; sheet: Sheet; region: Region; active: boolean; suggested: boolean; onClick(): void; ctx: LayoutCtx }) {
   const rb = regionBoxMm(format, sheet, region.side);
-  const rects = templateRects(t, rb.w, rb.h, regionMarginMm(format, region), regionGapMm(format, region));
+  const rects = templateRects(t, rb.w, rb.h, regionMarginMm(format, region), regionGapMm(format, region), bindingSides(ctx));
   const W = 70;
   const H = (W * rb.h) / rb.w;
   const h = Math.min(H, 56);

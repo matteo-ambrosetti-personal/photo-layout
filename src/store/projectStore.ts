@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { produce, type Draft } from 'immer';
 import { db } from '../db/db';
 import { migrateProject } from '../model/migrations';
+import { reflowProject } from '../model/ops';
 import type { CustomLayout, Id, LinkStatus, Photo, Project } from '../model/types';
 
 const HISTORY_LIMIT = 150;
@@ -51,9 +52,9 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   async load(projectId) {
     const row = await db.projects.get(projectId);
     if (!row) return false;
-    const project = migrateProject(row.data);
-    const photos = await db.photos.where('projectId').equals(projectId).toArray();
     const customLayouts = await db.layouts.orderBy('createdAt').toArray();
+    const project = produce(migrateProject(row.data), (d) => reflowProject(d as Project, customLayouts));
+    const photos = await db.photos.where('projectId').equals(projectId).toArray();
     set({ project, photos: Object.fromEntries(photos.map((p) => [p.id, p])), customLayouts, past: [], future: [], linkStatus: {}, lastSavedAt: row.updatedAt });
     return true;
   },
@@ -67,8 +68,11 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     const { project, gesture, past } = get();
     if (!project) return;
     // Wrap so a recipe that happens to return a value (e.g. Array.push) is never treated as a replacement.
+    const customs = get().customLayouts;
     const next = produce(project, (d) => {
       recipe(d);
+      // Margins depend on the binding and on page order: keep template frames consistent.
+      reflowProject(d as Project, customs);
     });
     if (next === project) return;
     const record = opts?.history !== false && !gesture;

@@ -1,4 +1,5 @@
-import { ArrowLeft, FileOutput, HelpCircle, Link2, ListChecks, Redo2, Ruler, Undo2 } from 'lucide-react';
+import { ArrowLeft, BookOpenCheck, FileOutput, HelpCircle, Link2, ListChecks, Redo2, Ruler, Undo2 } from 'lucide-react';
+import { technique } from '../../model/techniques';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
 import { describeFormat } from '../../model/formats';
@@ -35,6 +36,9 @@ export function TopBar() {
       <input className="title" value={project.name} aria-label="Album name" onChange={(e) => update((d) => void (d.name = e.target.value), { history: false })} />
       <button className="btn sm ghost" title="Album format and print settings" onClick={() => openDialog('format')}>
         <Ruler size={14} /> <span className="ellipsis" style={{ maxWidth: 220 }}>{describeFormat(project.format)}</span>
+      </button>
+      <button className="btn sm ghost" title="How the book is printed and bound" onClick={() => openDialog('production')}>
+        <BookOpenCheck size={14} /> <span className="ellipsis" style={{ maxWidth: 200 }}>{technique(project.production.techniqueId).name}</span>
       </button>
       <span className="faint small" style={{ minWidth: 50 }}>{saving ? 'Saving...' : 'Saved'}</span>
       <div className="spacer" />

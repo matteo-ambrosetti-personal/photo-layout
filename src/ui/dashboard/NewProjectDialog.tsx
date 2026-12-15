@@ -2,8 +2,11 @@ import { useMemo, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { Dialog, NumberField, Seg } from '../components/common';
 import { FORMAT_PRESETS, makeFormat, mmToUnit, unitToMm, type FormatPreset } from '../../model/formats';
-import { createProject } from '../../model/ops';
-import type { Binding, Units } from '../../model/types';
+import { createProject, reflowProject } from '../../model/ops';
+import type { Binding, TechniqueId, Units } from '../../model/types';
+import { FAMILY_LABEL, TECHNIQUES, technique, type Family } from '../../model/techniques';
+import { PAPERS, defaultProduction, paperById, withTechnique } from '../../model/production';
+import { spreadsForPages } from '../../model/bookPages';
 import { db } from '../../db/db';
 import { navigate } from '../App';
 
@@ -18,6 +21,11 @@ export function NewProjectDialog({ onClose }: { onClose(): void }) {
   const [margin, setMargin] = useState(10);
   const [gap, setGap] = useState(4);
   const [dpi, setDpi] = useState(300);
+  const [techniqueId, setTechniqueId] = useState<TechniqueId>('lab');
+  const [paperId, setPaperId] = useState('silk-150');
+  const [pages, setPages] = useState(24);
+  const tech = technique(techniqueId);
+  const diy = techniqueId !== 'lab';
 
   const size = useMemo(() => {
     const p = FORMAT_PRESETS.find((x) => x.id === presetId);
@@ -27,7 +35,16 @@ export function NewProjectDialog({ onClose }: { onClose(): void }) {
   const create = async () => {
     const preset: FormatPreset | { widthMm: number; heightMm: number } = FORMAT_PRESETS.find((x) => x.id === presetId) ?? { widthMm: custom.w, heightMm: custom.h };
     const format = { ...makeFormat(preset, binding), bleedMm: bleed, marginMm: margin, gapMm: gap, exportDpi: dpi };
-    const p = createProject(name.trim() || 'Untitled album', format, Math.max(1, count));
+    let production = defaultProduction();
+    if (diy) {
+      production = withTechnique({ ...production, paper: { ...paperById(paperId)! } }, techniqueId);
+      if (paperById(paperId)!.sides === 'one') production.sides = 'single';
+    }
+    const bookPagesWanted = tech.fixedPages ?? pages;
+    const sheets = !diy ? count : binding === 'spreads' ? spreadsForPages(bookPagesWanted, production.numbering) : bookPagesWanted;
+    const p = createProject(name.trim() || 'Untitled album', format, Math.max(1, sheets));
+    p.production = production;
+    reflowProject(p);
     p.settings.units = units;
     await db.projects.put({ id: p.id, name: p.name, updatedAt: p.updatedAt, data: p, coverPhotoId: null });
     navigate(`/p/${p.id}`);
@@ -80,21 +97,66 @@ export function NewProjectDialog({ onClose }: { onClose(): void }) {
         )}
       </div>
 
+      <div className="row wrap" style={{ gap: 14, alignItems: 'flex-end' }}>
+        <label className="field">
+          How will it be made?
+          <select className="select" value={techniqueId} onChange={(e) => setTechniqueId(e.target.value as TechniqueId)} style={{ minWidth: 280 }}>
+            {(Object.keys(FAMILY_LABEL) as Family[]).map((fam) => (
+              <optgroup key={fam} label={FAMILY_LABEL[fam]}>
+                {TECHNIQUES.filter((x) => x.family === fam).map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        {diy && (
+          <label className="field">
+            Paper
+            <select className="select" value={paperId} onChange={(e) => setPaperId(e.target.value)}>
+              {PAPERS.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                  {x.sides === 'one' ? ' (one side)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      {diy && (
+        <p className="small muted" style={{ margin: 0 }}>
+          {tech.summary} {tech.sides === 'both' && paperById(paperId)?.sides === 'one' ? 'This paper prints on one side only: leaves will be glued back to back (change it later in Print & bind).' : ''} Sheet size, margins and arrangement are set in Print & bind.
+        </p>
+      )}
+
       <div className="row wrap" style={{ gap: 18, alignItems: 'flex-end' }}>
         <div className="field" role="group" aria-label="Binding">
-          Binding
+          {diy ? 'Design view' : 'Binding'}
           <Seg
             value={binding}
             onChange={setBinding}
             options={[
-              { value: 'spreads', label: 'Layflat spreads', title: 'Design two facing pages at a time' },
+              { value: 'spreads', label: diy ? 'Spreads' : 'Layflat spreads', title: 'Design two facing pages at a time' },
               { value: 'single', label: 'Single pages' },
             ]}
           />
         </div>
-        <NumberField label={binding === 'spreads' ? 'Spreads' : 'Pages'} value={count} min={1} max={200} onChange={setCount} />
+        {diy ? (
+          tech.fixedPages ? (
+            <span className="small" style={{ paddingBottom: 6 }}>
+              {tech.fixedPages} pages (fixed by the technique)
+            </span>
+          ) : (
+            <NumberField label="Pages" value={pages} min={2} max={400} step={2} onChange={setPages} />
+          )
+        ) : (
+          <NumberField label={binding === 'spreads' ? 'Spreads' : 'Pages'} value={count} min={1} max={200} onChange={setCount} />
+        )}
         <span className="muted small" style={{ paddingBottom: 6 }}>
-          {binding === 'spreads' ? `${count * 2} pages, ` : ''}
+          {!diy && binding === 'spreads' ? `${count * 2} pages, ` : ''}
           spread {Math.round(mmToUnit(size.w * (binding === 'spreads' ? 2 : 1), units) * 10) / 10} × {Math.round(mmToUnit(size.h, units) * 10) / 10} {units}
         </span>
       </div>

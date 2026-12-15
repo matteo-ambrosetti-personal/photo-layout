@@ -102,20 +102,40 @@ export function customToTemplate(c: CustomLayout): FreeTemplate {
   return { kind: 'free', id: `custom:${c.id}`, name: c.name, scope: c.scope, rects: c.rects };
 }
 
+export interface Margins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export function uniformMargins(m: number): Margins {
+  return { top: m, right: m, bottom: m, left: m };
+}
+
 /**
  * Computes frame rectangles (normalised to the region) for a template in a
- * region of the given size in millimetres.
+ * region of the given size in millimetres. `binding` is extra space added on
+ * the spine side; full-bleed templates ignore all margins.
  */
-export function templateRects(t: Template, regionWmm: number, regionHmm: number, marginMm: number, gapMm: number): Rect[] {
+export function templateRects(t: Template, regionWmm: number, regionHmm: number, margins: number | Margins, gapMm: number, binding: Partial<Margins> = {}): Rect[] {
   if (t.kind === 'free') return t.rects.map((r) => ({ ...r }));
-  const m = marginMm * (t.marginScale ?? 1);
+  const base = typeof margins === 'number' ? uniformMargins(margins) : margins;
+  const k = t.marginScale ?? 1;
+  const bleed = k === 0;
+  const m: Margins = {
+    top: base.top * k + (bleed ? 0 : binding.top ?? 0),
+    right: base.right * k + (bleed ? 0 : binding.right ?? 0),
+    bottom: base.bottom * k + (bleed ? 0 : binding.bottom ?? 0),
+    left: base.left * k + (bleed ? 0 : binding.left ?? 0),
+  };
   const gap = gapMm * (t.gapScale ?? 1);
-  const cw = Math.max(1, regionWmm - 2 * m);
-  const ch = Math.max(1, regionHmm - 2 * m);
+  const cw = Math.max(1, regionWmm - m.left - m.right);
+  const ch = Math.max(1, regionHmm - m.top - m.bottom);
   const colSizes = trackSizes(t.cols, cw, gap);
   const rowSizes = trackSizes(t.rows, ch, gap);
-  const colStart = starts(colSizes, gap, m);
-  const rowStart = starts(rowSizes, gap, m);
+  const colStart = starts(colSizes, gap, m.left);
+  const rowStart = starts(rowSizes, gap, m.top);
   return t.cells.map(([c, r, cs = 1, rs = 1]) => {
     const x = colStart[c];
     const y = rowStart[r];

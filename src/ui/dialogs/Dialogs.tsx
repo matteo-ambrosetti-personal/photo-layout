@@ -7,6 +7,7 @@ import { SaveLayoutDialog } from './SaveLayoutDialog';
 import { PreflightDialog } from './PreflightDialog';
 import { ExportDialog } from './ExportDialog';
 import { AutofillDialog } from './AutofillDialog';
+import { ProductionDialog } from './ProductionDialog';
 
 export function Dialogs() {
   const dialog = useUI((s) => s.dialog);
@@ -28,6 +29,8 @@ export function Dialogs() {
       return <ExportDialog onClose={close} />;
     case 'autofill':
       return <AutofillDialog onClose={close} />;
+    case 'production':
+      return <ProductionDialog onClose={close} />;
     default:
       return null;
   }

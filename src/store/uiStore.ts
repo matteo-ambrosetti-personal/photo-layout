@@ -10,7 +10,7 @@ export type Selection =
 export type TrayFilter = 'all' | 'unused' | 'used';
 export type TraySort = 'date' | 'name' | 'imported';
 
-export type DialogName = null | 'import' | 'links' | 'export' | 'preflight' | 'format' | 'autofill' | 'shortcuts' | 'saveLayout';
+export type DialogName = null | 'import' | 'links' | 'export' | 'preflight' | 'format' | 'autofill' | 'shortcuts' | 'saveLayout' | 'production';
 
 interface UIState {
   sheetIndex: number;

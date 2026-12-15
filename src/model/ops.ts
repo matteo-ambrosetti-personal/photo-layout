@@ -1,4 +1,6 @@
-import { newPlacement, regionBoxMm, regionGapMm, regionMarginMm } from './geometry';
+import { bindingSides, newPlacement, NO_BINDING, regionBoxMm, regionGapMm, regionMarginMm, type LayoutCtx } from './geometry';
+import { bookPages, innerEdge, labelForSheet, type PageMap } from './bookPages';
+import { bindingMarginMm, defaultProduction } from './production';
 import { makeFormat, presetById } from './formats';
 import { BUILTIN_TEMPLATES, findTemplate, templateCount, templateRects, type Template } from './templates';
 import type { AlbumFormat, CustomLayout, Frame, Id, Placement, Project, Region, RegionSide, Sheet, Tone } from './types';
@@ -24,6 +26,7 @@ export function createProject(name: string, format: AlbumFormat, pageOrSpreadCou
     format,
     sheets: [],
     settings: { proxyLongEdge: 1600, units: 'mm', developedSuffixes: ['-Edit', '_Edit', '-edit', ' copy', '-HDR', '-Pano'], showGuides: true },
+    production: defaultProduction(),
   };
   for (let i = 0; i < pageOrSpreadCount; i++) p.sheets.push(makePageSheet(format, 'p1-margin'));
   return p;
@@ -54,15 +57,22 @@ export function makeRegion(format: AlbumFormat, sheet: Pick<Sheet, 'kind'>, side
   return region;
 }
 
-function computeRects(format: AlbumFormat, sheet: Pick<Sheet, 'kind'>, region: Region, t: Template) {
+export function computeRects(format: AlbumFormat, sheet: Pick<Sheet, 'kind'>, region: Pick<Region, 'side' | 'marginMm' | 'gapMm'>, t: Template, ctx: LayoutCtx = NO_BINDING) {
   const box = regionBoxMm(format, sheet, region.side);
-  return templateRects(t, box.w, box.h, regionMarginMm(format, region), regionGapMm(format, region));
+  return templateRects(t, box.w, box.h, regionMarginMm(format, region), regionGapMm(format, region), bindingSides(ctx));
+}
+
+/** Binding margin and spine side for a region of the project. */
+export function layoutCtx(project: Pick<Project, 'sheets' | 'format' | 'production'>, sheetIndex: number, region: Pick<Region, 'side'>, map?: PageMap): LayoutCtx {
+  const bindingMm = project.production ? bindingMarginMm(project.production) : 0;
+  if (!bindingMm) return NO_BINDING;
+  return { bindingMm, inner: innerEdge(project, sheetIndex, region, map) };
 }
 
 /** Applies a template to a region, moving existing photos into the new frames in order. */
-export function applyTemplate(format: AlbumFormat, sheet: Pick<Sheet, 'kind'>, region: Region, t: Template, extra: Placement[] = []): Placement[] {
+export function applyTemplate(format: AlbumFormat, sheet: Pick<Sheet, 'kind'>, region: Region, t: Template, extra: Placement[] = [], ctx: LayoutCtx = NO_BINDING): Placement[] {
   const placements = [...region.frames.map((f) => f.placement).filter((p): p is Placement => !!p), ...extra];
-  const rects = computeRects(format, sheet, region, t);
+  const rects = computeRects(format, sheet, region, t, ctx);
   region.templateId = t.id;
   region.frames = rects.map((rect, i) => {
     const pl = placements[i];
@@ -72,19 +82,28 @@ export function applyTemplate(format: AlbumFormat, sheet: Pick<Sheet, 'kind'>, r
 }
 
 /** Recomputes template frames after a format, margin or gap change. Custom frames scale with the region. */
-export function reflowRegion(format: AlbumFormat, sheet: Pick<Sheet, 'kind'>, region: Region, customs: CustomLayout[] = []): void {
+export function reflowRegion(format: AlbumFormat, sheet: Pick<Sheet, 'kind'>, region: Region, customs: CustomLayout[] = [], ctx: LayoutCtx = NO_BINDING): void {
   const t = findTemplate(region.templateId, customs);
   if (!t) return;
-  const rects = computeRects(format, sheet, region, t);
+  const rects = computeRects(format, sheet, region, t, ctx);
   if (rects.length !== region.frames.length) {
-    applyTemplate(format, sheet, region, t);
+    applyTemplate(format, sheet, region, t, [], ctx);
     return;
   }
-  region.frames.forEach((f, i) => (f.rect = rects[i]));
+  // Only assign changed rects so unchanged regions keep their identity (cheap re-renders).
+  region.frames.forEach((f, i) => {
+    const a = f.rect;
+    const b = rects[i];
+    if (Math.abs(a.x - b.x) > 1e-9 || Math.abs(a.y - b.y) > 1e-9 || Math.abs(a.w - b.w) > 1e-9 || Math.abs(a.h - b.h) > 1e-9) f.rect = b;
+  });
 }
 
+/** Keeps every template-based region consistent with the format, margins and binding. */
 export function reflowProject(project: Project, customs: CustomLayout[] = []): void {
-  for (const sheet of project.sheets) for (const r of sheet.regions) reflowRegion(project.format, sheet, r, customs);
+  const map = bookPages(project);
+  project.sheets.forEach((sheet, i) => {
+    for (const r of sheet.regions) reflowRegion(project.format, sheet, r, customs, layoutCtx(project, i, r, map));
+  });
 }
 
 export function setFormat(project: Project, format: AlbumFormat, customs: CustomLayout[] = []): void {
@@ -144,7 +163,7 @@ export function dropPhotosOnRegion(project: Project, sheetId: Id, regionId: Id, 
   const target = filled + ids.length;
   const t = bestTemplateForCount(project.format, sheet, region.side, target, customs);
   if (!t) return;
-  applyTemplate(project.format, sheet, region, t, ids.map((id) => newPlacement(id, tone)));
+  applyTemplate(project.format, sheet, region, t, ids.map((id) => newPlacement(id, tone)), layoutCtx(project, project.sheets.indexOf(sheet), region));
 }
 
 export function templatesForRegion(format: AlbumFormat, side: RegionSide, customs: CustomLayout[] = []): Template[] {
@@ -231,16 +250,12 @@ export function removePhotoEverywhere(project: Project, photoId: Id): void {
   });
 }
 
-/** Human page label: "Cover", "Pages 2-3", "Page 4". */
+/** Human page label: "Cover", "Pages 2-3", "Page 1". */
 export function sheetLabel(project: Project, index: number): string {
-  const sheet = project.sheets[index];
-  if (sheet.kind === 'cover') return 'Cover';
-  const pagesBefore = project.sheets.slice(0, index).filter((s) => s.kind === 'page').length;
-  if (project.format.binding === 'spreads') return `Pages ${pagesBefore * 2 + 1}-${pagesBefore * 2 + 2}`;
-  return `Page ${pagesBefore + 1}`;
+  return labelForSheet(project, index);
 }
 
+/** Number of printed book pages. */
 export function pageCount(project: Project): number {
-  const n = project.sheets.filter((s) => s.kind === 'page').length;
-  return project.format.binding === 'spreads' ? n * 2 : n;
+  return bookPages(project).pages.length;
 }

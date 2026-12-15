@@ -7,7 +7,7 @@ export type Id = string;
 export type Units = 'mm' | 'in';
 export type Binding = 'single' | 'spreads';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export interface AlbumFormat {
   presetId: string | null;
@@ -110,6 +110,89 @@ export interface Project {
   format: AlbumFormat;
   sheets: Sheet[];
   settings: ProjectSettings;
+  production: Production;
+}
+
+// ---------------------------------------------------------------- production (print & bind)
+
+export type TechniqueId =
+  | 'lab'
+  | 'mini-zine-8'
+  | 'zine-16-tslit'
+  | 'zine-16-minibook'
+  | 'saddle'
+  | 'signatures'
+  | 'stab'
+  | 'screw-post'
+  | 'glue'
+  | 'coil'
+  | 'japanese-fold'
+  | 'drum-leaf'
+  | 'back-to-back'
+  | 'accordion'
+  | 'flag-book';
+
+export type PaperFinish = 'uncoated' | 'matte' | 'satin' | 'lustre' | 'gloss' | 'textured';
+export type PaperTexture = 'none' | 'smooth' | 'felt' | 'watercolour' | 'laid' | 'fibre' | 'washi';
+
+export interface PaperSpec {
+  id: string;
+  name: string;
+  gsm: number;
+  /** Thickness of one sheet in millimetres. */
+  caliperMm: number;
+  finish: PaperFinish;
+  /** Colour of the paper white (hex). */
+  tone: string;
+  texture: PaperTexture;
+  /** Which sides can be printed. */
+  sides: 'one' | 'both';
+  notes: string;
+}
+
+export interface SheetSize {
+  presetId: string | null;
+  widthMm: number;
+  heightMm: number;
+}
+
+/** Page numbering: 'book' puts page 1 on a right-hand page; 'spread-first' makes the first spread pages 1-2. */
+export type PageNumbering = 'book' | 'spread-first';
+
+export interface Production {
+  techniqueId: TechniqueId;
+  /** Technique variant, e.g. coptic / kettle for sewn signatures, staples / pamphlet stitch for saddle. */
+  variant: string | null;
+  paper: PaperSpec;
+  coverPaper: PaperSpec;
+  sides: 'single' | 'double';
+  /** Strategy when a double-sided technique is printed on one-sided paper. */
+  singleSided: 'mount' | 'blank-backs';
+  sheet: SheetSize;
+  /** Area the printer cannot print near the sheet edges. */
+  printerMarginMm: number;
+  /** Extra inner margin for the binding; null uses the technique default. */
+  bindingMarginMm: number | null;
+  numbering: PageNumbering;
+  sheetsPerSignature: number;
+  creep: { mode: 'auto' | 'manual' | 'off'; manualMm: number; factor: number };
+  /** 0 = automatic. */
+  nUpCols: number;
+  nUpRows: number;
+  cutAndStack: boolean;
+  marks: { crop: boolean; fold: boolean; labels: boolean };
+  duplex: 'printer' | 'manual';
+  /** Correction applied to back sides (manual duplex), measured with the alignment test. */
+  backOffsetMm: { x: number; y: number };
+  reverseBacks: boolean;
+  /** 1 = 100 %. */
+  scale: number;
+  colour: { mode: 'rgb' | 'cmyk'; profileId: string | null; intent: 'relative' | 'perceptual'; pdfx: 'x4' | 'x1a' };
+  sewingStations: number;
+  autoSpine: boolean;
+  accordionTabMm: number;
+  /** Paper preview in the editor. */
+  preview: boolean;
 }
 
 export type PhotoKind = 'jpeg' | 'png' | 'webp' | 'avif' | 'tiff' | 'heic' | 'raw';

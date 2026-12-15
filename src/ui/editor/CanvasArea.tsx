@@ -1,10 +1,12 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Columns2, Crop, Grid3x3, LayoutTemplate, Plus, RectangleHorizontal, Save, Type } from 'lucide-react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Columns2, Crop, Grid3x3, LayoutTemplate, Plus, RectangleHorizontal, Save, ScrollText, Type } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
 import { SheetView } from './SheetView';
 import { regionBoxMm, sheetSizeMm } from '../../model/geometry';
-import { setSpreadMode, sheetLabel, uid } from '../../model/ops';
+import { layoutCtx, setSpreadMode, sheetLabel, uid } from '../../model/ops';
+import { bookPages } from '../../model/bookPages';
+import type { LayoutCtx } from '../../model/geometry';
 import { useSnapLines } from './boxEdit';
 import { DEFAULT_FONT } from '../fonts';
 import type { TextBox } from '../../model/types';
@@ -31,6 +33,13 @@ export function CanvasArea() {
   }, []);
 
   const sheet = project.sheets[sheetIndex];
+  const map = useMemo(() => bookPages(project), [project]);
+  const binding = useMemo(() => {
+    const out: Record<string, LayoutCtx> = {};
+    if (sheet) for (const r of sheet.regions) out[r.id] = layoutCtx(project, sheetIndex, r, map);
+    return out;
+  }, [project, sheet, sheetIndex, map]);
+  const unprinted = useMemo(() => map.unprinted.filter((u) => u.sheetIndex === sheetIndex).map((u) => (u.half === 'L' ? 'left' : 'right') as 'left' | 'right'), [map, sheetIndex]);
   if (!sheet) return <main className="canvas-area" />;
   const { w, h } = sheetSizeMm(project.format, sheet);
   const b = project.format.bleedMm;
@@ -117,6 +126,13 @@ export function CanvasArea() {
           <Type size={14} /> Text
         </button>
         <button
+          className={`btn sm ${project.production.preview ? 'active' : ''}`}
+          title={`Simulate ${project.production.paper.name} on screen (approximate)`}
+          onClick={() => update((d) => void (d.production.preview = !d.production.preview), { history: false })}
+        >
+          <ScrollText size={14} /> Paper
+        </button>
+        <button
           className={`btn icon sm ${project.settings.showGuides ? 'active' : ''}`}
           title="Show bleed, safe area and fold guides"
           aria-label="Toggle guides"
@@ -136,7 +152,18 @@ export function CanvasArea() {
         }}
       >
         <div style={{ position: 'relative' }}>
-          <SheetView sheet={sheet} format={project.format} scale={scale} photos={photos} interactive showGuides={project.settings.showGuides} sheetIndex={sheetIndex} />
+          <SheetView
+            sheet={sheet}
+            format={project.format}
+            scale={scale}
+            photos={photos}
+            interactive
+            showGuides={project.settings.showGuides}
+            sheetIndex={sheetIndex}
+            paper={project.production.preview ? project.production.paper : null}
+            binding={binding}
+            unprinted={unprinted}
+          />
           {snapLines.map((l, i) => {
             const region = sheet.regions.find((r) => r.id === l.regionKey);
             if (!region) return null;

@@ -1,5 +1,7 @@
 import { frameBoxMm, newPlacement, regionBoxMm, regionGapMm, regionMarginMm } from './geometry';
-import { makePageSheet, templatesForRegion, applyTemplate } from './ops';
+import { makePageSheet, templatesForRegion, applyTemplate, layoutCtx } from './ops';
+import { bookPages, isUnprinted } from './bookPages';
+import { bindingSides, type LayoutCtx } from './geometry';
 import { templateCount, templateRects, type Template } from './templates';
 import type { CustomLayout, Photo, Project, Region, Sheet, Tone } from './types';
 
@@ -32,17 +34,20 @@ export function autofill(project: Project, photos: Photo[], opts: AutofillOption
       sheetIndex++;
       continue;
     }
+    const map = bookPages(project);
     for (const region of sheet.regions) {
       if (!queue.length) break;
       if (region.frames.some((f) => f.placement)) continue;
+      if (isUnprinted(map, sheetIndex, region.side)) continue;
       const want = opts.perPage === 'auto' ? AUTO_PATTERN[step++ % AUTO_PATTERN.length] : opts.perPage;
       const k = Math.min(want, queue.length);
       const group = queue.slice(0, k);
-      const choice = bestTemplate(project, sheet, region, group, customs);
+      const ctx = layoutCtx(project, sheetIndex, region);
+      const choice = bestTemplate(project, sheet, region, group, customs, ctx);
       if (!choice) continue;
       queue = queue.slice(k);
       region.frames = [];
-      applyTemplate(project.format, sheet, region, choice.template);
+      applyTemplate(project.format, sheet, region, choice.template, [], ctx);
       choice.order.forEach((photoIdx, frameIdx) => {
         region.frames[frameIdx].placement = newPlacement(group[photoIdx].id, opts.tone);
       });
@@ -53,13 +58,13 @@ export function autofill(project: Project, photos: Photo[], opts: AutofillOption
   return placed;
 }
 
-function bestTemplate(project: Project, sheet: Sheet, region: Region, group: Photo[], customs: CustomLayout[]): { template: Template; order: number[] } | null {
+function bestTemplate(project: Project, sheet: Sheet, region: Region, group: Photo[], customs: CustomLayout[], ctx: LayoutCtx): { template: Template; order: number[] } | null {
   const rb = regionBoxMm(project.format, sheet, region.side);
   const candidates = templatesForRegion(project.format, region.side, customs).filter((t) => templateCount(t) === group.length);
   let best: { template: Template; order: number[]; score: number } | null = null;
   const photoAspects = group.map((p) => Math.log(p.width / p.height));
   for (const t of candidates) {
-    const rects = templateRects(t, rb.w, rb.h, regionMarginMm(project.format, region), regionGapMm(project.format, region));
+    const rects = templateRects(t, rb.w, rb.h, regionMarginMm(project.format, region), regionGapMm(project.format, region), bindingSides(ctx));
     const frameAspects = rects.map((r) => {
       const b = frameBoxMm(project.format, sheet, region.side, r);
       return Math.log(b.w / b.h);

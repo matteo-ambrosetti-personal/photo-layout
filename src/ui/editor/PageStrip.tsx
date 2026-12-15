@@ -8,6 +8,8 @@ import { useUI } from '../../store/uiStore';
 import { SheetView } from './SheetView';
 import { sheetSizeMm } from '../../model/geometry';
 import { makeCoverSheet, makePageSheet, sheetLabel } from '../../model/ops';
+import { bookPages } from '../../model/bookPages';
+import { useMemo } from 'react';
 import type { AlbumFormat, Photo, Sheet } from '../../model/types';
 
 const MINI_H = 76;
@@ -19,11 +21,22 @@ export function PageStrip() {
   const setSheet = useUI((s) => s.setSheet);
   const update = useProjectStore.getState().update;
   const hasCover = project.sheets.some((s) => s.kind === 'cover');
+  const map = useMemo(() => bookPages(project), [project]);
   return (
     <nav className="strip" aria-label="Pages">
       <SortableContext items={project.sheets.map((s) => `sheet:${s.id}`)} strategy={horizontalListSortingStrategy}>
         {project.sheets.map((s, i) => (
-          <StripItem key={s.id} sheet={s} index={i} label={sheetLabel(project, i)} active={i === sheetIndex} format={project.format} photos={photos} onClick={() => setSheet(i)} />
+          <StripItem
+            key={s.id}
+            sheet={s}
+            index={i}
+            label={sheetLabel(project, i)}
+            active={i === sheetIndex}
+            format={project.format}
+            photos={photos}
+            onClick={() => setSheet(i)}
+            unprinted={map.unprinted.filter((u) => u.sheetIndex === i).map((u) => (u.half === 'L' ? 'left' : 'right') as 'left' | 'right').join(',')}
+          />
         ))}
       </SortableContext>
       <button
@@ -54,7 +67,7 @@ export function PageStrip() {
   );
 }
 
-const StripItem = memo(function StripItem({ sheet, index, label, active, format, photos, onClick }: { sheet: Sheet; index: number; label: string; active: boolean; format: AlbumFormat; photos: Record<string, Photo>; onClick(): void }) {
+const StripItem = memo(function StripItem({ sheet, index, label, active, format, photos, onClick, unprinted }: { sheet: Sheet; index: number; label: string; active: boolean; format: AlbumFormat; photos: Record<string, Photo>; onClick(): void; unprinted: string }) {
   const sortable = useSortable({ id: `sheet:${sheet.id}`, data: { type: 'sheet', index } });
   const el = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -79,7 +92,7 @@ const StripItem = memo(function StripItem({ sheet, index, label, active, format,
       aria-current={active}
     >
       <div className="mini" style={{ pointerEvents: 'none' }}>
-        <SheetView sheet={sheet} format={format} scale={scale} photos={photos} interactive={false} quality="thumb" />
+        <SheetView sheet={sheet} format={format} scale={scale} photos={photos} interactive={false} quality="thumb" unprinted={unprinted ? (unprinted.split(',') as ('left' | 'right')[]) : undefined} />
       </div>
       <span className="label">{label}</span>
     </div>

@@ -1,5 +1,9 @@
-import { crossesFold, dpiLevel, effectiveDpi, frameBoxMm, textInSafeArea } from '../model/geometry';
-import { sheetLabel } from '../model/ops';
+import { bindingZone, crossesFold, dpiLevel, effectiveDpi, frameBoxMm, rectToBox, regionBoxMm, textInSafeArea } from '../model/geometry';
+import { layoutCtx, sheetLabel } from '../model/ops';
+import { bookPages, isUnprinted } from '../model/bookPages';
+import { technique } from '../model/techniques';
+import { isDiy } from '../model/production';
+import { impose } from './imposition';
 import type { Id, LinkStatus, Photo, Project } from '../model/types';
 import { isSrgbName } from '../imaging/icc';
 
@@ -57,10 +61,49 @@ export function preflight(project: Project, photos: Record<Id, Photo>, linkStatu
     }
     if (emptyFrames) emptySheets.push(sheetIndex);
   });
+  issues.push(...bindingIssues(project));
   if (emptySheets.length === 1) issues.push({ severity: 'info', message: `${sheetLabel(project, emptySheets[0])} has empty frames (they export as the background colour)`, sheetIndex: emptySheets[0] });
   else if (emptySheets.length > 1)
     issues.push({ severity: 'info', message: `${emptySheets.length} pages or spreads have empty frames, starting with ${sheetLabel(project, emptySheets[0])} (they export as the background colour)`, sheetIndex: emptySheets[0] });
   if (Object.values(linkStatus).length === 0 && Object.keys(photos).length) issues.unshift({ severity: 'info', message: 'Links have not been checked yet in this session. Open Links > Check links with the drive connected.' });
   const order: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
   return issues.sort((a, b) => order[a.severity] - order[b.severity]);
+}
+
+/** Checks that depend on the chosen technique, paper and printed sheet. */
+export function bindingIssues(project: Project): Issue[] {
+  const out: Issue[] = [];
+  const prod = project.production;
+  if (!isDiy(prod)) return out;
+  const t = technique(prod.techniqueId);
+  const map = bookPages(project);
+  // Photos or text hidden in the binding (holes, glue, coil).
+  const hidden = ['stab', 'screw-post', 'glue', 'coil', 'japanese-fold', 'back-to-back'].includes(t.id);
+  project.sheets.forEach((sheet, sheetIndex) => {
+    const where = sheetLabel(project, sheetIndex);
+    for (const region of sheet.regions) {
+      if (isUnprinted(map, sheetIndex, region.side) && (region.frames.some((f) => f.placement) || region.texts.length))
+        out.push({ severity: 'warning', message: `${where}: content on the inside of the cover is not printed`, sheetIndex, regionId: region.id });
+      if (!hidden) continue;
+      const ctx = layoutCtx(project, sheetIndex, region, map);
+      const rb = regionBoxMm(project.format, sheet, region.side);
+      const zone = bindingZone({ w: rb.w, h: rb.h }, ctx);
+      if (!zone) continue;
+      const hits = (r: { x: number; y: number; w: number; h: number }) => {
+        const b = rectToBox(r, { x: 0, y: 0, w: rb.w, h: rb.h });
+        return b.x < zone.x + zone.w - 0.5 && b.x + b.w > zone.x + 0.5;
+      };
+      for (const f of region.frames)
+        if (f.placement && hits(f.rect)) out.push({ severity: 'warning', message: `${where}: a photo reaches into the ${ctx.bindingMm} mm binding margin, where ${t.holes === 'edge' ? 'holes are punched' : 'the binding hides it'}`, sheetIndex, regionId: region.id, frameId: f.id });
+      for (const tx of region.texts) if (hits(tx.rect)) out.push({ severity: 'warning', message: `${where}: text reaches into the binding margin`, sheetIndex, regionId: region.id, textId: tx.id });
+    }
+  });
+  const plan = impose({ pageCount: map.pages.length, trimW: project.format.widthMm, trimH: project.format.heightMm, bleed: project.format.bleedMm, prod });
+  for (const w of plan.warnings) out.push({ severity: /do not fit|cannot be printed/.test(w) ? 'error' : 'warning', message: w });
+  if (plan.blanksAdded) out.push({ severity: 'info', message: `${t.name} needs a multiple of ${t.pageMultiple} pages: ${plan.blanksAdded} blank page(s) will be added at the end.` });
+  if (t.fixedPages && map.pages.length < t.fixedPages) out.push({ severity: 'info', message: `${t.name}: ${t.fixedPages - map.pages.length} page(s) of the ${t.fixedPages} are still empty.` });
+  if (prod.paper.finish === 'gloss' && (t.id === 'glue' || t.id === 'drum-leaf' || t.id === 'back-to-back')) out.push({ severity: 'warning', message: `Glue holds poorly on glossy paper: test a sample, or choose a matte paper for ${t.name}.` });
+  if (prod.paper.sides === 'one' && prod.sides === 'double') out.push({ severity: 'error', message: `${prod.paper.name} cannot be printed on both sides. Choose one-sided printing in Print & bind.` });
+  if (prod.colour.mode === 'cmyk' && !prod.colour.profileId) out.push({ severity: 'error', message: 'CMYK output needs the printer\'s ICC profile (Print & bind > Colour).' });
+  return out;
 }
