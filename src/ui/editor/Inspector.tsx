@@ -1,13 +1,17 @@
-import { useMemo, useState } from 'react';
-import { AlignCenter, AlignLeft, AlignRight, ArrowLeftRight, Bold, Copy, Crop, FlipHorizontal2, Italic, Maximize, Minimize, Printer, RotateCcw, RotateCw, Settings2, Trash2, Undo, X } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, ArrowLeftRight, Bold, ChevronsDown, ChevronsUp, Copy, CopyPlus, Crop, Focus, FlipHorizontal2, Italic, Maximize, Minimize, Printer, RotateCcw, RotateCw, Palette as PaletteIcon, Plus, Settings2, Shrink, Trash2, Undo, X } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
-import { applyTemplate, duplicateSheet, findFrame, forEachPlacement, layoutCtx, makePageSheet, reflowRegion, templatesForRegion } from '../../model/ops';
+import { applyTemplate, duplicateItem, duplicateSheet, findFrame, forEachPlacement, layoutCtx, makePageSheet, setSpacing, templatesForRegion, type SpacingScope } from '../../model/ops';
 import { bindingSides, dpiLevel, frameDpi, frameBoxMm, regionBoxMm, regionGapMm, regionMarginMm, rotatedSize, type LayoutCtx } from '../../model/geometry';
 import { templateCount, templateRects, type Template } from '../../model/templates';
-import type { AlbumFormat, Dash, FrameBorder, Gradient, Placement, Region, Rotation, Shape, Sheet, TextBox, Tone } from '../../model/types';
-import { GRADIENT_PRESETS, backgroundCss, defaultGradient } from '../../model/graphics';
-import { Seg, SliderRow, usePhotoUrl } from '../components/common';
+import type { AlbumFormat, Dash, FrameBorder, Gradient, Placement, Rect, Region, Rotation, Shape, Sheet, TextBox, Tone } from '../../model/types';
+import { GRADIENT_PRESETS, alignRect, backgroundCss, defaultGradient, type AlignTo } from '../../model/graphics';
+import { fitTextRect } from '../../model/text';
+import { measureContext } from './TextView';
+import { NumberField, Seg, SliderRow, usePhotoUrl } from '../components/common';
+import { ColourField, useNativeChange } from '../components/ColourField';
+import { albumPalette } from '../../model/palette';
 import { FontPicker } from './FontPicker';
 import { fmtLength } from '../../model/formats';
 import { KIND_LABEL } from '../../imaging/kinds';
@@ -124,7 +128,7 @@ function AdvancedSwitch() {
   const setAdvanced = useUI((s) => s.setAdvanced);
   return (
     <button className="btn sm ghost advanced-switch" aria-pressed={advanced} onClick={() => setAdvanced(!advanced)}>
-      <Settings2 size={13} /> {advanced ? 'Hide advanced tools' : 'More tools: margins, frames by hand, photo adjustments'}
+      <Settings2 size={13} /> {advanced ? 'Hide advanced tools' : 'More tools: frames by hand, photo adjustments'}
     </button>
   );
 }
@@ -137,7 +141,7 @@ function PagePanel({ sheet, region, regions, sheetIndex }: { sheet: Sheet; regio
   const advanced = useUI((s) => s.advanced);
   const project = useProjectStore((s) => s.project)!;
   const customs = useProjectStore((s) => s.customLayouts);
-  const { update, beginGesture, endGesture } = useProjectStore.getState();
+  const { update } = useProjectStore.getState();
   const { select, setSheet } = useUI.getState();
   const format = project.format;
   const [countFilter, setCountFilter] = useState<string>('all');
@@ -168,9 +172,7 @@ function PagePanel({ sheet, region, regions, sheetIndex }: { sheet: Sheet; regio
       },
       { history },
     );
-  const margin = regionMarginMm(format, region);
   const ctx = layoutCtx(project, sheetIndex, region);
-  const gap = regionGapMm(format, region);
 
   return (
     <>
@@ -222,58 +224,10 @@ function PagePanel({ sheet, region, regions, sheetIndex }: { sheet: Sheet; regio
           ))}
         </div>
         {region.templateId === null && <span className="faint small">Custom frames (edited by hand). Pick a layout to reset.</span>}
-        {advanced && (
-          <>
-            <SliderRow
-              label="Margin"
-              value={margin}
-              min={0}
-              max={40}
-              step={0.5}
-              format={(v) => `${v} mm`}
-              onStart={beginGesture}
-              onEnd={endGesture}
-              onChange={(v) =>
-                mutateRegion((r, s) => {
-                  r.marginMm = v;
-                  reflowRegion(format, s, r, customs);
-                })
-              }
-            />
-            <SliderRow
-              label="Gap"
-              value={gap}
-              min={0}
-              max={30}
-              step={0.5}
-              format={(v) => `${v} mm`}
-              onStart={beginGesture}
-              onEnd={endGesture}
-              onChange={(v) =>
-                mutateRegion((r, s) => {
-                  r.gapMm = v;
-                  reflowRegion(format, s, r, customs);
-                })
-              }
-            />
-            {(region.marginMm !== null || region.gapMm !== null) && (
-              <button
-                className="btn sm ghost"
-                onClick={() =>
-                  mutateRegion((r, s) => {
-                    r.marginMm = null;
-                    r.gapMm = null;
-                    reflowRegion(format, s, r, customs);
-                  })
-                }
-              >
-                <Undo size={13} /> Use album margin and gap
-              </button>
-            )}
-          </>
-        )}
+        <SpacingControls sheet={sheet} region={region} sheetIndex={sheetIndex} />
       </div>
       <BackgroundPanel sheet={sheet} region={region} sheetIndex={sheetIndex} mutateRegion={mutateRegion} />
+      <AlbumColours />
       <div className="panel">
         <strong>Page tools</strong>
         <div className="row wrap" style={{ gap: 6 }}>
@@ -340,6 +294,55 @@ function PagePanel({ sheet, region, regions, sheetIndex }: { sheet: Sheet; regio
   );
 }
 
+/** Margin and gap, for this page, both pages of the sheet or the whole book. */
+function SpacingControls({ sheet, region, sheetIndex }: { sheet: Sheet; region: Region; sheetIndex: number }) {
+  const project = useProjectStore((s) => s.project)!;
+  const customs = useProjectStore((s) => s.customLayouts);
+  const scope = useUI((s) => s.spacingScope);
+  const setScope = useUI((s) => s.setSpacingScope);
+  const { update, beginGesture, endGesture } = useProjectStore.getState();
+  const format = project.format;
+  const many = sheet.regions.length > 1;
+  // A single page has nothing to share with: "both pages" means this page there.
+  const where: SpacingScope = scope === 'sheet' && !many ? 'page' : scope;
+  const set = (v: { margin?: number; gap?: number }) => update((d) => setSpacing(d, { sheetIndex, regionId: region.id }, where, v, customs));
+  const own = [region.marginMm !== null ? `margin (${region.marginMm} mm; the book uses ${format.marginMm} mm)` : '', region.gapMm !== null ? `gap (${region.gapMm} mm; the book uses ${format.gapMm} mm)` : ''].filter(Boolean);
+  return (
+    <div className="spacing">
+      <div className="row wrap spacing-scope">
+        <span className="small muted">Margin and gap for</span>
+        <Seg
+          value={where}
+          onChange={setScope}
+          label="Apply margin and gap to"
+          options={[
+            { value: 'page', label: 'This page' },
+            ...(many ? [{ value: 'sheet' as const, label: sheet.kind === 'cover' ? 'Whole cover' : 'Both pages' }] : []),
+            { value: 'book', label: 'Whole book' },
+          ]}
+        />
+      </div>
+      <SliderRow label="Margin" value={regionMarginMm(format, region)} min={0} max={40} step={0.5} format={(v) => `${v} mm`} onStart={beginGesture} onEnd={endGesture} onChange={(v) => set({ margin: v })} />
+      <SliderRow label="Gap" value={regionGapMm(format, region)} min={0} max={30} step={0.5} format={(v) => `${v} mm`} onStart={beginGesture} onEnd={endGesture} onChange={(v) => set({ gap: v })} />
+      {own.length > 0 && (
+        <div className="row wrap spacing-own">
+          <span className="faint small grow">This page has its own {own.join(' and ')}.</span>
+          <button
+            className="btn sm ghost"
+            onClick={() =>
+              update((d) =>
+                setSpacing(d, { sheetIndex, regionId: region.id }, 'page', { margin: null, gap: null }, customs),
+              )
+            }
+          >
+            <Undo size={13} /> Use the book&apos;s
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function BackgroundPanel({ sheet, region, sheetIndex, mutateRegion }: { sheet: Sheet; region: Region; sheetIndex: number; mutateRegion(fn: (r: Region, s: Sheet) => void, history?: boolean): void }) {
   const { update, beginGesture, endGesture } = useProjectStore.getState();
   const g = region.fill ?? null;
@@ -373,8 +376,10 @@ function BackgroundPanel({ sheet, region, sheetIndex, mutateRegion }: { sheet: S
           {SWATCHES.map((c) => (
             <button key={c} className={`swatch ${region.background.toLowerCase() === c ? 'active' : ''}`} style={{ background: c }} aria-label={`Background ${c}`} onClick={() => mutateRegion((r) => void (r.background = c))} />
           ))}
-          <input type="color" value={region.background} aria-label="Custom background colour" onChange={(e) => mutateRegion((r) => void (r.background = e.target.value), false)} />
         </div>
+      ) : null}
+      {!g ? (
+        <ColourField value={region.background} label="Background colour" onChange={(c, history) => mutateRegion((r) => void (r.background = c), history)} />
       ) : (
         <>
           <div className="swatches gradient-presets">
@@ -382,13 +387,13 @@ function BackgroundPanel({ sheet, region, sheetIndex, mutateRegion }: { sheet: S
               <button key={p.name} className="swatch wide" title={p.name} aria-label={`Gradient ${p.name}`} style={{ background: backgroundCss({ background: p.g.from, fill: p.g }) }} onClick={() => mutateRegion((r) => void (r.fill = { ...p.g }))} />
             ))}
           </div>
+          <ColourField value={g.from} label="Gradient start colour" onChange={(c, history) => setG((x) => (x.from = c), history)}>
+            <span className="small colour-name">From</span>
+          </ColourField>
+          <ColourField value={g.to} label="Gradient end colour" onChange={(c, history) => setG((x) => (x.to = c), history)}>
+            <span className="small colour-name">To</span>
+          </ColourField>
           <div className="row wrap" style={{ gap: 8 }}>
-            <label className="row small" style={{ gap: 4 }}>
-              From <input type="color" value={g.from} aria-label="Gradient start colour" onChange={(e) => setG((x) => (x.from = e.target.value), false)} />
-            </label>
-            <label className="row small" style={{ gap: 4 }}>
-              To <input type="color" value={g.to} aria-label="Gradient end colour" onChange={(e) => setG((x) => (x.to = e.target.value), false)} />
-            </label>
             <button className="btn icon sm ghost" title="Swap the colours" aria-label="Swap gradient colours" onClick={() => setG((x) => ([x.from, x.to] = [x.to, x.from]))}>
               <ArrowLeftRight size={13} />
             </button>
@@ -427,6 +432,67 @@ const DASHES: { value: Dash; label: string }[] = [
   { value: 'dotted', label: 'Dotted' },
 ];
 
+const ALIGNS: { to: AlignTo; label: string; icon: ReactNode }[] = [
+  { to: 'left', label: 'Align left', icon: <AlignStartVertical size={14} /> },
+  { to: 'center', label: 'Align centre', icon: <AlignCenterVertical size={14} /> },
+  { to: 'right', label: 'Align right', icon: <AlignEndVertical size={14} /> },
+  { to: 'top', label: 'Align top', icon: <AlignStartHorizontal size={14} /> },
+  { to: 'middle', label: 'Align middle', icon: <AlignCenterHorizontal size={14} /> },
+  { to: 'bottom', label: 'Align bottom', icon: <AlignEndHorizontal size={14} /> },
+];
+
+const tenth = (v: number) => Math.round(v * 10) / 10;
+
+/** Where a text, line or box sits on its page, in mm, with buttons that line it up with the margins. */
+function PositionPanel({ sheet, region, rect, line, onChange }: { sheet: Sheet; region: Region; rect: Rect; line?: boolean; onChange(r: Rect): void }) {
+  const format = useProjectStore((s) => s.project!.format);
+  const rb = regionBoxMm(format, sheet, region.side);
+  const margin = regionMarginMm(format, region);
+  const x0 = rect.x * rb.w;
+  const y0 = rect.y * rb.h;
+  const x1 = (rect.x + rect.w) * rb.w;
+  const y1 = (rect.y + rect.h) * rb.h;
+  const field = (label: string, value: number, set: (v: number) => Rect, min?: number) => <NumberField label={label} value={tenth(value)} step={0.5} min={min} suffix="mm" onChange={(v) => onChange(set(v))} />;
+  return (
+    <div className="position">
+      <div className="position-grid">
+        {line ? (
+          <>
+            {field('Start X', x0, (v) => ({ ...rect, x: v / rb.w, w: (x1 - v) / rb.w }))}
+            {field('Start Y', y0, (v) => ({ ...rect, y: v / rb.h, h: (y1 - v) / rb.h }))}
+            {field('End X', x1, (v) => ({ ...rect, w: (v - x0) / rb.w }))}
+            {field('End Y', y1, (v) => ({ ...rect, h: (v - y0) / rb.h }))}
+          </>
+        ) : (
+          <>
+            {field('From left', x0, (v) => ({ ...rect, x: v / rb.w }))}
+            {field('From top', y0, (v) => ({ ...rect, y: v / rb.h }))}
+            {field('Width', rect.w * rb.w, (v) => ({ ...rect, w: v / rb.w }), 2)}
+            {field('Height', rect.h * rb.h, (v) => ({ ...rect, h: v / rb.h }), 2)}
+          </>
+        )}
+      </div>
+      {line && <span className="faint small">Length {tenth(Math.hypot(x1 - x0, y1 - y0))} mm</span>}
+      <div className="row wrap align-row" role="group" aria-label="Align on page">
+        <span className="small muted grow">Align on page</span>
+        {ALIGNS.map((a) => (
+          <button key={a.to} className="btn icon sm" aria-label={a.label} title={`${a.label} (inside the margins)`} onClick={() => onChange(alignRect(rect, rb, margin, a.to))}>
+            {a.icon}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Copies a text, line or box and selects the copy. */
+function duplicate(sheetIndex: number, regionId: string, kind: 'text' | 'shape', id: string) {
+  let copy: string | null = null;
+  useProjectStore.getState().update((d) => void (copy = duplicateItem(d, sheetIndex, regionId, kind, id)));
+  const c = copy as string | null;
+  if (c) useUI.getState().select(kind === 'text' ? { type: 'text', regionId, textId: c } : { type: 'shape', regionId, shapeId: c });
+}
+
 function ShapePanel({ sheet, region, shape }: { sheet: Sheet; region: Region; shape: Shape }) {
   const { update, beginGesture, endGesture } = useProjectStore.getState();
   const select = useUI((s) => s.select);
@@ -442,6 +508,16 @@ function ShapePanel({ sheet, region, shape }: { sheet: Sheet; region: Region; sh
       { history },
     );
   const box = shape.kind === 'box';
+  const sheetIndex = useUI((s) => s.sheetIndex);
+  const order = region.shapes.findIndex((x) => x.id === shape.id);
+  const reorder = (step: number) =>
+    update((d) => {
+      const list = d.sheets.find((s) => s.id === sheet.id)?.regions.find((r) => r.id === region.id)?.shapes;
+      const i = list?.findIndex((x) => x.id === shape.id) ?? -1;
+      if (!list || i < 0 || i + step < 0 || i + step >= list.length) return;
+      const [x] = list.splice(i, 1);
+      list.splice(i + step, 0, x);
+    });
   return (
     <div className="panel shape-panel">
       <div className="row">
@@ -450,22 +526,34 @@ function ShapePanel({ sheet, region, shape }: { sheet: Sheet; region: Region; sh
           <X size={13} />
         </button>
       </div>
-      <div className="row wrap" style={{ gap: 8 }}>
+      <ColourField value={shape.stroke} label={box ? 'Outline colour' : 'Line colour'} onChange={(c, history) => mut((x) => (x.stroke = c), history)}>
+        <span className="small colour-name">{box ? 'Outline' : 'Colour'}</span>
+      </ColourField>
+      {box && (
         <label className="row small" style={{ gap: 4 }}>
-          {box ? 'Outline' : 'Colour'} <input type="color" value={shape.stroke} aria-label={box ? 'Outline colour' : 'Line colour'} onChange={(e) => mut((x) => (x.stroke = e.target.value), false)} />
+          <input type="checkbox" checked={shape.fill !== null} aria-label="Fill the box" onChange={(e) => mut((x) => (x.fill = e.target.checked ? (x.fill ?? '#ffffff') : null))} /> Fill
         </label>
-        {box && (
-          <>
-            <label className="row small" style={{ gap: 4 }}>
-              <input type="checkbox" checked={shape.fill !== null} aria-label="Fill the box" onChange={(e) => mut((x) => (x.fill = e.target.checked ? (x.fill ?? '#ffffff') : null))} /> Fill
-            </label>
-            {shape.fill !== null && <input type="color" value={shape.fill} aria-label="Fill colour" onChange={(e) => mut((x) => (x.fill = e.target.value), false)} />}
-          </>
-        )}
-      </div>
+      )}
+      {box && shape.fill !== null && (
+        <ColourField value={shape.fill} label="Fill colour" onChange={(c, history) => mut((x) => (x.fill = c), history)}>
+          <span className="small colour-name">Fill</span>
+        </ColourField>
+      )}
       <SliderRow label="Thickness" value={shape.strokePt} min={box ? 0 : 0.25} max={20} step={0.25} format={(v) => `${v} pt`} onStart={beginGesture} onEnd={endGesture} onChange={(v) => mut((x) => (x.strokePt = v), false)} />
       <Seg value={shape.dash} onChange={(dash) => mut((x) => (x.dash = dash))} label="Line style" options={DASHES} />
       {!box && <span className="faint small">Drag the ends to move them; hold Shift to keep the line straight or at 45°.</span>}
+      <PositionPanel sheet={sheet} region={region} rect={shape.rect} line={!box} onChange={(r) => mut((x) => (x.rect = r))} />
+      <div className="row wrap" style={{ gap: 6 }}>
+        <button className="btn sm" disabled={order >= region.shapes.length - 1} onClick={() => reorder(1)} title="Draw it above the next line or box (texts always stay on top)">
+          <ChevronsUp size={13} /> Bring forward
+        </button>
+        <button className="btn sm" disabled={order <= 0} onClick={() => reorder(-1)} title="Draw it below the previous line or box">
+          <ChevronsDown size={13} /> Send backward
+        </button>
+        <button className="btn sm" title="Cmd+D" onClick={() => duplicate(sheetIndex, region.id, 'shape', shape.id)}>
+          <CopyPlus size={13} /> Duplicate
+        </button>
+      </div>
       <button
         className="btn sm danger"
         onClick={() => {
@@ -478,6 +566,37 @@ function ShapePanel({ sheet, region, shape }: { sheet: Sheet; region: Region; sh
       >
         <Trash2 size={13} /> Delete {box ? 'box' : 'line'}
       </button>
+    </div>
+  );
+}
+
+/** The album's colours, offered in every colour field. */
+function AlbumColours() {
+  const palette = useProjectStore((s) => albumPalette(s.project!));
+  const set = (colours: string[]) => useProjectStore.getState().update((d) => void (d.palette = { name: palette.name, colours }));
+  const addRef = useNativeChange((c) => !palette.colours.includes(c.toLowerCase()) && set([...palette.colours, c.toLowerCase()]));
+  return (
+    <div className="panel">
+      <div className="row">
+        <strong className="grow">Album colours</strong>
+        <button className="btn sm" onClick={() => useUI.getState().openDialog('palette')}>
+          <PaletteIcon size={13} /> Change colours
+        </button>
+      </div>
+      <div className="album-colours" role="list" aria-label={`Album colours: ${palette.name}`}>
+        {palette.colours.map((c) => (
+          <span key={c} role="listitem" className="album-colour" style={{ background: c }} title={c} aria-label={c}>
+            <button aria-label={`Remove ${c} from the album colours`} onClick={() => set(palette.colours.filter((x) => x !== c))}>
+              <X size={10} />
+            </button>
+          </span>
+        ))}
+        <label className="album-colour add" title="Add a colour">
+          <Plus size={12} />
+          <input type="color" ref={addRef} defaultValue="#808080" aria-label="Add a colour to the album" />
+        </label>
+      </div>
+      <span className="faint small">{palette.name}: one click away in every colour field.</span>
     </div>
   );
 }
@@ -704,10 +823,9 @@ function PhotoBorder({ sheet, region, frameId }: { sheet: Sheet; region: Region;
     );
   return (
     <div className="col photo-border" style={{ gap: 4 }}>
-      <div className="row">
-        <span className="small muted grow">Border</span>
-        <input type="color" value={border.color} aria-label="Border colour" onChange={(e) => mut((b) => (b.color = e.target.value), false)} />
-      </div>
+      <ColourField value={border.color} label="Border colour" onChange={(c, history) => mut((b) => (b.color = c), history)}>
+        <span className="small muted colour-name">Border</span>
+      </ColourField>
       <SliderRow label="Border width" value={border.widthPt} min={0} max={10} step={0.25} format={(v) => (v ? `${v} pt` : 'none')} onStart={beginGesture} onEnd={endGesture} onChange={(v) => mut((b) => (b.widthPt = v), false)} />
       <button
         className="btn sm ghost"
@@ -728,6 +846,9 @@ function PhotoBorder({ sheet, region, frameId }: { sheet: Sheet; region: Region;
 function TextPanel({ sheet, region, text }: { sheet: Sheet; region: Region; text: TextBox }) {
   const { update } = useProjectStore.getState();
   const select = useUI((s) => s.select);
+  const sheetIndex = useUI((s) => s.sheetIndex);
+  const format = useProjectStore((s) => s.project!.format);
+  const rb = regionBoxMm(format, sheet, region.side);
   const mut = (fn: (t: TextBox) => void, history = true) =>
     update(
       (d) => {
@@ -779,6 +900,16 @@ function TextPanel({ sheet, region, text }: { sheet: Sheet; region: Region; text
       />
       <div className="row wrap" style={{ gap: 6 }}>
         <Seg
+          value={text.valign ?? 'top'}
+          onChange={(valign) => mut((t) => (t.valign = valign))}
+          label="Vertical alignment"
+          options={[
+            { value: 'top', label: <AlignVerticalJustifyStart size={13} />, title: 'Lines at the top of the box' },
+            { value: 'middle', label: <AlignVerticalJustifyCenter size={13} />, title: 'Lines in the middle of the box' },
+            { value: 'bottom', label: <AlignVerticalJustifyEnd size={13} />, title: 'Lines at the bottom of the box' },
+          ]}
+        />
+        <Seg
           value={text.align}
           onChange={(align) => mut((t) => (t.align = align))}
           label="Alignment"
@@ -788,22 +919,35 @@ function TextPanel({ sheet, region, text }: { sheet: Sheet; region: Region; text
             { value: 'right', label: <AlignRight size={13} /> },
           ]}
         />
-        <button className={`btn icon sm ${text.weight === 700 ? 'active' : ''}`} aria-label="Bold" onClick={() => mut((t) => (t.weight = t.weight === 700 ? 400 : 700))}>
+      </div>
+      <div className="row" style={{ gap: 6 }}>
+        <button className={`btn icon sm ${text.weight === 700 ? 'active' : ''}`} aria-label="Bold" aria-pressed={text.weight === 700} onClick={() => mut((t) => (t.weight = t.weight === 700 ? 400 : 700))}>
           <Bold size={13} />
         </button>
-        <button className={`btn icon sm ${text.italic ? 'active' : ''}`} aria-label="Italic" onClick={() => mut((t) => (t.italic = !t.italic))}>
+        <button className={`btn icon sm ${text.italic ? 'active' : ''}`} aria-label="Italic" aria-pressed={text.italic} onClick={() => mut((t) => (t.italic = !t.italic))}>
           <Italic size={13} />
         </button>
-        <input type="color" value={text.color} aria-label="Text colour" onChange={(e) => mut((t) => (t.color = e.target.value), false)} />
-      </div>
-      <label className="row small">
-        Direction
-        <select className="select grow" value={text.rotation} onChange={(e) => mut((t) => (t.rotation = Number(e.target.value) as TextBox['rotation']))}>
+        <select className="select grow" aria-label="Direction" value={text.rotation} onChange={(e) => mut((t) => (t.rotation = Number(e.target.value) as TextBox['rotation']))}>
           <option value={0}>Horizontal</option>
           <option value={-90}>Vertical, bottom to top</option>
           <option value={90}>Vertical, top to bottom</option>
         </select>
-      </label>
+      </div>
+      <ColourField value={text.color} label="Text colour" onChange={(c, history) => mut((t) => (t.color = c), history)}>
+        <span className="small colour-name">Colour</span>
+      </ColourField>
+      <PositionPanel sheet={sheet} region={region} rect={text.rect} onChange={(r) => mut((t) => (t.rect = r))} />
+      <div className="row wrap" style={{ gap: 6 }}>
+        <button className="btn sm" title="Middle of the page, across and down" onClick={() => mut((t) => (t.rect = alignRect(alignRect(t.rect, rb, 0, 'center'), rb, 0, 'middle')))}>
+          <Focus size={13} /> Centre on page
+        </button>
+        <button className="btn sm" title="Make the box just tall enough for its lines" disabled={!text.text.trim()} onClick={() => mut((t) => (t.rect = fitTextRect(t, rb, measureContext())))}>
+          <Shrink size={13} /> Fit box to text
+        </button>
+        <button className="btn sm" title="Cmd+D" onClick={() => duplicate(sheetIndex, region.id, 'text', text.id)}>
+          <CopyPlus size={13} /> Duplicate
+        </button>
+      </div>
       <button
         className="btn sm danger"
         onClick={() => {

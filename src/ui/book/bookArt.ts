@@ -156,3 +156,78 @@ export function onSheetSvg(plan: { sheetW: number; sheetH: number; sheets: { fro
   const pages = slots.map((s) => `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${s.kind === 'page' ? 'rgba(216,166,87,0.28)' : 'rgba(117,115,111,0.35)'}" stroke="${s.kind === 'page' ? ACCENT : '#75736f'}" stroke-width="${Math.max(0.6, 1 / k)}"/>`).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(W * k)}" height="${Math.round(H * k)}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><rect x="0" y="0" width="${W}" height="${H}" fill="#f4f1ea"/>${pages}<rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="#75736f" stroke-width="${Math.max(0.8, 1.2 / k)}"/></svg>`;
 }
+
+interface PlanLike {
+  sheetW: number;
+  sheetH: number;
+  sheets: { placed: { x: number; y: number; w: number; h: number }[]; front: { slots: { x: number; y: number; w: number; h: number; kind: string; page: number | null; rotation: number }[] } }[];
+}
+
+const A4_SHORT = 210;
+const A4_LONG = 297;
+
+/**
+ * The paper in the printer drawn to scale with the book's pieces printed on it and the unused
+ * paper hatched; beside it, at the same scale, an A4 sheet for comparison (when the paper is not
+ * A4 and `reference` is not false) and the finished book. At most `maxW` × `maxH` pixels. `id`
+ * keeps the hatching pattern apart from other drawings on the page.
+ */
+export function paperViewSvg(plan: PlanLike, book: { w: number; h: number }, opts: { maxW: number; maxH: number; id: string; paperLabel?: string; numbers?: boolean; reference?: boolean }): string {
+  const SW = plan.sheetW;
+  const SH = plan.sheetH;
+  const isA4 = Math.abs(Math.min(SW, SH) - A4_SHORT) < 1 && Math.abs(Math.max(SW, SH) - A4_LONG) < 1;
+  const ref = isA4 || opts.reference === false ? null : SW > SH ? { w: A4_LONG, h: A4_SHORT } : { w: A4_SHORT, h: A4_LONG };
+  const tallest = Math.max(SH, ref?.h ?? 0, book.h);
+  const gap = Math.max(SW, SH) * 0.07;
+  // Room for the labels (about 22 px above the tallest item, 64 px wide beside a small book): the
+  // scale depends on that room, so it is worked out twice.
+  const scaleFor = (top: number, bookCol: number) => Math.min(opts.maxW / (SW + (ref ? gap + ref.w : 0) + gap + bookCol), opts.maxH / (tallest + top));
+  const k0 = scaleFor(tallest * 0.1, book.w);
+  const k1 = scaleFor(22 / k0, Math.max(book.w, 64 / k0));
+  const top = 22 / k1;
+  const bookCol = Math.max(book.w, 64 / k1);
+  const H = tallest + top;
+  const W = SW + (ref ? gap + ref.w : 0) + gap + bookCol;
+  const k = Math.min(opts.maxW / W, opts.maxH / H);
+  const px = (n: number) => n / k;
+  const label = (x: number, y: number, text: string) => `<text x="${x}" y="${y - px(7)}" font-size="${px(11)}" text-anchor="middle" font-family="Inter, sans-serif" fill="#a8a49b">${text}</text>`;
+  const py = H - SH;
+  const hatch = `${opts.id}-hatch`;
+  let s = `<defs><pattern id="${hatch}" width="${px(6)}" height="${px(6)}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${px(6)}" height="${px(6)}" fill="#efebe2"/><line x1="0" y1="0" x2="0" y2="${px(6)}" stroke="#cfc9bc" stroke-width="${px(1.6)}"/></pattern></defs>`;
+  // the paper, hatched where nothing is printed
+  s += `<rect x="0" y="${py}" width="${SW}" height="${SH}" fill="url(#${hatch})"/>`;
+  const sheet = plan.sheets[0];
+  for (const p of sheet?.placed ?? []) s += `<rect x="${p.x}" y="${py + p.y}" width="${p.w}" height="${p.h}" fill="#fbfaf6"/>`;
+  for (const sl of sheet?.front.slots ?? []) {
+    if (sl.kind !== 'page') {
+      s += `<rect x="${sl.x}" y="${py + sl.y}" width="${sl.w}" height="${sl.h}" fill="#e3ddcf" stroke="#b9b5ac" stroke-width="${px(0.6)}"/>`;
+      continue;
+    }
+    s += `<rect x="${sl.x}" y="${py + sl.y}" width="${sl.w}" height="${sl.h}" fill="rgba(216,166,87,0.22)" stroke="#c9a25e" stroke-width="${px(0.8)}"/>`;
+    const fs = Math.min(sl.w, sl.h) * 0.34;
+    if (opts.numbers !== false && sl.page !== null && fs * k >= 7) {
+      const cx = sl.x + sl.w / 2;
+      const cy = py + sl.y + sl.h / 2;
+      s += `<text x="${cx}" y="${cy}" font-size="${fs}" font-family="Inter, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#8d7a55"${sl.rotation === 180 ? ` transform="rotate(180 ${cx} ${cy})"` : ''}>${sl.page}</text>`;
+    }
+  }
+  for (const p of sheet?.placed ?? []) s += `<rect x="${p.x}" y="${py + p.y}" width="${p.w}" height="${p.h}" fill="none" stroke="${ACCENT}" stroke-width="${px(1.6)}"/>`;
+  s += `<rect x="0" y="${py}" width="${SW}" height="${SH}" fill="none" stroke="#75736f" stroke-width="${px(1.2)}"/>`;
+  if (opts.paperLabel) s += label(SW / 2, py, opts.paperLabel);
+  let x = SW + gap;
+  // an A4 sheet for scale
+  if (ref) {
+    const ry = H - ref.h;
+    s += `<rect x="${x}" y="${ry}" width="${ref.w}" height="${ref.h}" fill="rgba(239,235,226,0.06)" stroke="#a8a49b" stroke-width="${px(1.2)}" stroke-dasharray="${px(5)} ${px(4)}"/>`;
+    s += label(x + ref.w / 2, ry, 'A4');
+    x += ref.w + gap;
+  }
+  // the finished book, at the same scale
+  const bx = x + (bookCol - book.w) / 2;
+  const by = H - book.h;
+  s += `<rect x="${bx + px(3)}" y="${by - px(2)}" width="${book.w}" height="${book.h}" fill="#d9d4c6" stroke="${EDGE}" stroke-width="${px(0.8)}"/>`;
+  s += `<rect x="${bx}" y="${by}" width="${book.w}" height="${book.h}" fill="${PAGE}" stroke="${EDGE}" stroke-width="${px(1)}"/>`;
+  s += `<line x1="${bx}" y1="${by}" x2="${bx}" y2="${H}" stroke="${INK}" stroke-width="${px(2)}"/>`;
+  s += label(bx + book.w / 2, by - px(2), 'Your book');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(W * k)}" height="${Math.round(H * k)}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Your book on the paper, to scale">${s}</svg>`;
+}

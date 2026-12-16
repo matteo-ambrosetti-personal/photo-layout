@@ -128,7 +128,7 @@ async function render(req: RenderRequest): Promise<RenderPiece[]> {
     const ascent = m.fontBoundingBoxAscent ?? t.fontPx * 0.8;
     const descent = m.fontBoundingBoxDescent ?? t.fontPx * 0.2;
     t.lines.forEach((line, i) => {
-      const top = i * t.lineHeightPx;
+      const top = (t.offsetPx ?? 0) + i * t.lineHeightPx;
       const baseline = top + (t.lineHeightPx - (ascent + descent)) / 2 + ascent;
       ctx.fillText(line, x, baseline);
     });

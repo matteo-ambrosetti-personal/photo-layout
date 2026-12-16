@@ -90,6 +90,7 @@ export function newTextBox(id: string, region: Pick<Region, 'side' | 'background
     fontSizePt: 24,
     color: isDark(region.fill?.from ?? region.background) ? '#f2f0ea' : '#222222',
     align: 'center',
+    valign: 'middle',
     weight: 400,
     italic: false,
     rotation: region.side === 'spine' ? -90 : 0,
@@ -106,4 +107,38 @@ export function rebaseRect(rect: Rect, from: Box, to: Box): Rect {
     w: (rect.w * from.w) / to.w,
     h: (rect.h * from.h) / to.h,
   };
+}
+
+/** Where to line a text, line or box up on its page. */
+export type AlignTo = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
+
+/** The ends of a rect in normalised units (a line's width or height can be negative). */
+function extent(r: Rect) {
+  return { x0: Math.min(r.x, r.x + r.w), x1: Math.max(r.x, r.x + r.w), y0: Math.min(r.y, r.y + r.h), y1: Math.max(r.y, r.y + r.h) };
+}
+
+/** Moves a rect by `dxMm`, `dyMm` on a page of `rb` mm, never further off the page than it already is. */
+export function moveRect(rect: Rect, rb: { w: number; h: number }, dxMm: number, dyMm: number): Rect {
+  const e = extent(rect);
+  const dx = Math.min(Math.max(0, 1 - e.x1), Math.max(Math.min(0, -e.x0), dxMm / rb.w));
+  const dy = Math.min(Math.max(0, 1 - e.y1), Math.max(Math.min(0, -e.y0), dyMm / rb.h));
+  return { ...rect, x: rect.x + dx, y: rect.y + dy };
+}
+
+/** Lines a rect up with the page's margins: its left edge, centre or right edge; its top, middle or bottom. */
+export function alignRect(rect: Rect, rb: { w: number; h: number }, marginMm: number, to: AlignTo): Rect {
+  const e = extent(rect);
+  const mx = marginMm / rb.w;
+  const my = marginMm / rb.h;
+  const dx = to === 'left' ? mx - e.x0 : to === 'right' ? 1 - mx - e.x1 : to === 'center' ? 0.5 - (e.x0 + e.x1) / 2 : 0;
+  const dy = to === 'top' ? my - e.y0 : to === 'bottom' ? 1 - my - e.y1 : to === 'middle' ? 0.5 - (e.y0 + e.y1) / 2 : 0;
+  return { ...rect, x: rect.x + dx, y: rect.y + dy };
+}
+
+/** Where a copy goes: `stepMm` lower and to the right, or the other way where the page ends. */
+export function copyRect(rect: Rect, rb: { w: number; h: number }, stepMm = 5): Rect {
+  const e = extent(rect);
+  const sx = e.x1 + stepMm / rb.w <= 1 ? stepMm : -stepMm;
+  const sy = e.y1 + stepMm / rb.h <= 1 ? stepMm : -stepMm;
+  return moveRect(rect, rb, sx, sy);
 }

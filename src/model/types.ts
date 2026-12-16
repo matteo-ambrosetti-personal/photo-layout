@@ -103,6 +103,8 @@ export interface TextBox {
   fontSizePt: number;
   color: string;
   align: 'left' | 'center' | 'right';
+  /** Where the lines sit in the box; missing means top (texts made before 0.5). */
+  valign?: 'top' | 'middle' | 'bottom';
   weight: 400 | 700;
   italic: boolean;
   /** 0 normal, 90 / -90 for spine text. */
@@ -152,6 +154,14 @@ export interface Project {
   sheets: Sheet[];
   settings: ProjectSettings;
   production: Production;
+  /** The album's colours, offered next to every colour field; missing means the Classic preset. */
+  palette?: Palette;
+}
+
+/** A named set of colours. */
+export interface Palette {
+  name: string;
+  colours: string[];
 }
 
 // ---------------------------------------------------------------- production (print & bind)
