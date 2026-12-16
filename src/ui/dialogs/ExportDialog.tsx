@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { BookOpenCheck, Crosshair, FileImage, FileOutput, FileStack, FileText, Package, Scissors, Table } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpenCheck, Crosshair, FileImage, FileOutput, FileStack, FileText, FolderOpen, Package, Scissors, Table } from 'lucide-react';
 import { isDiy } from '../../model/production';
 import { technique } from '../../model/techniques';
 import { Dialog, NumberField, ProgressBar, Seg } from '../components/common';
@@ -9,7 +9,7 @@ import { runExport, type ExportKind } from '../../export/exportJob';
 import { exportArchive } from '../../export/archive';
 import { preflight } from '../../export/preflight';
 import { checkLinks } from '../../files/linker';
-import { UserCancelled } from '../../files/fsAccess';
+import { NoWritePermission, UserCancelled, chooseExportFolder, getExportFolder, readyExportFolder, supportsFolderAccess } from '../../files/fsAccess';
 import { flushSave } from '../../store/projectStore';
 import { sheetSizeMm } from '../../model/geometry';
 
@@ -44,6 +44,45 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
   const [split, setSplit] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number; label: string } | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const folders = supportsFolderAccess();
+  // The exports folder chosen earlier (undefined while it loads).
+  const [folder, setFolder] = useState<FileSystemDirectoryHandle | null | undefined>(folders ? undefined : null);
+  const [folderNote, setFolderNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (folders) void getExportFolder().then(setFolder);
+  }, [folders]);
+
+  /** Asks for the exports folder; explains what to do when Chrome refuses it or the user cancels. */
+  const pickFolder = async (): Promise<FileSystemDirectoryHandle | null> => {
+    setFolderNote(null);
+    try {
+      const h = await chooseExportFolder();
+      setFolder(h);
+      return h;
+    } catch (e) {
+      if (e instanceof UserCancelled) setFolderNote('No folder chosen. Make a new folder inside Documents (or Desktop), then choose that folder.');
+      else if (e instanceof NoWritePermission) setFolderNote('Chrome was not allowed to save in that folder. Choose it again and click "Save changes" (or "Allow") when Chrome asks.');
+      else setFolderNote(e instanceof Error ? e.message : String(e));
+      return null;
+    }
+  };
+
+  /** The folder to export into: the remembered one once Chrome allows writing, else a new pick. */
+  const exportFolder = async (): Promise<FileSystemDirectoryHandle | null> => {
+    if (!folders) return null;
+    if (folder) {
+      try {
+        const ok = await readyExportFolder(folder);
+        if (ok) return ok;
+        setFolderNote(`"${folder.name}" cannot be found any more (moved, deleted or on a drive that is not connected). Choose the exports folder again.`);
+      } catch (e) {
+        if (e instanceof NoWritePermission) setFolderNote(`Chrome was not allowed to save in "${folder.name}". Click Export again and allow it, or choose another folder.`);
+        else throw e;
+      }
+      return null;
+    }
+    return pickFolder();
+  };
   const errors = useMemo(() => preflight(project, photos, linkStatus).filter((i) => i.severity === 'error'), [project, photos, linkStatus]);
 
   const indices = range === 'all' ? project.sheets.map((_, i) => i) : range === 'current' ? [sheetIndex] : (parseRange(custom, project.sheets.length) ?? []);
@@ -57,6 +96,9 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
       await exportArchive(project.id);
       return;
     }
+    // Ask for the folder first, while Chrome still counts the click as the user's.
+    const dir = await exportFolder();
+    if (folders && !dir) return;
     const wholeBook = kind === 'imposed' || kind === 'pages';
     if ((kind === 'pdf' || kind === 'jpeg' || wholeBook) && Object.keys(photos).length) {
       // Make sure the drive is connected and the originals are where we expect.
@@ -84,6 +126,7 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
         quality: quality / 100,
         includeBleed: bleed,
         splitSpreads: split,
+        folder: dir,
         signal: abort.current.signal,
         onProgress: (done, total, label) => setProgress({ done, total, label }),
       });
@@ -145,8 +188,8 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
             </button>
           )}
           <div className="spacer" />
-          <button className="btn primary" disabled={!!progress || (!noRange && !indices.length)} onClick={start}>
-            {kind === 'archive' ? 'Save backup' : 'Choose folder and export'}
+          <button className="btn primary" disabled={!!progress || folder === undefined || (!noRange && !indices.length)} onClick={start}>
+            {kind === 'archive' ? 'Save backup' : folders && !folder ? 'Choose exports folder and export' : 'Export'}
           </button>
         </>
       }
@@ -222,6 +265,34 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
             .slice(0, 3)
             .map((e) => e.message)
             .join(' · ')}
+        </div>
+      )}
+      {kind !== 'archive' && folders && folder !== undefined && (
+        <div className="card col export-folder" style={{ gap: 6 }}>
+          {folder ? (
+            <div className="row wrap" style={{ gap: 8 }}>
+              <FolderOpen size={16} />
+              <span className="grow small">
+                Exports go to <strong>{folder.name}</strong>, each in a new folder named after the album, the kind of export and the time.
+              </span>
+              <button className="btn sm" disabled={!!progress} onClick={() => void pickFolder()}>
+                Change folder
+              </button>
+            </div>
+          ) : (
+            <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+              <FolderOpen size={16} style={{ marginTop: 2 }} />
+              <span className="small">
+                Choose a folder for your exports once; each export then goes in a new folder inside it. Chrome cannot save straight into Desktop, Documents or Downloads: in the window that opens, go into one of them, click <strong>New Folder</strong>, name it
+                (for example "Album exports") and choose it.
+              </span>
+            </div>
+          )}
+          {folderNote && (
+            <p className="small warn-text" role="alert">
+              {folderNote}
+            </p>
+          )}
         </div>
       )}
       {progress && (

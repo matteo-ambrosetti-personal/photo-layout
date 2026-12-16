@@ -11,7 +11,7 @@ import { FONTS } from '../fonts';
 import { fmtLength } from '../../model/formats';
 import { KIND_LABEL } from '../../imaging/kinds';
 import { printRef } from '../../files/linker';
-import { bookPages, isUnprinted, pagesOnSheet } from '../../model/bookPages';
+import { activePages, activeRegion, bookPages, isUnprinted } from '../../model/bookPages';
 import { isDiy } from '../../model/production';
 import { locatePage, planFor } from '../../export/printExports';
 import { innerLines, sideSvg } from '../../guide/sheetSvg';
@@ -44,10 +44,10 @@ export function Inspector() {
   const regionId = selection.type !== 'none' ? selection.regionId : null;
   const map = bookPages(project);
   const printed = sheet.regions.filter((r) => !isUnprinted(map, sheetIndex, r.side));
-  const region = printed.find((r) => r.id === regionId) ?? printed[0] ?? sheet.regions[0];
+  const region = activeRegion(project, map, sheetIndex, regionId)!;
   return (
     <aside className="inspector" aria-label="Inspector">
-      {isDiy(project.production) && sheet.kind === 'page' && <WherePrinted sheetIndex={sheetIndex} />}
+      {isDiy(project.production) && sheet.kind === 'page' && <WherePrinted sheetIndex={sheetIndex} regionId={regionId} />}
       {content}
       <PagePanel sheet={sheet} region={region} regions={printed.length ? printed : sheet.regions} sheetIndex={sheetIndex} />
       <AdvancedSwitch />
@@ -55,13 +55,13 @@ export function Inspector() {
   );
 }
 
-/** Where the pages being edited land on the printed sheets, as a small diagram. */
-function WherePrinted({ sheetIndex }: { sheetIndex: number }) {
+/** Where the page being edited lands on the printed sheets, as a small diagram. */
+function WherePrinted({ sheetIndex, regionId }: { sheetIndex: number; regionId: string | null }) {
   const project = useProjectStore((s) => s.project)!;
   const setLayoutView = useUI((s) => s.setLayoutView);
   const map = useMemo(() => bookPages(project), [project]);
   const plan = useMemo(() => planFor(project), [project]);
-  const pages = pagesOnSheet(map, sheetIndex).map((p) => p.number);
+  const pages = activePages(project, map, sheetIndex, regionId).map((p) => p.number);
   // Pages of one opening often print on different sheets (booklets, accordions): group them by where they land.
   const spots: { sheet: number; back: boolean; pages: number[] }[] = [];
   for (const n of pages) {

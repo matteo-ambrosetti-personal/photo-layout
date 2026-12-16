@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createProject, placePhoto, reflowProject } from '../../src/model/ops';
 import { makeFormat, presetById } from '../../src/model/formats';
 import { frameDpi } from '../../src/model/geometry';
-import { bookPages, printedHalf, readingOpenings } from '../../src/model/bookPages';
+import { activePages, bookPages, isUnprinted, printedHalf, readingOpenings, regionOfPage } from '../../src/model/bookPages';
 import { preflight } from '../../src/export/preflight';
 import { locatePage, planFor } from '../../src/export/printExports';
 import { applyBook } from '../../src/model/rules';
@@ -91,6 +91,74 @@ describe('reading order', () => {
     expect(locatePage(plan, 3)).toEqual({ sheet: 1, back: false });
     expect(locatePage(plan, 5)).toEqual({ sheet: 1, back: true });
     expect(locatePage(plan, 9)).toBeNull();
+  });
+});
+
+/** Places a photo in every frame that prints (not on the insides of the covers). */
+function fillPrinted(p: ReturnType<typeof createProject>) {
+  const map = bookPages(p);
+  p.sheets.forEach((sheet, sheetIndex) => {
+    for (const region of sheet.regions) {
+      if (isUnprinted(map, sheetIndex, region.side)) continue;
+      for (const frame of region.frames) placePhoto(p, { sheetId: sheet.id, regionId: region.id, frameId: frame.id }, 'a');
+    }
+  });
+}
+
+describe('the page being edited', () => {
+  const zine = () => {
+    const p = createProject('Zine', makeFormat(presetById('sq-30')!, 'spreads'), 10);
+    applyBook(p, { w: 74, h: 105, techniqueId: 'mini-zine-8', paper: { ...paperById('office-80')! }, pages: 8 });
+    reflowProject(p);
+    return p;
+  };
+
+  it('is one page of a spread, not both', () => {
+    const p = zine();
+    const map = bookPages(p);
+    const spread = map.pages.find((pg) => pg.number === 6)!.sheetIndex;
+    expect(map.pages.find((pg) => pg.number === 7)!.sheetIndex).toBe(spread);
+    const [left, right] = p.sheets[spread].regions;
+    expect(activePages(p, map, spread, left.id).map((pg) => pg.number)).toEqual([6]);
+    expect(activePages(p, map, spread, right.id).map((pg) => pg.number)).toEqual([7]);
+    // Nothing selected: the first page of the spread.
+    expect(activePages(p, map, spread, null).map((pg) => pg.number)).toEqual([6]);
+    // Page 1 sits next to the inside of the front cover, which is never the page being edited.
+    expect(activePages(p, map, 0, null).map((pg) => pg.number)).toEqual([1]);
+  });
+
+  it('clicking a page on the printed sheet finds its region', () => {
+    const p = zine();
+    const map = bookPages(p);
+    const seven = map.pages.find((pg) => pg.number === 7)!;
+    const region = regionOfPage(p, seven)!;
+    expect(region.side).toBe('right');
+    expect(activePages(p, map, seven.sheetIndex, region.id).map((pg) => pg.number)).toEqual([7]);
+  });
+});
+
+describe('empty frames', () => {
+  const photos = { a: photo('a', 6000, 4000) };
+  const emptyIssue = (p: ReturnType<typeof createProject>) => preflight(p, photos, { a: 'linked' }).find((i) => /empty frames/.test(i.message));
+
+  it('ignores the insides of the covers of a filled zine', () => {
+    const p = createProject('Zine', makeFormat(presetById('sq-30')!, 'spreads'), 10);
+    applyBook(p, { w: 74, h: 105, techniqueId: 'mini-zine-8', paper: { ...paperById('office-80')! }, pages: 8 });
+    reflowProject(p);
+    fillPrinted(p);
+    expect(bookPages(p).unprinted).toHaveLength(2);
+    expect(emptyIssue(p)).toBeUndefined();
+  });
+
+  it('ignores them on a filled folded booklet too, but still reports a page left empty', () => {
+    const p = createProject('Booklet', makeFormat(presetById('sq-30')!, 'spreads'), 10);
+    applyBook(p, { w: 148, h: 210, techniqueId: 'saddle', paper: { ...paperById('office-80')! }, pages: 8 });
+    reflowProject(p);
+    fillPrinted(p);
+    expect(emptyIssue(p)).toBeUndefined();
+    const spread = p.sheets[2];
+    spread.regions[0].frames[0].placement = null;
+    expect(emptyIssue(p)?.message).toMatch(/^Pages 4-5 has empty frames/);
   });
 });
 

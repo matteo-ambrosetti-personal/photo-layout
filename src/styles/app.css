@@ -2386,3 +2386,8 @@ kbd {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
+
+.warn-text {
+  color: var(--warn);
+  margin: 0;
+}

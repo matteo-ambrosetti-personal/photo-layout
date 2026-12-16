@@ -8,6 +8,7 @@ import { autofill } from '../../src/model/autofill';
 import { createProject, placePhoto } from '../../src/model/ops';
 import { makeFormat, presetById } from '../../src/model/formats';
 import { wrapText } from '../../src/model/text';
+import { exportFolderName, uniqueName } from '../../src/files/fsAccess';
 import type { Photo } from '../../src/model/types';
 
 const photo = (id: string, w: number, h: number, extra: Partial<Photo> = {}): Photo => ({
@@ -123,5 +124,21 @@ describe('PdfWriter composed sheets and PDF/X-4', () => {
     expect(text).toMatch(/\/ID \[<[0-9A-F]{32}> <[0-9A-F]{32}>\]/);
     expect(text).toContain('re W n');
     expect(text).toContain('/ImageMask true');
+  });
+});
+
+describe('export folders', () => {
+  it('names a new folder after the album, the kind of export and the time', () => {
+    const when = new Date(2026, 11, 16, 9, 5);
+    expect(exportFolderName('My album', 'Printed sheets', when)).toBe('My album - Printed sheets - 2026-12-16 0905');
+    // Characters a Mac or Windows folder name cannot hold, and leading dots (hidden folders), are removed.
+    expect(exportFolderName('.Trip: Rome/Naples', 'JPEG', when)).toBe('Trip- Rome-Naples - JPEG - 2026-12-16 0905');
+    expect(exportFolderName('  ', 'Proof', when)).toBe('Album - Proof - 2026-12-16 0905');
+  });
+
+  it('never reuses a folder from an earlier export', async () => {
+    const taken = new Set(['A', 'A (2)']);
+    expect(await uniqueName('A', async (n) => taken.has(n))).toBe('A (3)');
+    expect(await uniqueName('B', async (n) => taken.has(n))).toBe('B');
   });
 });

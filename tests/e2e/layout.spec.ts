@@ -25,9 +25,11 @@ test('layout views: design, printed sheet and finished book for a booklet', asyn
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(page.locator('.canvas-stage .region')).toHaveCount(2);
   await expect(page.getByRole('button', { name: /Separate pages|One layout across spread/ })).toHaveCount(0);
-  // In a folded booklet the two pages of an opening print on different sheets
-  await expect(page.locator('.where-printed')).toContainText('These pages print on different sheets');
-  await expect(page.locator('.where-printed figcaption')).toHaveText(['Page 2: sheet 1 of 2, back', 'Page 3: sheet 2 of 2, front']);
+  // The panel follows the page being edited: in a folded booklet the two pages of an opening print on different sheets
+  await expect(page.locator('.where-printed')).toContainText('Page 2 prints on sheet 1 of 2, back');
+  await page.getByLabel('Region').selectOption({ label: 'Right page' });
+  await expect(page.locator('.where-printed')).toContainText('Page 3 prints on sheet 2 of 2, front');
+  await page.getByLabel('Region').selectOption({ label: 'Left page' });
 
   // Basic tools only until Advanced is on
   await expect(page.getByRole('button', { name: 'Edit frames' })).toHaveCount(0);
@@ -37,18 +39,27 @@ test('layout views: design, printed sheet and finished book for a booklet', asyn
   await expect(page.getByText('Margin', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Advanced', exact: true }).click();
 
-  // Print sheet: front and back of sheet 1 with the photos, pages 2-3 outlined where they are
+  // Print sheet: front and back of sheet 1 with the photos, page 2 outlined where it is
   const views = page.getByRole('radiogroup', { name: 'View' });
+  const slot = (n: number) => page.locator('.psv-slot.page', { has: page.locator('.psv-num', { hasText: new RegExp(`^${n}$`) }) });
   await views.getByRole('radio', { name: 'Print sheet' }).click();
   await expect(page.locator('.psv-side')).toHaveCount(2);
   await expect(page.locator('.psv-head')).toContainText('Printed sheet 1 of 2');
   await expect(page.locator('.psv-slot.page.current')).toHaveCount(1);
+  await expect(slot(2)).toHaveClass(/current/);
   await expect(page.locator('.psv-slot.page .frame img').first()).toBeVisible();
   await page.getByRole('button', { name: 'Next printed sheet' }).click();
   await expect(page.locator('.psv-head')).toContainText('Printed sheet 2 of 2');
-  // Clicking a page on the sheet edits it
-  await page.locator('.psv-slot.page', { has: page.locator('.psv-num', { hasText: /^5$/ }) }).click();
+  // Clicking a page on the sheet edits that page alone: only it is outlined, here and in the panel
+  await slot(5).click();
   await expect(page.locator('.canvas-toolbar strong').first()).toHaveText('Pages 4-5');
+  await expect(page.locator('.psv-slot.page.current')).toHaveCount(1);
+  await expect(slot(5)).toHaveClass(/current/);
+  await expect(page.locator('.where-printed')).toContainText('Page 5 prints on sheet 2 of 2, back');
+  await slot(4).click();
+  await expect(slot(4)).toHaveClass(/current/);
+  await expect(slot(5)).not.toHaveClass(/current/);
+  await expect(page.locator('.where-printed')).toContainText('Page 4 prints on sheet 2 of 2, back');
 
   // Finished book: leaf through with the buttons and the arrow keys
   await views.getByRole('radio', { name: 'Finished book' }).click();

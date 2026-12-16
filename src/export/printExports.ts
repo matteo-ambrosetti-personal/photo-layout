@@ -22,6 +22,7 @@ export interface PrintExportOptions {
   kind: 'imposed' | 'pages' | 'dummy' | 'templates';
   dpi: number;
   quality: number;
+  folder: FileSystemDirectoryHandle | null;
   onProgress(done: number, total: number, label: string): void;
   signal?: AbortSignal;
 }
@@ -223,7 +224,7 @@ export async function runPrintExport(project: Project, photos: Record<string, Ph
   const base = safeName(project.name);
   const prod = project.production;
   const t = technique(prod.techniqueId);
-  const out = await openOutput(`${base}-print`);
+  const out = await openOutput(`${base}-print`, { folder: opts.folder, album: project.name, kind: opts.kind });
   const files: string[] = [];
   const pdfOpts = await pdfOptions(project);
   const cmyk = prod.colour.mode === 'cmyk' && prod.colour.profileId ? { profileId: prod.colour.profileId, intent: prod.colour.intent, profile: (await loadCmykSetup(prod.colour.profileId)).profile } : null;

@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PDFDocument, PDFName, PDFArray, PDFNumber } from 'pdf-lib';
 import { pickerMockScript, tiffBase64, writeFixtures } from './fixtures';
 import { goStep, importAndPickAll, openExport } from './steps';
+import { exportFolders, readExported, readLatestExport } from './exported';
 
 async function dragTo(page: Page, src: Locator, dst: Locator) {
   const a = (await src.boundingBox())!;
@@ -29,22 +30,6 @@ async function newAlbumWithPhotos(page: Page) {
 async function waitForExportToast(page: Page) {
   await expect(page.locator('.toast')).toContainText(/Exported|cannot|stopped/, { timeout: 90_000 });
   return page.locator('.toast').textContent();
-}
-
-/** Reads every file in OPFS "export/" as base64. */
-async function readExports(page: Page): Promise<Record<string, string>> {
-  return page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory();
-    const exp = await root.getDirectoryHandle('export', { create: true });
-    const out: Record<string, string> = {};
-    for await (const [name, h] of (exp as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }).entries()) {
-      const bytes = new Uint8Array(await (await h.getFile()).arrayBuffer());
-      let s = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      out[name] = btoa(s);
-    }
-    return out;
-  });
 }
 
 test('imports photos as small proxies linked to the originals', async ({ page }) => {
@@ -100,13 +85,15 @@ test('drag, crop, B&W and export high-res JPEG + PDF', async ({ page }) => {
   await openExport(page);
   await page.getByRole('dialog').getByText('JPEG per page or spread').click();
   await page.getByRole('radio', { name: 'Current', exact: true }).click();
-  await page.getByRole('button', { name: 'Choose folder and export' }).click();
+  // The first export asks for the exports folder, after saying how to make one.
+  await expect(page.getByRole('dialog').getByText('Chrome cannot save straight into Desktop')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Choose exports folder and export' }).click();
   expect(await waitForExportToast(page)).toContain('Exported 1 file');
+  expect(await exportFolders(page)).toEqual([expect.stringMatching(/^My album - JPEG - \d{4}-\d{2}-\d{2} \d{4}$/)]);
 
-  const check = await page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory();
-    const exp = await root.getDirectoryHandle('export');
-    const f = await (await exp.getFileHandle('spread-01_pages-001-002.jpg')).getFile();
+  const jpg = (await readExported(page, 'spread-01_pages-001-002.jpg')).toString('base64');
+  const check = await page.evaluate(async (b64) => {
+    const f = new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]);
     const bmp = await createImageBitmap(f);
     const c = new OffscreenCanvas(bmp.width, bmp.height);
     const ctx = c.getContext('2d', { willReadFrequently: true })!;
@@ -121,7 +108,7 @@ test('drag, crop, B&W and export high-res JPEG + PDF', async ({ page }) => {
     const grey = Array.from(ctx.getImageData(Math.round(bmp.width * 0.75), Math.round(bmp.height * 0.7), 1, 1).data);
     const head = new TextDecoder('latin1').decode(new Uint8Array(await f.slice(0, 200).arrayBuffer()));
     return { w: bmp.width, h: bmp.height, min, max, grey, icc: head.includes('ICC_PROFILE') };
-  });
+  }, jpg);
   // 30x30 cm spread (600 x 300 mm) + 3 mm bleed at 300 dpi
   expect(check.w).toBe(Math.round((606 * 300) / 25.4));
   expect(check.h).toBe(Math.round((306 * 300) / 25.4));
@@ -140,9 +127,12 @@ test('drag, crop, B&W and export high-res JPEG + PDF', async ({ page }) => {
   await page.getByRole('radio', { name: 'Spreads PDF', exact: true }).check();
   await page.getByRole('radio', { name: 'Range', exact: true }).click();
   await page.getByLabel(/Sheets/).fill('1-2');
-  await page.getByRole('button', { name: 'Choose folder and export' }).click();
+  // The folder is remembered: no question this time, and the export gets a folder of its own.
+  await expect(page.getByRole('dialog').getByText(/Exports go to export/)).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Export', exact: true }).click();
   expect(await waitForExportToast(page)).toContain('Exported 1 file');
-  const files = await readExports(page);
+  expect(await exportFolders(page)).toEqual([expect.stringMatching(/ - JPEG - /), expect.stringMatching(/^My album - Spreads PDF - /)]);
+  const files = await readLatestExport(page);
   const pdfBytes = Buffer.from(files['My album.pdf'], 'base64');
   const pdf = await PDFDocument.load(pdfBytes);
   expect(pdf.getPageCount()).toBe(2);

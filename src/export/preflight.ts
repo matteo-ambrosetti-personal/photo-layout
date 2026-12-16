@@ -23,10 +23,13 @@ export function preflight(project: Project, photos: Record<Id, Photo>, linkStatu
   const issues: Issue[] = [];
   const seenPhoto = new Set<Id>();
   const emptySheets: number[] = [];
+  const map = bookPages(project);
   project.sheets.forEach((sheet, sheetIndex) => {
     const where = sheetLabel(project, sheetIndex);
     let emptyFrames = 0;
     for (const region of sheet.regions) {
+      // The inside of a cover does not print: its frames are neither empty nor checked (bindingIssues warns about content there).
+      if (sheet.kind === 'page' && isUnprinted(map, sheetIndex, region.side)) continue;
       for (const frame of region.frames) {
         const p = frame.placement;
         if (!p) {
