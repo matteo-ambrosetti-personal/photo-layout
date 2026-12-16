@@ -4,7 +4,7 @@ import { PT_TO_MM, rectToBox, regionBoxMm, regionMarginMm } from '../../model/ge
 import { dashPattern, lineEnds } from '../../model/graphics';
 import { useUI } from '../../store/uiStore';
 import { useProjectStore } from '../../store/projectStore';
-import { snapTargetsFor, useRectDrag, type Handle } from './boxEdit';
+import { editBox, pageSnapTargets, snapPoint, useRectDrag, useSnapLines, type Handle } from './boxEdit';
 
 const BOX_HANDLES: { h: Handle; fx: number; fy: number; cursor: string }[] = [
   { h: 'nw', fx: 0, fy: 0, cursor: 'nwse-resize' },
@@ -40,7 +40,8 @@ export const ShapeView = memo(function ShapeView({ shape, region, sheet, format,
   const width = shape.strokePt * PT_TO_MM * scale;
   const { dash, cap } = dashPattern(shape.dash, width);
   const local = { x: 0, y: 0, w: rb.w * scale, h: rb.h * scale };
-  const hit = Math.max(width, 10);
+  // Thin lines are hard to catch with a trackpad: the pointer area is at least 16 px wide.
+  const hit = Math.max(width + 8, 16);
   const pick = () => select({ type: 'shape', regionId: region.id, shapeId: shape.id });
 
   const dragBox = useRectDrag({
@@ -48,14 +49,7 @@ export const ShapeView = memo(function ShapeView({ shape, region, sheet, format,
     regionMm: rb,
     scale,
     regionKey: region.id,
-    targets: () =>
-      snapTargetsFor(
-        rb.w,
-        rb.h,
-        regionMarginMm(format, region),
-        0,
-        region.frames.map((f) => rectToBox(f.rect, { x: 0, y: 0, w: rb.w, h: rb.h })),
-      ),
+    targets: () => pageSnapTargets(region, rb, regionMarginMm(format, region), shape.id),
     apply: (r) => setRect(sheet.id, region.id, shape.id, r),
   });
 
@@ -72,6 +66,9 @@ export const ShapeView = memo(function ShapeView({ shape, region, sheet, format,
     const el = e.currentTarget as Element;
     el.setPointerCapture(e.pointerId);
     const clamp = (v: number) => Math.max(0, Math.min(1, v));
+    const targets = pageSnapTargets(region, rb, regionMarginMm(format, region), shape.id);
+    const none = { xs: [], ys: [] };
+    const threshold = 6 / scale;
     const move = (ev: PointerEvent) => {
       const dx = (ev.clientX - sx) / scale / rb.w;
       const dy = (ev.clientY - sy) / scale / rb.h;
@@ -79,10 +76,14 @@ export const ShapeView = memo(function ShapeView({ shape, region, sheet, format,
       let ay = start.y;
       let bx = start.x + start.w;
       let by = start.y + start.h;
+      let snaps: { axis: 'x' | 'y'; pos: number }[] = [];
       if (which === 'move') {
-        // Keep both ends on the page.
-        const mx = Math.max(-Math.min(ax, bx), Math.min(1 - Math.max(ax, bx), dx));
-        const my = Math.max(-Math.min(ay, by), Math.min(1 - Math.max(ay, by), dy));
+        // Moves the line's bounds like a box: they snap to the page and to what is on it, and stay on the page.
+        const bb = { x: Math.min(ax, bx) * rb.w, y: Math.min(ay, by) * rb.h, w: Math.abs(bx - ax) * rb.w, h: Math.abs(by - ay) * rb.h };
+        const ed = editBox(bb, 'move', dx * rb.w, dy * rb.h, rb, ev.altKey ? none : targets, threshold);
+        const mx = (ed.box.x - bb.x) / rb.w;
+        const my = (ed.box.y - bb.y) / rb.h;
+        snaps = ed.snaps;
         ax += mx;
         bx += mx;
         ay += my;
@@ -91,6 +92,12 @@ export const ShapeView = memo(function ShapeView({ shape, region, sheet, format,
         const [fx, fy] = which === 'a' ? [bx, by] : [ax, ay];
         let px = clamp((which === 'a' ? ax : bx) + dx);
         let py = clamp((which === 'a' ? ay : by) + dy);
+        if (!ev.shiftKey && !ev.altKey) {
+          const p = snapPoint(px * rb.w, py * rb.h, targets, threshold);
+          px = p.x / rb.w;
+          py = p.y / rb.h;
+          snaps = p.snaps;
+        }
         if (ev.shiftKey) {
           // Snap the angle (measured in mm) to 45 degree steps around the fixed end.
           const vx = (px - fx) * rb.w;
@@ -104,8 +111,10 @@ export const ShapeView = memo(function ShapeView({ shape, region, sheet, format,
         else [bx, by] = [px, py];
       }
       setRect(sheet.id, region.id, shape.id, { x: ax, y: ay, w: bx - ax, h: by - ay });
+      useSnapLines.getState().set(snaps.map((s) => ({ ...s, regionKey: region.id })));
     };
     const up = () => {
+      useSnapLines.getState().set([]);
       el.removeEventListener('pointermove', move as EventListener);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
@@ -128,8 +137,10 @@ export const ShapeView = memo(function ShapeView({ shape, region, sheet, format,
         {interactive && selected && (
           <>
             <line x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2} stroke="var(--focus)" strokeWidth={1} strokeDasharray="4 3" pointerEvents="none" />
-            <circle className="shape-handle" data-end="a" cx={e.x1} cy={e.y1} r={6} {...events((ev) => dragLine(ev, 'a'))} />
-            <circle className="shape-handle" data-end="b" cx={e.x2} cy={e.y2} r={6} {...events((ev) => dragLine(ev, 'b'))} />
+            <circle className="shape-handle" data-end="a" cx={e.x1} cy={e.y1} r={12} onPointerDown={(ev) => dragLine(ev, 'a')} style={{ pointerEvents: 'all', cursor: 'crosshair' }} />
+            <circle className="shape-dot" cx={e.x1} cy={e.y1} r={6} pointerEvents="none" />
+            <circle className="shape-handle" data-end="b" cx={e.x2} cy={e.y2} r={12} onPointerDown={(ev) => dragLine(ev, 'b')} style={{ pointerEvents: 'all', cursor: 'crosshair' }} />
+            <circle className="shape-dot" cx={e.x2} cy={e.y2} r={6} pointerEvents="none" />
           </>
         )}
       </>
@@ -162,7 +173,10 @@ export const ShapeView = memo(function ShapeView({ shape, region, sheet, format,
           <>
             <rect x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke="var(--focus)" strokeWidth={1} strokeDasharray="4 3" pointerEvents="none" />
             {BOX_HANDLES.map(({ h, fx, fy, cursor }) => (
-              <rect key={h} className="shape-handle" x={r.x + fx * r.w - 5} y={r.y + fy * r.h - 5} width={10} height={10} onPointerDown={(ev) => dragBox(ev, h)} style={{ pointerEvents: 'all', cursor }} />
+              <g key={h}>
+                <rect className="shape-handle" data-handle={h} x={r.x + fx * r.w - 10} y={r.y + fy * r.h - 10} width={20} height={20} onPointerDown={(ev) => dragBox(ev, h)} style={{ pointerEvents: 'all', cursor }} />
+                <rect className="shape-dot" x={r.x + fx * r.w - 5} y={r.y + fy * r.h - 5} width={10} height={10} pointerEvents="none" />
+              </g>
             ))}
           </>
         )}

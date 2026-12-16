@@ -31,12 +31,12 @@ test('layout views: design, printed sheet and finished book for a booklet', asyn
   await expect(page.locator('.where-printed')).toContainText('Page 3 prints on sheet 2 of 2, front');
   await page.getByLabel('Region').selectOption({ label: 'Left page' });
 
-  // Basic tools only until Advanced is on
+  // Basic tools only until Advanced is on; margin and gap are always there.
   await expect(page.getByRole('button', { name: 'Edit frames' })).toHaveCount(0);
-  await expect(page.getByText('Margin', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('slider', { name: 'Margin' })).toBeVisible();
+  await expect(page.getByRole('radiogroup', { name: 'Apply margin and gap to' })).toBeVisible();
   await page.getByRole('button', { name: 'Advanced', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit frames' })).toBeVisible();
-  await expect(page.getByText('Margin', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Advanced', exact: true }).click();
 
   // Print sheet: front and back of sheet 1 with the photos, page 2 outlined where it is

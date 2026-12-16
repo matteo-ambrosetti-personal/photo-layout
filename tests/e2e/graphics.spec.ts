@@ -48,7 +48,7 @@ test('gradient background, a dashed line, a filled box and a photo border, on sc
   const e0 = (await end.boundingBox())!;
   await page.mouse.move(e0.x + e0.width / 2, e0.y + e0.height / 2);
   await page.mouse.down();
-  await page.mouse.move(e0.x + e0.width / 2, e0.y + 40, { steps: 4 });
+  await page.mouse.move(e0.x + e0.width / 2, e0.y + e0.height / 2 + 40, { steps: 4 });
   await page.mouse.up();
   const e1 = (await end.boundingBox())!;
   expect(e1.y).toBeGreaterThan(e0.y + 30);

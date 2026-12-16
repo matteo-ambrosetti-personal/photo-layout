@@ -1,13 +1,17 @@
 import { useEffect } from 'react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
-import { findFrame } from '../../model/ops';
+import { duplicateItem, findFrame } from '../../model/ops';
+import { moveRect } from '../../model/graphics';
+import { regionBoxMm } from '../../model/geometry';
 import type { Rotation } from '../../model/types';
 
 export const SHORTCUTS: [string, string][] = [
   ['Cmd/Ctrl + Z', 'Undo'],
   ['Shift + Cmd/Ctrl + Z', 'Redo'],
-  ['← / →', 'Previous / next page'],
+  ['← / →', 'Previous / next page (when no text, line or box is selected)'],
+  ['Arrow keys', 'Move the selected text, line or box by 1 mm (10 mm with Shift)'],
+  ['Cmd/Ctrl + D', 'Duplicate the selected text, line or box'],
   ['Enter or double-click', 'Crop the selected photo (drag to move, scroll to zoom)'],
   ['Esc', 'Finish cropping / deselect'],
   ['B', 'Toggle black & white on the selected photo'],
@@ -21,8 +25,20 @@ export const SHORTCUTS: [string, string][] = [
   ['?', 'Show this list'],
 ];
 
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
 export function useShortcuts() {
   useEffect(() => {
+    // Holding or tapping an arrow key is one move: one undo step until the keys are let go.
+    let nudging = false;
+    const stopNudge = () => {
+      if (!nudging) return;
+      nudging = false;
+      useProjectStore.getState().endGesture();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key in ARROWS) stopNudge();
+    };
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.closest('input, textarea, select, [contenteditable]')) return;
@@ -43,11 +59,43 @@ export function useShortcuts() {
         store.redo();
         return;
       }
+      const sheet = project.sheets[ui.sheetIndex];
+      const sel = ui.selection;
+      const item = sel.type === 'text' ? { kind: 'text' as const, id: sel.textId } : sel.type === 'shape' ? { kind: 'shape' as const, id: sel.shapeId } : null;
+      if (mod && e.key.toLowerCase() === 'd' && ui.layoutView === 'design') {
+        // Also keeps Chrome from bookmarking the page.
+        e.preventDefault();
+        if (!item || sel.type === 'none') return;
+        let copy: string | null = null;
+        store.update((d) => void (copy = duplicateItem(d, ui.sheetIndex, sel.regionId, item.kind, item.id)));
+        const c = copy as string | null;
+        if (c) ui.select(item.kind === 'text' ? { type: 'text', regionId: sel.regionId, textId: c } : { type: 'shape', regionId: sel.regionId, shapeId: c });
+        return;
+      }
       if (mod) return;
       // The previews have their own keys (the finished book turns pages with the arrows).
       if (ui.layoutView !== 'design') return;
-      const sheet = project.sheets[ui.sheetIndex];
-      const sel = ui.selection;
+      if (item && sheet && e.key in ARROWS && sel.type !== 'none') {
+        e.preventDefault();
+        const region = sheet.regions.find((r) => r.id === sel.regionId);
+        if (!region) return;
+        const rb = regionBoxMm(project.format, sheet, region.side);
+        const [dx, dy] = ARROWS[e.key];
+        const step = e.shiftKey ? 10 : 1;
+        if (!nudging) {
+          store.beginGesture();
+          nudging = true;
+        }
+        store.update(
+          (d) => {
+            const r = d.sheets[ui.sheetIndex].regions.find((x) => x.id === sel.regionId);
+            const x = item.kind === 'text' ? r?.texts.find((t) => t.id === item.id) : r?.shapes.find((t) => t.id === item.id);
+            if (x) x.rect = moveRect(x.rect, rb, dx * step, dy * step);
+          },
+          { history: false },
+        );
+        return;
+      }
       const withPlacement = (fn: (p: NonNullable<ReturnType<typeof findFrame>>['placement'] & object) => void) => {
         if (sel.type !== 'frame' || !sheet) return false;
         store.update((d) => {
@@ -130,6 +178,13 @@ export function useShortcuts() {
       e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', stopNudge);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', stopNudge);
+      stopNudge();
+    };
   }, []);
 }

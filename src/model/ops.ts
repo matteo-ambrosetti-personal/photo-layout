@@ -4,7 +4,7 @@ import { bindingMarginMm, defaultProduction } from './production';
 import { makeFormat, presetById } from './formats';
 import { BUILTIN_TEMPLATES, findTemplate, templateCount, templateRects, type Template } from './templates';
 import type { AlbumFormat, CustomLayout, Frame, Id, Photo, Placement, Project, Region, RegionSide, Shape, Sheet, TextBox, Tone } from './types';
-import { rebaseRect } from './graphics';
+import { copyRect, rebaseRect } from './graphics';
 import { SCHEMA_VERSION } from './types';
 
 /**
@@ -105,6 +105,62 @@ export function reflowProject(project: Project, customs: CustomLayout[] = []): v
   project.sheets.forEach((sheet, i) => {
     for (const r of sheet.regions) reflowRegion(project.format, sheet, r, customs, layoutCtx(project, i, r, map));
   });
+}
+
+/** Where a margin or gap change applies: the page being edited, both pages of its sheet, or the whole book. */
+export type SpacingScope = 'page' | 'sheet' | 'book';
+
+/**
+ * Sets the margin and/or the gap between photos for one page, every page of its sheet, or the
+ * whole book, and lays the photos out again. For the whole book the album's value changes and
+ * the pages' own values for it are dropped (only for the setting that changed). On a page,
+ * null drops the page's own value, so it follows the book again.
+ */
+export function setSpacing(project: Project, at: { sheetIndex: number; regionId: Id }, scope: SpacingScope, v: { margin?: number | null; gap?: number | null }, customs: CustomLayout[] = []): void {
+  const touched: [Sheet, Region, number][] = [];
+  if (scope === 'book') {
+    if (v.margin != null) project.format.marginMm = v.margin;
+    if (v.gap != null) project.format.gapMm = v.gap;
+    project.sheets.forEach((s, i) =>
+      s.regions.forEach((r) => {
+        if (v.margin !== undefined && r.marginMm !== null) r.marginMm = null;
+        if (v.gap !== undefined && r.gapMm !== null) r.gapMm = null;
+        touched.push([s, r, i]);
+      }),
+    );
+  } else {
+    const s = project.sheets[at.sheetIndex];
+    if (!s) return;
+    for (const r of s.regions) {
+      if (scope === 'page' && r.id !== at.regionId) continue;
+      if (v.margin !== undefined) r.marginMm = v.margin;
+      if (v.gap !== undefined) r.gapMm = v.gap;
+      touched.push([s, r, at.sheetIndex]);
+    }
+  }
+  const map = bookPages(project);
+  for (const [s, r, i] of touched) reflowRegion(project.format, s, r, customs, layoutCtx(project, i, r, map));
+}
+
+/** A copy of a text, line or box on the same page, a little lower and to the right; returns its id. */
+export function duplicateItem(project: Project, sheetIndex: number, regionId: Id, kind: 'text' | 'shape', id: Id): Id | null {
+  const sheet = project.sheets[sheetIndex];
+  const region = sheet?.regions.find((r) => r.id === regionId);
+  if (!sheet || !region) return null;
+  const rb = regionBoxMm(project.format, sheet, region.side);
+  const newId = uid();
+  if (kind === 'text') {
+    const i = region.texts.findIndex((t) => t.id === id);
+    if (i < 0) return null;
+    const t: TextBox = JSON.parse(JSON.stringify(region.texts[i]));
+    region.texts.splice(i + 1, 0, { ...t, id: newId, rect: copyRect(t.rect, rb) });
+  } else {
+    const i = (region.shapes ?? []).findIndex((x) => x.id === id);
+    if (i < 0) return null;
+    const x: Shape = JSON.parse(JSON.stringify(region.shapes[i]));
+    region.shapes.splice(i + 1, 0, { ...x, id: newId, rect: copyRect(x.rect, rb) });
+  }
+  return newId;
 }
 
 export function setFormat(project: Project, format: AlbumFormat, customs: CustomLayout[] = []): void {

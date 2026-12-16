@@ -1,6 +1,6 @@
 import { useCallback, useRef } from 'react';
-import type { Box } from '../../model/geometry';
-import type { Rect } from '../../model/types';
+import { rectToBox, type Box } from '../../model/geometry';
+import type { Rect, Region } from '../../model/types';
 import { useProjectStore } from '../../store/projectStore';
 import { create } from 'zustand';
 
@@ -141,6 +141,32 @@ export function snapTargetsFor(regionW: number, regionH: number, marginMm: numbe
 }
 
 /**
+ * What a text, line or box snaps to on its page: the edges, margins and middle of the page,
+ * and the edges and centres of the photos, texts, lines and boxes on it (all but `skipId`).
+ */
+export function pageSnapTargets(region: Region, rb: { w: number; h: number }, marginMm: number, skipId: string): SnapTargets {
+  const local = { x: 0, y: 0, w: rb.w, h: rb.h };
+  const bounds = (b: Box): Box => ({ x: Math.min(b.x, b.x + b.w), y: Math.min(b.y, b.y + b.h), w: Math.abs(b.w), h: Math.abs(b.h) });
+  const boxes = [
+    ...region.frames.map((f) => rectToBox(f.rect, local)),
+    ...region.texts.filter((t) => t.id !== skipId).map((t) => rectToBox(t.rect, local)),
+    ...(region.shapes ?? []).filter((s) => s.id !== skipId).map((s) => bounds(rectToBox(s.rect, local))),
+  ];
+  return snapTargetsFor(rb.w, rb.h, marginMm, 0, boxes);
+}
+
+/** Snaps a point (mm) to the nearest target on each axis within `threshold` mm. */
+export function snapPoint(x: number, y: number, targets: SnapTargets, threshold: number): { x: number; y: number; snaps: { axis: 'x' | 'y'; pos: number }[] } {
+  const near = (v: number, list: number[]) => list.reduce((best, t) => (Math.abs(t - v) < Math.abs(best - v) ? t : best), Infinity);
+  const nx = near(x, targets.xs);
+  const ny = near(y, targets.ys);
+  const snaps: { axis: 'x' | 'y'; pos: number }[] = [];
+  if (Math.abs(nx - x) < threshold) snaps.push({ axis: 'x', pos: (x = nx) });
+  if (Math.abs(ny - y) < threshold) snaps.push({ axis: 'y', pos: (y = ny) });
+  return { x, y, snaps };
+}
+
+/**
  * Pointer handling for moving/resizing a rect stored normalised to its region.
  * `apply` receives the new normalised rect and must write it to the project.
  */
@@ -191,13 +217,14 @@ export function useRectDrag(opts: {
   }, []);
 }
 
+/** Resize handles: a 20 px area takes the pointer around a smaller square that shows (see `.handle` in the CSS). */
 export const HANDLES: { h: Handle; style: React.CSSProperties; cursor: string }[] = [
-  { h: 'nw', style: { left: -6, top: -6 }, cursor: 'nwse-resize' },
-  { h: 'n', style: { left: 'calc(50% - 6px)', top: -6 }, cursor: 'ns-resize' },
-  { h: 'ne', style: { right: -6, top: -6 }, cursor: 'nesw-resize' },
-  { h: 'e', style: { right: -6, top: 'calc(50% - 6px)' }, cursor: 'ew-resize' },
-  { h: 'se', style: { right: -6, bottom: -6 }, cursor: 'nwse-resize' },
-  { h: 's', style: { left: 'calc(50% - 6px)', bottom: -6 }, cursor: 'ns-resize' },
-  { h: 'sw', style: { left: -6, bottom: -6 }, cursor: 'nesw-resize' },
-  { h: 'w', style: { left: -6, top: 'calc(50% - 6px)' }, cursor: 'ew-resize' },
+  { h: 'nw', style: { left: -10, top: -10 }, cursor: 'nwse-resize' },
+  { h: 'n', style: { left: 'calc(50% - 10px)', top: -10 }, cursor: 'ns-resize' },
+  { h: 'ne', style: { right: -10, top: -10 }, cursor: 'nesw-resize' },
+  { h: 'e', style: { right: -10, top: 'calc(50% - 10px)' }, cursor: 'ew-resize' },
+  { h: 'se', style: { right: -10, bottom: -10 }, cursor: 'nwse-resize' },
+  { h: 's', style: { left: 'calc(50% - 10px)', bottom: -10 }, cursor: 'ns-resize' },
+  { h: 'sw', style: { left: -10, bottom: -10 }, cursor: 'nesw-resize' },
+  { h: 'w', style: { left: -10, top: 'calc(50% - 10px)' }, cursor: 'ew-resize' },
 ];

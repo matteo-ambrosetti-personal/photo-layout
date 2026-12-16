@@ -735,20 +735,41 @@ input[type='color'] {
   pointer-events: none;
   z-index: 2;
 }
-.frame .handle {
+/* Resize handles on photos and texts: a 20 px area takes the pointer, the square in it shows. */
+.handle {
   position: absolute;
+  width: 20px;
+  height: 20px;
+  z-index: 6;
+  touch-action: none;
+}
+.handle::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 4px;
   width: 12px;
   height: 12px;
   background: var(--focus);
   border: 2px solid #fff;
   border-radius: 2px;
-  z-index: 6;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+  transition: transform 0.1s;
+}
+.handle:hover::after {
+  transform: scale(1.25);
 }
 .textbox {
   position: absolute;
   cursor: text;
   white-space: pre;
   line-height: 1.25;
+}
+.textbox.interactive {
+  cursor: move;
+}
+.textbox.interactive:hover:not(.selected) {
+  outline: 1px dashed color-mix(in srgb, var(--focus) 60%, transparent);
 }
 .textbox.selected {
   outline: 1px dashed var(--focus);
@@ -2492,6 +2513,19 @@ kbd {
   color: var(--text-dim);
   text-align: center;
 }
+.spacing {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.spacing-scope {
+  gap: 6px;
+}
+.spacing-own {
+  gap: 6px;
+}
 .advanced-switch {
   align-self: flex-start;
   margin: 2px 12px 12px;
@@ -2590,10 +2624,21 @@ kbd {
   pointer-events: none;
   z-index: 3;
 }
-.shape-handle {
+.shape-dot {
   fill: #fff;
   stroke: var(--focus);
   stroke-width: 1.5;
+}
+.shape-handle {
+  fill: transparent;
+  touch-action: none;
+}
+.shape-handle:hover + .shape-dot {
+  fill: var(--focus);
+}
+/* A faint band shows where a line or box can be grabbed. */
+.shape-hit:hover {
+  stroke: color-mix(in srgb, var(--focus) 28%, transparent);
 }
 .frame-border {
   position: absolute;
@@ -2672,4 +2717,24 @@ kbd {
 .font-note {
   padding: 4px 10px;
   margin: 0;
+}
+
+/* Where a text, line or box sits, in mm */
+.position {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.position-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+}
+.position-grid .input.num {
+  width: 100%;
+  min-width: 0;
+}
+.align-row {
+  gap: 4px;
 }

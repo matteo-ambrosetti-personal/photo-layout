@@ -1,5 +1,5 @@
 import { frameBoxMm, layoutPlacement, PT_TO_MM, rectToBox, regionBoxMm, sheetSizeMm, toneFilter, type Box } from '../model/geometry';
-import { fontCss, LINE_HEIGHT, textLines } from '../model/text';
+import { fontCss, LINE_HEIGHT, textLines, valignOffset } from '../model/text';
 import { dashPattern, gradientGeometry, lineEnds, type GradientGeometry } from '../model/graphics';
 import type { AlbumFormat, Photo, Rotation, Sheet } from '../model/types';
 
@@ -32,6 +32,8 @@ export interface RenderSpec {
     font: string;
     fontPx: number;
     lineHeightPx: number;
+    /** Where the first line starts below the top of the (unrotated) box (0 when missing). */
+    offsetPx?: number;
     color: string;
     align: 'left' | 'center' | 'right';
     lines: string[];
@@ -141,16 +143,19 @@ export function buildRenderSpec(format: AlbumFormat, sheet: Sheet, photos: Recor
       const box = rectToBox(t.rect, rb);
       if (!visible(box)) continue;
       const innerW = t.rotation ? box.h : box.w;
+      const innerH = t.rotation ? box.w : box.h;
       const fontPx = t.fontSizePt * PT_TO_MM * k;
+      const lines = textLines(t, innerW, measurer());
       spec.texts.push({
         box: toPx(box),
         rotation: t.rotation,
         font: fontCss(t, fontPx),
         fontPx,
         lineHeightPx: fontPx * LINE_HEIGHT,
+        offsetPx: valignOffset(t.valign, innerH * k, lines.length, fontPx * LINE_HEIGHT),
         color: t.color,
         align: t.align,
-        lines: textLines(t, innerW, measurer()),
+        lines,
       });
     }
   }

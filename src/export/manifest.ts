@@ -38,7 +38,7 @@ export interface Manifest {
         effectiveDpi: number | null;
         border: FrameBorder | null;
       }[];
-      texts: { text: string; font: string; sizePt: number; xMm: number; yMm: number; widthMm: number; heightMm: number }[];
+      texts: { text: string; font: string; sizePt: number; align: string; valign: string; xMm: number; yMm: number; widthMm: number; heightMm: number }[];
       /** Lines (from x1, y1 to x2, y2) and boxes, in mm on the sheet. */
       shapes: { kind: 'line' | 'box'; x1Mm: number; y1Mm: number; x2Mm: number; y2Mm: number; stroke: string; strokePt: number; dash: Dash; fill: string | null }[];
     }[];
@@ -93,7 +93,7 @@ export function buildManifest(project: Project, photos: Record<string, Photo>, f
         }),
         texts: region.texts.map((t) => {
           const b = rectToBox(t.rect, regionBoxMm(project.format, sheet, region.side));
-          return { text: t.text, font: t.fontFamily, sizePt: t.fontSizePt, xMm: r1(b.x), yMm: r1(b.y), widthMm: r1(b.w), heightMm: r1(b.h) };
+          return { text: t.text, font: t.fontFamily, sizePt: t.fontSizePt, align: t.align, valign: t.valign ?? 'top', xMm: r1(b.x), yMm: r1(b.y), widthMm: r1(b.w), heightMm: r1(b.h) };
         }),
         shapes: (region.shapes ?? []).map((sh) => {
           const e = lineEnds(sh.rect, regionBoxMm(project.format, sheet, region.side));

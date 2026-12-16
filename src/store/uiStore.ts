@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Id } from '../model/types';
 import type { ExportKind } from '../export/exportJob';
+import type { SpacingScope } from '../model/ops';
 
 export type Selection = { type: 'none' } | { type: 'region'; regionId: Id } | { type: 'frame'; regionId: Id; frameId: Id } | { type: 'text'; regionId: Id; textId: Id } | { type: 'shape'; regionId: Id; shapeId: Id };
 
@@ -24,6 +25,9 @@ interface UIState {
   /** Show the advanced tools (frames by hand, text, margins, adjustments). Remembered per browser. */
   advanced: boolean;
   setAdvanced(v: boolean): void;
+  /** Where a margin or gap change applies. Remembered per browser. */
+  spacingScope: SpacingScope;
+  setSpacingScope(v: SpacingScope): void;
   /** Show photos through the CMYK printer profile. */
   softProof: boolean;
   setSoftProof(v: boolean): void;
@@ -92,6 +96,11 @@ export const useUI = create<UIState>((set) => ({
   setAdvanced: (v) => {
     writePref('advanced', v ? 'on' : 'off');
     set(v ? { advanced: true } : { advanced: false, layoutEdit: false });
+  },
+  spacingScope: readPref<SpacingScope>('spacingScope', 'book', (v) => v === 'page' || v === 'sheet' || v === 'book'),
+  setSpacingScope: (v) => {
+    writePref('spacingScope', v);
+    set({ spacingScope: v });
   },
   softProof: false,
   setSoftProof: (v) => set({ softProof: v }),

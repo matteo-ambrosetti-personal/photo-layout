@@ -6,10 +6,11 @@ import { loadFamily, useFontEpoch } from '../fonts';
 import { loadLocalFamily, restoreLocalFonts } from '../localFonts';
 import { useUI } from '../../store/uiStore';
 import { useProjectStore } from '../../store/projectStore';
-import { HANDLES, snapTargetsFor, useRectDrag } from './boxEdit';
+import { HANDLES, pageSnapTargets, useRectDrag } from './boxEdit';
 
 let measureCtx: CanvasRenderingContext2D | null = null;
-function ctx() {
+/** A canvas context for measuring text, shared by the page and the text panel. */
+export function measureContext() {
   measureCtx ??= document.createElement('canvas').getContext('2d')!;
   return measureCtx;
 }
@@ -29,7 +30,7 @@ export const TextView = memo(function TextView({ text, region, sheet, format, sc
     // A font on this computer can be read again without asking once the user allowed it.
     void (text.fontSource === 'local' ? restoreLocalFonts().then(() => loadLocalFamily(text.fontFamily)) : loadFamily(text.fontFamily));
   }, [text.fontFamily, text.fontSource]);
-  const lines = useMemo(() => textLines(text, innerW, ctx()), [text, innerW, fontEpoch]);
+  const lines = useMemo(() => textLines(text, innerW, measureContext()), [text, innerW, fontEpoch]);
   const fontPx = text.fontSizePt * PT_TO_MM * scale;
 
   const drag = useRectDrag({
@@ -37,7 +38,7 @@ export const TextView = memo(function TextView({ text, region, sheet, format, sc
     regionMm: rb,
     scale,
     regionKey: region.id,
-    targets: () => snapTargetsFor(rb.w, rb.h, regionMarginMm(format, region), 0, region.frames.map((f) => rectToBox(f.rect, { x: 0, y: 0, w: rb.w, h: rb.h }))),
+    targets: () => pageSnapTargets(region, rb, regionMarginMm(format, region), text.id),
     apply: (r) =>
       useProjectStore.getState().update((d) => {
         const t = d.sheets.find((s) => s.id === sheet.id)?.regions.find((x) => x.id === region.id)?.texts.find((x) => x.id === text.id);
@@ -48,7 +49,7 @@ export const TextView = memo(function TextView({ text, region, sheet, format, sc
   const empty = !text.text.trim();
   return (
     <div
-      className={`textbox ${selected ? 'selected' : ''} ${empty ? 'placeholder' : ''}`}
+      className={`textbox ${selected ? 'selected' : ''} ${empty ? 'placeholder' : ''} ${interactive ? 'interactive' : ''}`}
       data-text={text.id}
       style={{ left: (box.x + b) * scale, top: (box.y + b) * scale, width: box.w * scale, height: box.h * scale, pointerEvents: interactive ? 'auto' : 'none', zIndex: 4 }}
       onPointerDown={
@@ -60,6 +61,17 @@ export const TextView = memo(function TextView({ text, region, sheet, format, sc
           : undefined
       }
       onClick={(e) => e.stopPropagation()}
+      onDoubleClick={
+        interactive
+          ? () =>
+              // Straight to typing: the panel's text field, with the words selected.
+              requestAnimationFrame(() => {
+                const field = document.querySelector<HTMLTextAreaElement>('.inspector textarea[aria-label="Text"]');
+                field?.focus();
+                field?.select();
+              })
+          : undefined
+      }
     >
       <div
         style={{
@@ -77,13 +89,16 @@ export const TextView = memo(function TextView({ text, region, sheet, format, sc
           lineHeight: LINE_HEIGHT,
           textAlign: text.align,
           overflow: 'visible',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: text.valign === 'middle' ? 'center' : text.valign === 'bottom' ? 'flex-end' : 'flex-start',
         }}
       >
         {empty && interactive ? (
           <div style={{ opacity: 0.4 }}>Text</div>
         ) : (
           lines.map((l, i) => (
-            <div key={i} style={{ height: fontPx * LINE_HEIGHT }}>
+            <div key={i} style={{ height: fontPx * LINE_HEIGHT, flex: 'none' }}>
               {l || ' '}
             </div>
           ))
