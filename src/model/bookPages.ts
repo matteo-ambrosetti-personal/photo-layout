@@ -87,3 +87,28 @@ export function labelForSheet(project: Pick<Project, 'sheets' | 'format' | 'prod
   if (nums.length === 1) return `Page ${nums[0]}`;
   return `Pages ${nums[0]}-${nums[nums.length - 1]}`;
 }
+
+/** One opening of the finished book: the pages on the left and on the right (null = nothing there). */
+export interface Opening {
+  left: number | null;
+  right: number | null;
+}
+
+/**
+ * How the finished book reads, opening by opening: page 1 alone on the right, then 2-3, 4-5...,
+ * and an even last page alone on the left.
+ */
+export function readingOpenings(pageCount: number): Opening[] {
+  const out: Opening[] = [];
+  if (pageCount <= 0) return out;
+  out.push({ left: null, right: 1 });
+  for (let n = 2; n <= pageCount; n += 2) out.push({ left: n, right: n + 1 <= pageCount ? n + 1 : null });
+  return out;
+}
+
+/** The half of a spread sheet that prints, when the other half is the inside of a cover. */
+export function printedHalf(map: PageMap, sheetIndex: number): 'left' | 'right' | null {
+  const off = map.unprinted.filter((u) => u.sheetIndex === sheetIndex);
+  if (off.length !== 1) return null;
+  return off[0].half === 'L' ? 'right' : 'left';
+}

@@ -1,9 +1,9 @@
 import { bindingSides, newPlacement, NO_BINDING, regionBoxMm, regionGapMm, regionMarginMm, type LayoutCtx } from './geometry';
-import { bookPages, innerEdge, labelForSheet, type PageMap } from './bookPages';
+import { spreadsForPages, bookPages, innerEdge, labelForSheet, type PageMap } from './bookPages';
 import { bindingMarginMm, defaultProduction } from './production';
 import { makeFormat, presetById } from './formats';
 import { BUILTIN_TEMPLATES, findTemplate, templateCount, templateRects, type Template } from './templates';
-import type { AlbumFormat, CustomLayout, Frame, Id, Placement, Project, Region, RegionSide, Sheet, Tone } from './types';
+import type { AlbumFormat, CustomLayout, Frame, Id, Photo, Placement, Project, Region, RegionSide, Sheet, Tone } from './types';
 import { SCHEMA_VERSION } from './types';
 
 /**
@@ -238,6 +238,22 @@ export function photoUsage(project: Project): Map<Id, number> {
   return m;
 }
 
+/**
+ * Photos saved before the Photos step have no pick flag: the ones already on a
+ * page count as picked, the rest are not. Returns only the records that changed.
+ */
+export function normalisePicks(project: Project, photos: Photo[]): Photo[] {
+  const used = photoUsage(project);
+  const changed: Photo[] = [];
+  for (const p of photos) if (p.picked === undefined) changed.push({ ...p, picked: used.has(p.id) });
+  return changed;
+}
+
+/** Placing a photo on a page also picks it. */
+export function isPicked(photo: Photo, used: Map<Id, number>): boolean {
+  return !!photo.picked || used.has(photo.id);
+}
+
 export function forEachPlacement(project: Project, fn: (p: Placement, ctx: { sheet: Sheet; region: Region; frame: Frame; sheetIndex: number }) => void): void {
   project.sheets.forEach((sheet, sheetIndex) => {
     for (const region of sheet.regions) for (const frame of region.frames) if (frame.placement) fn(frame.placement, { sheet, region, frame, sheetIndex });
@@ -248,6 +264,21 @@ export function removePhotoEverywhere(project: Project, photoId: Id): void {
   forEachPlacement(project, (_p, { frame }) => {
     if (frame.placement?.photoId === photoId) frame.placement = null;
   });
+}
+
+/**
+ * Adds pages at the end, or removes trailing pages that are empty, until the album has
+ * `pages` book pages. Returns how many sheets over the target were kept because they hold photos or text.
+ */
+export function setBookPageCount(project: Project, pages: number): number {
+  const want = project.format.binding === 'spreads' ? spreadsForPages(pages, project.production.numbering) : pages;
+  const count = () => project.sheets.filter((s) => s.kind === 'page').length;
+  while (count() < want) project.sheets.push(makePageSheet(project.format));
+  for (let i = project.sheets.length - 1; i >= 0 && count() > want; i--) {
+    const s = project.sheets[i];
+    if (s.kind === 'page' && s.regions.every((r) => r.frames.every((f) => !f.placement) && !r.texts.length)) project.sheets.splice(i, 1);
+  }
+  return count() - want;
 }
 
 /** Human page label: "Cover", "Pages 2-3", "Page 1". */

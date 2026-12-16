@@ -1,12 +1,12 @@
-import { ArrowLeft, BookOpenCheck, FileOutput, HelpCircle, Link2, ListChecks, Redo2, Ruler, Undo2 } from 'lucide-react';
-import { technique } from '../../model/techniques';
+import { ArrowLeft, HelpCircle, Link2, Redo2, Undo2 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
-import { describeFormat } from '../../model/formats';
 import { navigate } from '../App';
 import { useMemo } from 'react';
+import { Stepper } from '../project/Stepper';
+import type { Step } from '../project/steps';
 
-export function TopBar() {
+export function TopBar({ step }: { step: Step }) {
   const project = useProjectStore((s) => s.project)!;
   const canUndo = useProjectStore((s) => s.past.length > 0);
   const canRedo = useProjectStore((s) => s.future.length > 0);
@@ -34,14 +34,8 @@ export function TopBar() {
         <ArrowLeft size={17} />
       </button>
       <input className="title" value={project.name} aria-label="Album name" onChange={(e) => update((d) => void (d.name = e.target.value), { history: false })} />
-      <button className="btn sm ghost" title="Album format and print settings" onClick={() => openDialog('format')}>
-        <Ruler size={14} /> <span className="ellipsis" style={{ maxWidth: 220 }}>{describeFormat(project.format)}</span>
-      </button>
-      <button className="btn sm ghost" title="How the book is printed and bound" onClick={() => openDialog('production')}>
-        <BookOpenCheck size={14} /> <span className="ellipsis" style={{ maxWidth: 200 }}>{technique(project.production.techniqueId).name}</span>
-      </button>
-      <span className="faint small" style={{ minWidth: 50 }}>{saving ? 'Saving...' : 'Saved'}</span>
-      <div className="spacer" />
+      <Stepper step={step} />
+      <span className="faint small saved-state" style={{ minWidth: 50 }}>{saving ? 'Saving...' : 'Saved'}</span>
       <button className="btn icon ghost" title="Undo (Cmd+Z)" aria-label="Undo" disabled={!canUndo} onClick={undo}>
         <Undo2 size={16} />
       </button>
@@ -52,15 +46,11 @@ export function TopBar() {
         <span className={`dot ${linkSummary.tone}`} />
         <Link2 size={14} /> <span className="hide-sm">{linkSummary.text}</span>
       </button>
-      <button className="btn sm" title="Check the album before printing" onClick={() => openDialog('preflight')}>
-        <ListChecks size={14} /> Preflight
-      </button>
-      <button className="btn sm primary" onClick={() => openDialog('export')}>
-        <FileOutput size={14} /> Export
-      </button>
-      <button className="btn icon ghost" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => openDialog('shortcuts')}>
-        <HelpCircle size={16} />
-      </button>
+      {step === 'layout' && (
+        <button className="btn icon ghost" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => openDialog('shortcuts')}>
+          <HelpCircle size={16} />
+        </button>
+      )}
     </div>
   );
 }

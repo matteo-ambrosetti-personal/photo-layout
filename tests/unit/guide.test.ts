@@ -3,8 +3,7 @@ import { TECHNIQUES } from '../../src/model/techniques';
 import { createProject } from '../../src/model/ops';
 import { samplePlan } from '../../src/guide/samplePlan';
 import { guideSteps } from '../../src/guide/steps';
-import { stepDiagram } from '../../src/guide/diagrams';
-import { explodedSvg } from '../../src/guide/explodedSvg';
+import { animSvg, buildAnim } from '../../src/guide/anim2d/scenes';
 import { innerLines, sideSvg } from '../../src/guide/sheetSvg';
 import { assemblyGuideHtml } from '../../src/guide/assemblyGuide';
 import type { AlbumFormat } from '../../src/model/types';
@@ -26,21 +25,26 @@ describe('technique guides', () => {
         expect(steps.at(-1)!.kind).toBe('press');
         expect(new Set(steps.map((s) => s.id)).size, `${t.id}/${variant}: step ids are unique`).toBe(steps.length);
         for (const s of steps) {
-          const svg = stepDiagram(s, plan, p);
-          expect(svg.startsWith('<svg'), `${t.id}/${s.kind} diagram`).toBe(true);
-          expect(svg).not.toMatch(/NaN|undefined|Infinity/);
-          expect(s.title + s.text + (s.tip ?? '') + svg).not.toContain(EM_DASH);
+          const kit = { pfx: 't', thumbs: { 1: 'data:image/png;base64,AA' } };
+          const anim = buildAnim(s.scene, plan, kit, s.repeat);
+          expect(anim.duration, `${t.id}/${s.id} duration`).toBeGreaterThan(0);
+          expect(anim.still).toBeGreaterThanOrEqual(0);
+          expect(anim.still).toBeLessThanOrEqual(1);
+          for (const at of [0, 0.2, 0.45, 0.7, 1, 'still'] as const) {
+            const svg = animSvg(s.scene, plan, kit, at, s.repeat);
+            expect(svg.startsWith('<svg'), `${t.id}/${s.id} frame`).toBe(true);
+            expect(svg, `${t.id}/${variant}/${s.id} at ${at}`).not.toMatch(/NaN|undefined|Infinity|null/);
+          }
+          expect(s.title + s.text + (s.tip ?? '') + (s.check ?? '')).not.toContain(EM_DASH);
+          expect(s.title.length, `${t.id}/${s.id}: short title`).toBeLessThanOrEqual(40);
         }
       }
     }
   });
 
-  it('draws 2D sheets and cross-sections without invalid numbers', () => {
+  it('draws 2D sheets without invalid numbers', () => {
     for (const t of diy) {
       const { plan } = samplePlan(t.id);
-      const ex = explodedSvg(plan, 640);
-      expect(ex).toContain('<svg');
-      expect(ex).not.toMatch(/NaN|Infinity/);
       for (const sh of plan.sheets) {
         const front = sideSvg(plan, sh.front, { width: 300, showFoldLines: true, lines: innerLines(plan, sh.index, false) });
         expect(front).not.toMatch(/NaN|Infinity/);

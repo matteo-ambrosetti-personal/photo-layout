@@ -1,18 +1,19 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Dashboard } from './dashboard/Dashboard';
-import { Editor } from './editor/Editor';
+import { ProjectView } from './project/ProjectView';
+import { isStep, type Step } from './project/steps';
 import { Toast } from './components/common';
 import { requestPersistentStorage } from '../db/db';
 
 const GuideView = lazy(() => import('./guide/GuideView'));
 
-type Route = { view: 'dashboard' } | { view: 'editor'; projectId: string } | { view: 'guide'; projectId: string | null; techniqueId: string | null };
+type Route = { view: 'dashboard' } | { view: 'project'; projectId: string; step: Step | null } | { view: 'guide'; projectId: string | null; techniqueId: string | null };
 
 function parseHash(): Route {
   const g = location.hash.match(/^#\/(?:p\/([\w-]+)\/)?guide(?:\/([\w-]+))?/);
   if (g) return { view: 'guide', projectId: g[1] ?? null, techniqueId: g[2] ?? null };
-  const m = location.hash.match(/^#\/p\/([\w-]+)/);
-  return m ? { view: 'editor', projectId: m[1] } : { view: 'dashboard' };
+  const m = location.hash.match(/^#\/p\/([\w-]+)(?:\/([\w-]+))?/);
+  return m ? { view: 'project', projectId: m[1], step: isStep(m[2]) ? m[2] : null } : { view: 'dashboard' };
 }
 
 export function navigate(path: string) {
@@ -29,8 +30,8 @@ export function App() {
   }, []);
   return (
     <>
-      {route.view === 'editor' ? (
-        <Editor key={route.projectId} projectId={route.projectId} />
+      {route.view === 'project' ? (
+        <ProjectView key={route.projectId} projectId={route.projectId} step={route.step} />
       ) : route.view === 'guide' ? (
         <Suspense fallback={<div className="muted" style={{ padding: 40 }}>Loading guide...</div>}>
           <GuideView projectId={route.projectId} techniqueId={route.techniqueId} />

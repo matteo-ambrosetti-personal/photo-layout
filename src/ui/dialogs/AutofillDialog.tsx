@@ -3,7 +3,7 @@ import { Wand2 } from 'lucide-react';
 import { Dialog, Seg } from '../components/common';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
-import { photoUsage } from '../../model/ops';
+import { isPicked, photoUsage } from '../../model/ops';
 import { autofill, type AutofillOptions } from '../../model/autofill';
 
 export function AutofillDialog({ onClose }: { onClose(): void }) {
@@ -11,15 +11,18 @@ export function AutofillDialog({ onClose }: { onClose(): void }) {
   const photos = useProjectStore((s) => s.photos);
   const customs = useProjectStore((s) => s.customLayouts);
   const { traySelection, sheetIndex, notify } = useUI.getState();
-  const [which, setWhich] = useState<'selected' | 'unused'>(traySelection.length ? 'selected' : 'unused');
+  const usage = useMemo(() => photoUsage(project), [project]);
+  const pickedFree = useMemo(() => Object.values(photos).filter((p) => isPicked(p, usage) && !usage.has(p.id)).length, [photos, usage]);
+  const [which, setWhich] = useState<'selected' | 'picked' | 'unused'>(traySelection.length ? 'selected' : pickedFree ? 'picked' : 'unused');
   const [perPage, setPerPage] = useState<AutofillOptions['perPage']>('auto');
   const [from, setFrom] = useState<'current' | 'start'>('current');
   const [createPages, setCreatePages] = useState(true);
   const [bw, setBw] = useState(false);
-  const usage = useMemo(() => photoUsage(project), [project]);
   const list = useMemo(() => {
     const all = Object.values(photos).sort((a, b) => (a.captureDate ?? 0) - (b.captureDate ?? 0) || a.fileName.localeCompare(b.fileName));
-    return which === 'selected' ? all.filter((p) => traySelection.includes(p.id)) : all.filter((p) => !usage.has(p.id));
+    if (which === 'selected') return all.filter((p) => traySelection.includes(p.id));
+    if (which === 'picked') return all.filter((p) => isPicked(p, usage) && !usage.has(p.id));
+    return all.filter((p) => !usage.has(p.id));
   }, [photos, which, traySelection, usage]);
 
   const run = () => {
@@ -57,7 +60,8 @@ export function AutofillDialog({ onClose }: { onClose(): void }) {
           onChange={setWhich}
           options={[
             { value: 'selected', label: `Selected in tray (${traySelection.length})` },
-            { value: 'unused', label: 'All unused' },
+            { value: 'picked', label: `Picked, not placed (${pickedFree})` },
+            { value: 'unused', label: 'Every photo not placed' },
           ]}
         />
       </div>

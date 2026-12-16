@@ -8,6 +8,9 @@ const UTIF = ((UTIFNS as unknown as { default?: typeof UTIFNS }).default ?? UTIF
 /**
  * Replaces the folder pickers with folders inside the Origin Private File
  * System, so tests can "link an SSD folder" without a native dialog.
+ * The app keeps linked folders in IndexedDB: Chrome 153 (Playwright 1.63)
+ * kills the whole browser when it reads such an OPFS handle back, so keep
+ * Playwright at 1.66 or later (Chrome 160 is fine).
  */
 export const pickerMockScript = `
   (() => {

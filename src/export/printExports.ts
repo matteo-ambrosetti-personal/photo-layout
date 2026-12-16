@@ -33,6 +33,15 @@ export function planFor(project: Project): ImpositionPlan {
   return impose({ pageCount: map.pages.length, trimW: project.format.widthMm, trimH: project.format.heightMm, bleed: project.format.bleedMm, prod: project.production });
 }
 
+/** Where a book page lands on the printed sheets: sheet index and side. */
+export function locatePage(plan: ImpositionPlan, page: number): { sheet: number; back: boolean } | null {
+  for (const [i, sh] of plan.sheets.entries()) {
+    if (sh.front.slots.some((s) => s.kind === 'page' && s.page === page)) return { sheet: i, back: false };
+    if (sh.back?.slots.some((s) => s.kind === 'page' && s.page === page)) return { sheet: i, back: true };
+  }
+  return null;
+}
+
 export async function pdfOptions(project: Project): Promise<Partial<PdfOptions>> {
   const c = project.production.colour;
   if (c.mode === 'cmyk') {

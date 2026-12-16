@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useId, useMemo } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import type { AlbumFormat, PaperSpec, Photo, Region, Sheet } from '../../model/types';
 import { bindingZone, frameBoxMm, regionBoxMm, sheetSizeMm, type LayoutCtx } from '../../model/geometry';
@@ -21,7 +21,7 @@ export interface SheetViewProps {
   paper?: PaperSpec | null;
   /** Binding margin per region id, drawn as a hatched zone with the guides. */
   binding?: Record<string, LayoutCtx>;
-  /** Spread halves that are not printed (inside covers). */
+  /** Spread halves that are not printed (inside covers): not drawn and not editable. */
   unprinted?: ('left' | 'right')[];
 }
 
@@ -32,15 +32,10 @@ export const SheetView = memo(function SheetView({ sheet, format, scale, photos,
   const px = (mm: number) => mm * scale;
   return (
     <div className="sheet" style={{ width: px(w + 2 * b), height: px(h + 2 * b), background: sheet.regions[0]?.background ?? '#fff', filter: paper ? paperFilter(paper) : undefined }} data-sheet={sheet.id}>
-      {sheet.regions.map((r) => (
-        <RegionView key={r.id} sheet={sheet} region={r} format={format} scale={scale} photos={photos} interactive={interactive} quality={quality} />
+      {sheet.regions.filter((r) => !unprinted?.includes(r.side as 'left' | 'right')).map((r) => (
+        <RegionView key={r.id} sheet={sheet} region={r} format={format} scale={scale} photos={photos} interactive={interactive} quality={quality} ctx={binding?.[r.id]} />
       ))}
       {paper && paperOverlays(paper).map((st, i) => <div key={i} className="paper-layer" style={st} />)}
-      {unprinted?.map((side) => (
-        <div key={side} className="unprinted" style={{ left: side === 'left' ? 0 : px(b + format.widthMm), width: px(format.widthMm + b), top: 0, height: px(h + 2 * b) }}>
-          {scale > 0.6 && <span>{side === 'left' ? 'Inside front cover' : 'Inside back cover'}<br />not printed</span>}
-        </div>
-      ))}
       {showGuides && binding &&
         sheet.regions.map((r) => {
           const ctx = binding[r.id];
@@ -55,8 +50,9 @@ export const SheetView = memo(function SheetView({ sheet, format, scale, photos,
   );
 });
 
-function RegionView({ sheet, region, format, scale, photos, interactive, quality }: { sheet: Sheet; region: Region; format: AlbumFormat; scale: number; photos: Record<string, Photo>; interactive: boolean; quality: 'proxy' | 'thumb' }) {
+function RegionView({ sheet, region, format, scale, photos, interactive, quality, ctx }: { sheet: Sheet; region: Region; format: AlbumFormat; scale: number; photos: Record<string, Photo>; interactive: boolean; quality: 'proxy' | 'thumb'; ctx?: LayoutCtx }) {
   const box = regionBoxMm(format, sheet, region.side);
+  const keepOut = useMemo(() => (ctx ? bindingZone(box, ctx) : null), [box.w, box.h, ctx?.bindingMm, ctx?.inner]); // eslint-disable-line react-hooks/exhaustive-deps
   const b = format.bleedMm;
   const { w: SW, h: SH } = sheetSizeMm(format, sheet);
   // Region background extends into the bleed on outer edges.
@@ -66,7 +62,9 @@ function RegionView({ sheet, region, format, scale, photos, interactive, quality
   const by1 = SH + b;
   const select = useUI((s) => s.select);
   const selected = useUI((s) => s.selection.type === 'region' && s.selection.regionId === region.id);
-  const drop = useDroppable({ id: `drop-region:${region.id}`, data: { type: 'region', sheetId: sheet.id, regionId: region.id }, disabled: !interactive });
+  // Previews draw the same regions again: only the editable copy may register as a drop target.
+  const own = useId();
+  const drop = useDroppable({ id: interactive ? `drop-region:${region.id}` : `preview:${own}`, data: { type: 'region', sheetId: sheet.id, regionId: region.id }, disabled: !interactive });
   return (
     <>
       <div
@@ -88,7 +86,7 @@ function RegionView({ sheet, region, format, scale, photos, interactive, quality
         const style = { left: (fb.x + b) * scale, top: (fb.y + b) * scale, width: fb.w * scale, height: fb.h * scale };
         const photo = f.placement ? photos[f.placement.photoId] : undefined;
         return interactive ? (
-          <FrameView key={f.id} sheet={sheet} region={region} frame={f} photo={photo} style={style} boxMm={fb} scale={scale} format={format} />
+          <FrameView key={f.id} sheet={sheet} region={region} frame={f} photo={photo} style={style} keepOut={keepOut} scale={scale} format={format} />
         ) : (
           <StaticFrame key={f.id} frame={f} photo={photo} style={style} quality={quality} />
         );

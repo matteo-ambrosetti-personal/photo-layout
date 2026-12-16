@@ -15,7 +15,10 @@ import { sheetSizeMm } from '../../model/geometry';
 
 function parseRange(text: string, max: number): number[] | null {
   const out = new Set<number>();
-  for (const part of text.split(',').map((s) => s.trim()).filter(Boolean)) {
+  for (const part of text
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)) {
     const m = part.match(/^(\d+)(?:\s*-\s*(\d+))?$/);
     if (!m) return null;
     const a = Number(m[1]);
@@ -32,7 +35,7 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
   const notify = useUI((s) => s.notify);
   const sheetIndex = useUI((s) => s.sheetIndex);
   const diy = isDiy(project.production);
-  const [kind, setKind] = useState<ExportKind | 'archive'>(diy ? 'imposed' : 'pdf');
+  const [kind, setKind] = useState<ExportKind | 'archive'>(() => useUI.getState().exportKind ?? (diy ? 'imposed' : 'pdf'));
   const [range, setRange] = useState<'all' | 'current' | 'custom'>('all');
   const [custom, setCustom] = useState(`1-${project.sheets.length}`);
   const [dpi, setDpi] = useState(project.format.exportDpi);
@@ -43,7 +46,7 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
   const abort = useRef<AbortController | null>(null);
   const errors = useMemo(() => preflight(project, photos, linkStatus).filter((i) => i.severity === 'error'), [project, photos, linkStatus]);
 
-  const indices = range === 'all' ? project.sheets.map((_, i) => i) : range === 'current' ? [sheetIndex] : parseRange(custom, project.sheets.length) ?? [];
+  const indices = range === 'all' ? project.sheets.map((_, i) => i) : range === 'current' ? [sheetIndex] : (parseRange(custom, project.sheets.length) ?? []);
   const sample = project.sheets[0] && sheetSizeMm(project.format, project.sheets.find((s) => s.kind === 'page') ?? project.sheets[0]);
   const pxW = sample ? Math.round(((sample.w + (bleed ? 2 * project.format.bleedMm : 0)) * dpi) / 25.4) : 0;
   const pxH = sample ? Math.round(((sample.h + (bleed ? 2 * project.format.bleedMm : 0)) * dpi) / 25.4) : 0;
@@ -60,7 +63,10 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
       setProgress({ done: 0, total: indices.length, label: 'Checking high-res links...' });
       const used = new Set<string>();
       for (const i of wholeBook ? project.sheets.map((_, k) => k) : indices) for (const r of project.sheets[i].regions) for (const f of r.frames) if (f.placement) used.add(f.placement.photoId);
-      const st = await checkLinks(Object.values(photos).filter((p) => used.has(p.id)), true);
+      const st = await checkLinks(
+        Object.values(photos).filter((p) => used.has(p.id)),
+        true,
+      );
       useProjectStore.getState().setLinkStatus(st);
       const bad = Object.entries(st).filter(([, v]) => v !== 'linked' && v !== 'modified');
       if (bad.length) {
@@ -204,13 +210,18 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
             </label>
           )}
           <span className="faint small">
-            {project.format.binding === 'spreads' && !(kind === 'jpeg' && split) ? 'Spread' : 'Page'} size about {split && kind === 'jpeg' ? Math.round(((project.format.widthMm + (bleed ? 2 * project.format.bleedMm : 0)) * dpi) / 25.4) : pxW} × {pxH} px
+            {project.format.binding === 'spreads' && !(kind === 'jpeg' && split) ? 'Spread' : 'Page'} size about {split && kind === 'jpeg' ? Math.round(((project.format.widthMm + (bleed ? 2 * project.format.bleedMm : 0)) * dpi) / 25.4) : pxW} × {pxH}{' '}
+            px
           </span>
         </div>
       )}
       {hiRes && errors.length > 0 && (
         <div className="card small" style={{ borderColor: 'var(--warn)' }}>
-          Preflight found {errors.length} error(s). You can still export, but check them first: {errors.slice(0, 3).map((e) => e.message).join(' · ')}
+          Preflight found {errors.length} error(s). You can still export, but check them first:{' '}
+          {errors
+            .slice(0, 3)
+            .map((e) => e.message)
+            .join(' · ')}
         </div>
       )}
       {progress && (

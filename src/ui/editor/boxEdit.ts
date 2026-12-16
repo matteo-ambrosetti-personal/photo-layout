@@ -101,6 +101,35 @@ function snapEdge(v: number, list: number[], snap: (v: number, l: number[]) => n
   return s;
 }
 
+/**
+ * Keeps a box out of a vertical keep-out band (the binding margin), all in region mm. Moving
+ * slides the box out of the band; resizing stops the edge at the band.
+ */
+export function avoidZone(box: Box, handle: Handle, zone: Box | null, regionW: number): Box {
+  if (!zone) return box;
+  const z0 = zone.x;
+  const z1 = zone.x + zone.w;
+  if (box.x + box.w <= z0 + 0.01 || box.x >= z1 - 0.01) return box;
+  const atLeft = z0 <= 0.01;
+  let { x, w } = box;
+  if (handle === 'move') {
+    if (atLeft) x = z1;
+    else x = z0 - w;
+    if (x < 0 || x + w > regionW) {
+      // too wide to slide out: shrink to the free side
+      x = atLeft ? z1 : Math.max(0, x);
+      w = atLeft ? Math.min(w, regionW - z1) : Math.min(w, z0 - x);
+    }
+  } else if (atLeft) {
+    const right = x + w;
+    x = z1;
+    w = Math.max(MIN_MM, right - z1);
+  } else {
+    w = Math.max(MIN_MM, z0 - x);
+  }
+  return { ...box, x, w };
+}
+
 export function snapTargetsFor(regionW: number, regionH: number, marginMm: number, gapMm: number, others: Box[]): SnapTargets {
   const xs = [0, marginMm, regionW / 2, regionW - marginMm, regionW];
   const ys = [0, marginMm, regionH / 2, regionH - marginMm, regionH];
@@ -121,6 +150,8 @@ export function useRectDrag(opts: {
   scale: number;
   targets: () => SnapTargets;
   regionKey: string;
+  /** A band the box may not enter (the binding margin), region mm. */
+  keepOut?: Box | null;
   apply(r: Rect): void;
 }) {
   const ref = useRef(opts);
@@ -141,7 +172,9 @@ export function useRectDrag(opts: {
       const c = ref.current;
       const dx = (ev.clientX - startX) / c.scale;
       const dy = (ev.clientY - startY) / c.scale;
-      const { box, snaps } = editBox(start, handle, dx, dy, c.regionMm, ev.altKey ? { xs: [], ys: [] } : targets, 6 / c.scale, ev.shiftKey);
+      const edited = editBox(start, handle, dx, dy, c.regionMm, ev.altKey ? { xs: [], ys: [] } : targets, 6 / c.scale, ev.shiftKey);
+      const snaps = edited.snaps;
+      const box = avoidZone(edited.box, handle, c.keepOut ?? null, c.regionMm.w);
       c.apply({ x: box.x / c.regionMm.w, y: box.y / c.regionMm.h, w: box.w / c.regionMm.w, h: box.h / c.regionMm.h });
       useSnapLines.getState().set(snaps.map((s) => ({ ...s, regionKey: c.regionKey })));
     };

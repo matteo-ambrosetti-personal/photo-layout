@@ -28,6 +28,8 @@ export interface SvgOptions {
   /** Draw folds inside forms (not only margin ticks). */
   showFoldLines?: boolean;
   lines?: Mark[];
+  /** Page numbers to outline (the pages being edited). */
+  highlight?: number[];
 }
 
 function slotSvg(s: Slot, opts: SvgOptions, scale: number): string {
@@ -52,6 +54,10 @@ function slotSvg(s: Slot, opts: SvgOptions, scale: number): string {
   // "top" arrow so upside-down panels are obvious
   out += `<path d="M ${cx} ${s.y + s.h * 0.1} l ${-s.w * 0.05} ${s.h * 0.06} h ${s.w * 0.1} z" fill="${thumb ? '#fff' : '#a29d92'}"/>`;
   out += `</g>`;
+  if (s.page !== null && opts.highlight?.includes(s.page)) {
+    const t = Math.max(0.8, 2.2 / scale);
+    out += `<rect x="${s.x + t / 2}" y="${s.y + t / 2}" width="${s.w - t}" height="${s.h - t}" fill="#e7a83c" fill-opacity="0.18" stroke="#e7a83c" stroke-width="${t}"/>`;
+  }
   if (s.creepMm > 0.01 && s.spine) out += `<text x="${s.x + 2}" y="${s.y + s.h - 2}" font-size="${Math.max(3, fs * 0.16)}" fill="#2f6fdf">creep ${s.creepMm.toFixed(2)} mm</text>`;
   return out;
 }
@@ -107,4 +113,13 @@ export function legendSvg(kinds: Mark['kind'][]): string {
     return `<g transform="translate(0 ${i * 16})"><line x1="0" y1="8" x2="28" y2="8" stroke="${st.stroke}" stroke-width="${st.width * 3}"${st.dash ? ` stroke-dasharray="${st.dash.split(' ').map((v) => Number(v) * 2).join(' ')}"` : ''}/><text x="36" y="12" font-size="11" fill="currentColor" font-family="Inter, sans-serif">${esc(st.label)}</text></g>`;
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="${rows.length * 16 + 4}">${rows.join('')}</svg>`;
+}
+
+/** Only the marks and folds of a sheet side, to lay over pages drawn some other way. */
+export function marksSvg(plan: Pick<ImpositionPlan, 'sheetW' | 'sheetH'>, side: Side, lines: Mark[], width: number): string {
+  const { sheetW: W, sheetH: H } = plan;
+  let body = '';
+  for (const l of lines) body += markSvg(l);
+  for (const m of side.marks) body += markSvg(m);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${Math.round((H * width) / W)}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${body}</svg>`;
 }

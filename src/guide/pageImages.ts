@@ -1,4 +1,3 @@
-import type { ImpositionPlan, Side } from '../export/imposition';
 import type { Photo, Project } from '../model/types';
 import { bookPages } from '../model/bookPages';
 import { buildRenderSpec } from '../export/renderSpec';
@@ -60,34 +59,4 @@ export async function albumPageImages(project: Project, photos: Record<string, P
     onProgress?.(++done, map.pages.length);
   }
   return out;
-}
-
-/** Draws a printed sheet side (pages, folds and marks) for the 3D print step. */
-export function sheetCanvas(plan: ImpositionPlan, side: Side, page: (n: number | null) => CanvasImageSource | null, tone = '#fbfaf7'): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  const s = 512 / Math.max(plan.sheetW, plan.sheetH);
-  c.width = Math.round(plan.sheetW * s);
-  c.height = Math.round(plan.sheetH * s);
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, c.width, c.height);
-  for (const slot of side.slots) {
-    const img = slot.kind === 'page' ? page(slot.page) : null;
-    ctx.save();
-    ctx.translate((slot.x + slot.w / 2) * s, (slot.y + slot.h / 2) * s);
-    if (slot.rotation === 180) ctx.rotate(Math.PI);
-    ctx.fillStyle = slot.kind === 'glue-tab' ? '#f3dd9a' : tone;
-    ctx.fillRect((-slot.w / 2) * s, (-slot.h / 2) * s, slot.w * s, slot.h * s);
-    if (img) ctx.drawImage(img, (-slot.w / 2) * s, (-slot.h / 2) * s, slot.w * s, slot.h * s);
-    ctx.restore();
-  }
-  ctx.strokeStyle = '#222';
-  ctx.lineWidth = 1;
-  for (const m of side.marks) {
-    ctx.beginPath();
-    ctx.moveTo(m.x1 * s, m.y1 * s);
-    ctx.lineTo(m.x2 * s, m.y2 * s);
-    ctx.stroke();
-  }
-  return c;
 }

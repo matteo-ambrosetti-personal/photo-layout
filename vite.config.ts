@@ -33,5 +33,8 @@ export default defineConfig({
     }),
   ],
   worker: { format: 'es' },
+  // Packages used only inside workers or lazy imports are not found by the start-up scan. A fresh dev
+  // server would discover them during the first photo import and reload the page, which stops the import.
+  optimizeDeps: { include: ['exifr', 'heic-to', 'utif2', 'lcms-wasm', 'fflate'] },
   build: { target: 'es2022', chunkSizeWarningLimit: 4000 },
 });

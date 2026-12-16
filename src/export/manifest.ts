@@ -1,4 +1,4 @@
-import { effectiveDpi, frameBoxMm, layoutPlacement, rectToBox, regionBoxMm } from '../model/geometry';
+import { frameBoxMm, frameDpi, layoutPlacement, rectToBox, regionBoxMm } from '../model/geometry';
 import { sheetLabel } from '../model/ops';
 import type { Photo, Project } from '../model/types';
 import { printRef } from '../files/linker';
@@ -65,7 +65,7 @@ export function buildManifest(project: Project, photos: Record<string, Photo>, f
             const l = layoutPlacement(box.w, box.h, photo.width, photo.height, p);
             // Crop in pixels of the upright original (EXIF orientation applied), before the album rotation.
             crop = { x: Math.round(l.src.x * photo.width), y: Math.round(l.src.y * photo.height), width: Math.round(l.src.w * photo.width), height: Math.round(l.src.h * photo.height) };
-            dpi = Math.round(effectiveDpi(box.w, box.h, photo.width, photo.height, p));
+            dpi = Math.round(frameDpi(project.format, sheet, region.side, f, photo) ?? 0);
           }
           return {
             frame: fi + 1,

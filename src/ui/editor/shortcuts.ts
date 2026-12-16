@@ -44,6 +44,8 @@ export function useShortcuts() {
         return;
       }
       if (mod) return;
+      // The previews have their own keys (the finished book turns pages with the arrows).
+      if (ui.layoutView !== 'design') return;
       const sheet = project.sheets[ui.sheetIndex];
       const sel = ui.selection;
       const withPlacement = (fn: (p: NonNullable<ReturnType<typeof findFrame>>['placement'] & object) => void) => {

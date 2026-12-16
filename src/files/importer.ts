@@ -119,6 +119,7 @@ function buildPhoto(projectId: Id, src: ImportSource, kind: PhotoKind, res: Prox
     proxyWidth: res.proxyWidth,
     proxyHeight: res.proxyHeight,
     rating: 0,
+    picked: false,
     importedAt: Date.now(),
   };
 }

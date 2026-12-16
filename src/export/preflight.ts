@@ -1,4 +1,4 @@
-import { bindingZone, crossesFold, dpiLevel, effectiveDpi, frameBoxMm, rectToBox, regionBoxMm, textInSafeArea } from '../model/geometry';
+import { bindingZone, crossesFold, dpiLevel, frameDpi, rectToBox, regionBoxMm, textInSafeArea } from '../model/geometry';
 import { layoutCtx, sheetLabel } from '../model/ops';
 import { bookPages, isUnprinted } from '../model/bookPages';
 import { technique } from '../model/techniques';
@@ -39,8 +39,7 @@ export function preflight(project: Project, photos: Record<Id, Photo>, linkStatu
           issues.push({ severity: 'error', message: `${where}: a frame refers to a photo that was removed`, ...at });
           continue;
         }
-        const box = frameBoxMm(project.format, sheet, region.side, frame.rect);
-        const dpi = effectiveDpi(box.w, box.h, photo.width, photo.height, p);
+        const dpi = frameDpi(project.format, sheet, region.side, frame, photo) ?? 0;
         const lvl = dpiLevel(dpi);
         if (lvl === 'low') issues.push({ severity: 'error', message: `${where}: ${photo.fileName} prints at only ${Math.round(dpi)} dpi (zoom out or make the frame smaller)`, ...at });
         else if (lvl === 'fair') issues.push({ severity: 'warning', message: `${where}: ${photo.fileName} prints at ${Math.round(dpi)} dpi`, ...at });
