@@ -16,7 +16,9 @@ It is a static web app: no server, no uploads. Photos, proxies and projects stay
 | Low-res ↔ high-res mapping | Each proxy records the linked folder, relative path, size, date and a content fingerprint of the original. The Links panel checks them, relinks moved files and rebuilds proxies of edited originals. |
 | Colour / B&W | Per photo: colour, B&W, high-contrast B&W, sepia, plus brightness, contrast and saturation. Apply to a page or to the whole album. |
 | Handmade books | 14 binding techniques, paper library, binding margins, imposition onto printer sheets, folding dummy, hole templates, CMYK output and an animated step-by-step guide. See below. |
-| Extras | Print resolution badge on every photo, preflight check before export, guides for bleed, safe area and fold, text boxes with bundled fonts, page backgrounds, autofill by capture date, cover with spine, page reordering, undo/redo, autosave, keyboard shortcuts (press `?`). |
+| Text | Add text anywhere: the **Text** button, or double-click an empty frame or a bare part of a page. 20 bundled fonts (serif, sans, display, handwriting, mono), shown in the font list in their own face and searchable; they are self-hosted, so they work offline and print the same everywhere. In Chrome and Edge, **Use fonts on this computer** in the font list adds the fonts installed on your Mac (Chrome asks once); preflight warns when a text uses one of them on a computer where it cannot be read. |
+| Backgrounds and graphics | Plain or gradient page backgrounds (linear or radial, with presets) for one page, both pages or the whole book; lines (solid, dashed or dotted) and boxes, outlined and/or filled; a border of any width and colour around photos. All of it is drawn in the exports. |
+| Extras | Print resolution badge on every photo, preflight check before export, guides for bleed, safe area and fold, autofill by capture date, cover with spine, page reordering, undo/redo, autosave, keyboard shortcuts (press `?`). |
 
 ## Handmade books: Print & bind
 
@@ -52,9 +54,11 @@ Open **Print & bind** from the button next to the album name (or choose "How wil
 **Paper preview**: the **Paper** toggle in the editor toolbar simulates tone, finish and texture on screen (never in exports).
 
 **Technique guide**: the dashboard's **Binding techniques** button, or **Step-by-step guide** in Print & bind, opens a guide for every technique, using your own pages when opened from an album:
-- **Step by step**: each step animated in 3D (or as a diagram), naming your actual sheets and pages, with play, pause, previous and next.
-- **3D** and **Exploded 3D**: the bound book, which you can rotate and open at any spread.
-- **Printed sheets (2D)** and **Exploded 2D**: front and back of each sheet with fold, cut and hole marks, and a cross-section of how the pieces sit together.
+- **Steps**: each step animated as a 2D diagram, naming your actual sheets and pages, with play, pause, previous and next.
+- **Printed sheets**: front and back of each sheet with fold, cut and hole marks.
+- **Finished book**: your pages in reading order, as the bound book shows them.
+
+**Copies on one sheet**: in the Book step you choose the design first, then the paper in your printer, then the size of the design on that paper. When the paper holds the design more than once (two mini zines on A3, for example), **Fill the sheet** prints that many copies on each sheet, and the guide adds the cut that separates them.
 
 ### Before printing a whole book
 
@@ -75,7 +79,7 @@ Safari and Firefox can open the app and import low-res copies, but they cannot k
 3. **Lay out**: pick layouts in the right panel, drag photos into frames, double-click to crop. Use Autofill to rough out many pages at once.
 4. **RAW files**: browsers cannot develop RAW, so RAW photos start with the camera's embedded JPEG preview. Export your edited TIFF/JPEG files from Lightroom or Capture One, then in **Links > Link developed versions** pick that folder. Files are matched by name (`IMG_1234.CR3` ↔ `IMG_1234.tif` or `IMG_1234-Edit.tif`), the proxy is rebuilt from the developed file and exports use it.
 5. **Preflight**: checks links, print resolution, RAW previews, colour profiles, text outside the safe area and photos crossing the fold.
-6. **Export**: connect the SSD, choose Spreads PDF, Pages PDF, Printed sheets PDF or JPEG, and pick the destination folder.
+6. **Export**: connect the SSD and choose Spreads PDF, Pages PDF, Printed sheets PDF or JPEG. The first time, choose an exports folder: Chrome does not allow saving straight into Desktop, Documents or Downloads, so make a folder inside one of them (for example `Album exports`). The app remembers it, and each export goes into its own subfolder named after the album, the export and the date.
 
 ### Good to know
 

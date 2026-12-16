@@ -124,17 +124,84 @@ export async function pickFiles(): Promise<FileSystemFileHandle[]> {
   }
 }
 
-/** Writable destination folder for exports (asks once per session). */
-export async function pickExportFolder(): Promise<FileSystemDirectoryHandle> {
-  if (!window.showDirectoryPicker) throw new Error('Folder export needs Chrome, Edge, Brave or Arc.');
+// ------------------------------------------------------------ exports folder
+
+const EXPORT_FOLDER_KEY = 'exportFolder';
+
+/** Chrome said no to writing in the folder (or the user said no to its question). */
+export class NoWritePermission extends Error {
+  constructor() {
+    super('Permission to save in that folder was not given.');
+  }
+}
+
+/** The exports folder chosen earlier, if any (it lives in this browser profile). */
+export async function getExportFolder(): Promise<FileSystemDirectoryHandle | null> {
   try {
-    const h = await window.showDirectoryPicker({ id: 'export', mode: 'readwrite' });
-    if (!(await ensurePermission(h, true, 'readwrite'))) throw new Error('Permission to write in that folder was refused.');
-    return h;
+    const row = await db.settings.get(EXPORT_FOLDER_KEY);
+    return (row?.value as FileSystemDirectoryHandle | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Asks for the exports folder and remembers it. Chrome refuses the Desktop,
+ * Documents and Downloads folders themselves ("contains system files"), so
+ * the dialog explains to make a folder inside one of them first.
+ */
+export async function chooseExportFolder(): Promise<FileSystemDirectoryHandle> {
+  if (!window.showDirectoryPicker) throw new Error('Saving into a folder needs Chrome, Edge, Brave or Arc.');
+  let h: FileSystemDirectoryHandle;
+  try {
+    h = await window.showDirectoryPicker({ id: 'export', mode: 'readwrite' });
   } catch (e) {
     if (isAbort(e)) throw new UserCancelled();
     throw e;
   }
+  if (!(await ensurePermission(h, true, 'readwrite'))) throw new NoWritePermission();
+  await db.settings.put({ key: EXPORT_FOLDER_KEY, value: h });
+  return h;
+}
+
+/** The remembered exports folder, once it can be written to (asks Chrome again when needed), or null. */
+export async function readyExportFolder(h: FileSystemDirectoryHandle): Promise<FileSystemDirectoryHandle | null> {
+  if (!(await ensurePermission(h, true, 'readwrite'))) throw new NoWritePermission();
+  return (await folderReachable(h)) ? h : null;
+}
+
+/** "My album - Printed sheets - 2026-12-16 0912": one new folder per export. */
+export function exportFolderName(album: string, label: string, when: Date): string {
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${when.getFullYear()}-${p2(when.getMonth() + 1)}-${p2(when.getDate())} ${p2(when.getHours())}${p2(when.getMinutes())}`;
+  const clean = (s: string) =>
+    s
+      .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-')
+      .replace(/^[.\s]+|[.\s]+$/g, '')
+      .slice(0, 80) || 'Album';
+  return `${clean(album)} - ${label} - ${stamp}`;
+}
+
+/** The first of "name", "name (2)", "name (3)"... that is not taken. */
+export async function uniqueName(name: string, taken: (n: string) => Promise<boolean>): Promise<string> {
+  if (!(await taken(name))) return name;
+  for (let i = 2; ; i++) {
+    const n = `${name} (${i})`;
+    if (!(await taken(n))) return n;
+  }
+}
+
+/** Makes a new subfolder for one export. */
+export async function newExportSubfolder(parent: FileSystemDirectoryHandle, name: string): Promise<FileSystemDirectoryHandle> {
+  const free = await uniqueName(name, async (n) => {
+    try {
+      await parent.getDirectoryHandle(n);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  return parent.getDirectoryHandle(free, { create: true });
 }
 
 export async function writeFile(dir: FileSystemDirectoryHandle, name: string, data: Blob): Promise<void> {

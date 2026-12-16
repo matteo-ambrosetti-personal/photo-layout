@@ -1,5 +1,6 @@
 import { frameBoxMm, layoutPlacement, PT_TO_MM, rectToBox, regionBoxMm, sheetSizeMm, toneFilter, type Box } from '../model/geometry';
 import { fontCss, LINE_HEIGHT, textLines } from '../model/text';
+import { dashPattern, gradientGeometry, lineEnds, type GradientGeometry } from '../model/graphics';
 import type { AlbumFormat, Photo, Rotation, Sheet } from '../model/types';
 
 /**
@@ -9,7 +10,8 @@ import type { AlbumFormat, Photo, Rotation, Sheet } from '../model/types';
 export interface RenderSpec {
   widthPx: number;
   heightPx: number;
-  backgrounds: { box: Box; color: string }[];
+  /** Plain colours, or gradients when set (pixel geometry). */
+  backgrounds: { box: Box; color: string; gradient?: GradientGeometry }[];
   images: {
     photoId: string;
     clip: Box;
@@ -20,6 +22,10 @@ export interface RenderSpec {
     flipH: boolean;
     filter: string;
   }[];
+  /** Photo borders, drawn inside the box after the photos. */
+  borders: { box: Box; widthPx: number; color: string }[];
+  /** Lines and boxes, drawn after the borders and before the text. */
+  shapes: ShapeOp[];
   texts: {
     box: Box;
     rotation: number;
@@ -33,6 +39,13 @@ export interface RenderSpec {
   /** Output pieces cut from the canvas (one, or two when a spread is split into pages). */
   pieces: { suffix: string; box: Box; trim: Box }[];
 }
+
+export type ShapeOp = ({ kind: 'line'; x1: number; y1: number; x2: number; y2: number } | { kind: 'box'; box: Box; fill: string | null }) & {
+  stroke: string;
+  widthPx: number;
+  dash: number[];
+  cap: 'butt' | 'round';
+};
 
 export interface SpecOptions {
   dpi: number;
@@ -78,6 +91,8 @@ export function buildRenderSpec(format: AlbumFormat, sheet: Sheet, photos: Recor
     heightPx: Math.round(vp.h * k),
     backgrounds: [],
     images: [],
+    borders: [],
+    shapes: [],
     texts: [],
     pieces: [],
   };
@@ -86,7 +101,8 @@ export function buildRenderSpec(format: AlbumFormat, sheet: Sheet, photos: Recor
     const rb = regionBoxMm(format, sheet, region.side);
     const bx0 = rb.x <= 0.01 ? -format.bleedMm : rb.x;
     const bx1 = rb.x + rb.w >= SW - 0.01 ? SW + format.bleedMm : rb.x + rb.w;
-    spec.backgrounds.push({ box: toPx({ x: bx0, y: -format.bleedMm, w: bx1 - bx0, h: SH + 2 * format.bleedMm }), color: region.background });
+    const bgBox = toPx({ x: bx0, y: -format.bleedMm, w: bx1 - bx0, h: SH + 2 * format.bleedMm });
+    spec.backgrounds.push({ box: bgBox, color: region.background, ...(region.fill ? { gradient: gradientGeometry(region.fill, bgBox) } : {}) });
     for (const frame of region.frames) {
       const p = frame.placement;
       const photo = p ? photos[p.photoId] : undefined;
@@ -104,6 +120,21 @@ export function buildRenderSpec(format: AlbumFormat, sheet: Sheet, photos: Recor
         flipH: p.flipH,
         filter: toneFilter(p),
       });
+      if (frame.border && frame.border.widthPt > 0) spec.borders.push({ box: toPx(fb), widthPx: frame.border.widthPt * PT_TO_MM * k, color: frame.border.color });
+    }
+    for (const sh of region.shapes ?? []) {
+      const widthPx = sh.strokePt * PT_TO_MM * k;
+      const { dash, cap } = dashPattern(sh.dash, widthPx);
+      const paint = { stroke: sh.stroke, widthPx, dash, cap };
+      if (sh.kind === 'line') {
+        const e = lineEnds(sh.rect, rb);
+        if (!visible({ x: Math.min(e.x1, e.x2), y: Math.min(e.y1, e.y2), w: Math.abs(e.x2 - e.x1), h: Math.abs(e.y2 - e.y1) })) continue;
+        spec.shapes.push({ kind: 'line', x1: X(e.x1), y1: Y(e.y1), x2: X(e.x2), y2: Y(e.y2), ...paint });
+      } else {
+        const box = rectToBox(sh.rect, rb);
+        if (!visible(box)) continue;
+        spec.shapes.push({ kind: 'box', box: toPx(box), fill: sh.fill, ...paint });
+      }
     }
     for (const t of region.texts) {
       if (!t.text.trim()) continue;

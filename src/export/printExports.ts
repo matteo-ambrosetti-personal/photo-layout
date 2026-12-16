@@ -8,6 +8,8 @@ import { buildRenderSpec, pageViewport, type RenderSpec } from './renderSpec';
 import { PdfWriter, type ComposedPage, type PdfLine, type PdfMask, type PdfOptions, type PlacedImage } from './pdfWriter';
 import { openOutput, renderPool, sourcesFor, type ExportResult } from './exportJob';
 import { absoluteFonts } from '../ui/fonts';
+import { exportFonts } from '../ui/localFonts';
+import type { FontDef } from '../ui/fonts-registry';
 import { safeName } from './archive';
 import type { RenderPiece } from './render.worker';
 import { loadCmykSetup } from './cmyk/profiles';
@@ -22,6 +24,7 @@ export interface PrintExportOptions {
   kind: 'imposed' | 'pages' | 'dummy' | 'templates';
   dpi: number;
   quality: number;
+  folder: FileSystemDirectoryHandle | null;
   onProgress(done: number, total: number, label: string): void;
   signal?: AbortSignal;
 }
@@ -54,7 +57,8 @@ export async function pdfOptions(project: Project): Promise<Partial<PdfOptions>>
 // ------------------------------------------------------------ page rendering
 
 class PageRenderer {
-  private fonts = absoluteFonts();
+  // The album's fonts, plus Inter for the page numbers of the folding dummy.
+  private fonts: Promise<FontDef[]> | null = null;
   private map: ReturnType<typeof bookPages>;
   constructor(
     private project: Project,
@@ -74,6 +78,9 @@ class PageRenderer {
   async render(n: number, spine: Slot['spine']): Promise<RenderPiece> {
     const page = this.page(n);
     const { format } = this.project;
+    // Loaded first: the text is measured on this thread while the spec is built.
+    this.fonts ??= exportFonts(this.project).then((f) => (f.some((x) => x.family === 'Inter') ? f : [...f, ...absoluteFonts(['Inter'])]));
+    const fonts = await this.fonts;
     let spec: RenderSpec;
     let sources = {};
     if (this.dummy || !page) {
@@ -83,7 +90,7 @@ class PageRenderer {
       spec = buildRenderSpec(format, sheet, this.photos, { dpi: this.dpi, includeBleed: true, splitSpreads: false, viewportMm: pageViewport(format, sheet, page.half) });
       sources = await sourcesFor(sheet, this.photos, false, new Set(spec.images.map((i) => i.photoId)));
     }
-    const [piece] = await renderPool().run({ spec, sources, quality: this.quality, fonts: this.fonts, cmyk: this.cmyk ?? undefined });
+    const [piece] = await renderPool().run({ spec, sources, quality: this.quality, fonts, cmyk: this.cmyk ?? undefined });
     return piece;
   }
 }
@@ -108,7 +115,7 @@ export function dummySpec(W: number, H: number, b: number, dpi: number, page: nu
     { box: { x: 0, y: b * k + small * 0.5, w, h: small * 1.4 }, rotation: 0, font: `400 ${small}px "Inter"`, fontPx: small, lineHeightPx: small * 1.25, color: '#666666', align: 'center', lines: ['▲ top'] },
   ];
   if (page !== null && spine) texts.push({ box: { x: 0, y: h - b * k - small * 2, w, h: small * 1.4 }, rotation: 0, font: `400 ${small}px "Inter"`, fontPx: small, lineHeightPx: small * 1.25, color: '#5577aa', align: spine === 'left' ? 'left' : spine === 'right' ? 'right' : 'center', lines: [spine === 'left' ? '   ◀ spine' : spine === 'right' ? 'spine ▶   ' : 'spine'] });
-  return { widthPx: Math.round(w), heightPx: Math.round(h), backgrounds, images: [], texts, pieces: [{ suffix: '', box: { x: 0, y: 0, w: Math.round(w), h: Math.round(h) }, trim: { x: b * k, y: b * k, w: W * k, h: H * k } }] };
+  return { widthPx: Math.round(w), heightPx: Math.round(h), backgrounds, images: [], borders: [], shapes: [], texts, pieces: [{ suffix: '', box: { x: 0, y: 0, w: Math.round(w), h: Math.round(h) }, trim: { x: b * k, y: b * k, w: W * k, h: H * k } }] };
 }
 
 // ------------------------------------------------------------ marks and labels
@@ -223,7 +230,7 @@ export async function runPrintExport(project: Project, photos: Record<string, Ph
   const base = safeName(project.name);
   const prod = project.production;
   const t = technique(prod.techniqueId);
-  const out = await openOutput(`${base}-print`);
+  const out = await openOutput(`${base}-print`, { folder: opts.folder, album: project.name, kind: opts.kind });
   const files: string[] = [];
   const pdfOpts = await pdfOptions(project);
   const cmyk = prod.colour.mode === 'cmyk' && prod.colour.profileId ? { profileId: prod.colour.profileId, intent: prod.colour.intent, profile: (await loadCmykSetup(prod.colour.profileId)).profile } : null;

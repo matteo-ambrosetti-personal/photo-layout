@@ -6,6 +6,7 @@ import { isDiy } from '../model/production';
 import { impose } from './imposition';
 import type { Id, LinkStatus, Photo, Project } from '../model/types';
 import { isSrgbName } from '../imaging/icc';
+import { DEFAULT_FONT } from '../model/text';
 
 export type Severity = 'error' | 'warning' | 'info';
 
@@ -18,15 +19,24 @@ export interface Issue {
   textId?: Id;
 }
 
+export interface PreflightOptions {
+  /** Whether a text font prints as designed on this computer (fonts on the computer need permission). */
+  fontAvailable?(family: string, source: 'bundled' | 'local' | undefined): boolean;
+}
+
 /** Checks the album before printing. */
-export function preflight(project: Project, photos: Record<Id, Photo>, linkStatus: Record<Id, LinkStatus>): Issue[] {
+export function preflight(project: Project, photos: Record<Id, Photo>, linkStatus: Record<Id, LinkStatus>, opts: PreflightOptions = {}): Issue[] {
   const issues: Issue[] = [];
   const seenPhoto = new Set<Id>();
   const emptySheets: number[] = [];
+  const missingFonts = new Set<string>();
+  const map = bookPages(project);
   project.sheets.forEach((sheet, sheetIndex) => {
     const where = sheetLabel(project, sheetIndex);
     let emptyFrames = 0;
     for (const region of sheet.regions) {
+      // The inside of a cover does not print: its frames are neither empty nor checked (bindingIssues warns about content there).
+      if (sheet.kind === 'page' && isUnprinted(map, sheetIndex, region.side)) continue;
       for (const frame of region.frames) {
         const p = frame.placement;
         if (!p) {
@@ -56,6 +66,16 @@ export function preflight(project: Project, photos: Record<Id, Photo>, linkStatu
       }
       for (const t of region.texts) {
         if (!textInSafeArea(project.format, sheet, region.side, t)) issues.push({ severity: 'warning', message: `${where}: text "${t.text.slice(0, 24)}" is outside the safe area and may be trimmed`, sheetIndex, regionId: region.id, textId: t.id });
+        if (opts.fontAvailable && !opts.fontAvailable(t.fontFamily, t.fontSource) && !missingFonts.has(t.fontFamily)) {
+          missingFonts.add(t.fontFamily);
+          issues.push({
+            severity: 'warning',
+            message: `${where}: text "${t.text.slice(0, 24)}" uses ${t.fontFamily}, a font on this computer that the app cannot read yet. Open the text's Font list and click "Use fonts on this computer", or it may print in ${DEFAULT_FONT}.`,
+            sheetIndex,
+            regionId: region.id,
+            textId: t.id,
+          });
+        }
       }
     }
     if (emptyFrames) emptySheets.push(sheetIndex);

@@ -72,6 +72,8 @@ export interface PrintSheet {
   front: Side;
   back: Side | null;
   formIds: number[];
+  /** Where each form sits on the front, in the order of formIds (for cutting copies apart). */
+  placed: { x: number; y: number; w: number; h: number }[];
 }
 
 export interface ImpositionPlan {
@@ -85,6 +87,8 @@ export interface ImpositionPlan {
   blanksAdded: number;
   cols: number;
   rows: number;
+  /** Copies of each form (1 = one book). */
+  copies: number;
   scale: number;
   fits: boolean;
   /** Largest scale at which one form fits. */
@@ -563,7 +567,10 @@ export function impose(input: ImposeInput): ImpositionPlan {
   if (scale !== 1) warnings.push(`Printed at ${Math.round(scale * 100)} %: the finished book will be ${Math.round(W * scale)} × ${Math.round(H * scale)} mm per page.`);
 
   const perSheet = cols * rows;
-  const nSheets = Math.ceil(forms.length / perSheet);
+  // Copies: each form repeated in a row, so copies of the same form share a sheet (step and repeat).
+  const copies = Math.max(1, Math.floor(prod.copies ?? 1));
+  const queue = copies > 1 ? forms.flatMap((f) => Array.from({ length: copies }, () => f)) : forms;
+  const nSheets = Math.ceil(queue.length / perSheet);
   const cellW = fw + 2 * bleed;
   const cellH = fh + 2 * bleed;
   const gridW = cols * cellW;
@@ -582,7 +589,7 @@ export function impose(input: ImposeInput): ImpositionPlan {
     const formIds: number[] = [];
     for (let k = 0; k < perSheet; k++) {
       const fi = prod.cutAndStack ? k * nSheets + n : n * perSheet + k;
-      const form = forms[fi];
+      const form = queue[fi];
       if (!form) continue;
       formIds.push(form.id);
       const c = k % cols;
@@ -616,6 +623,7 @@ export function impose(input: ImposeInput): ImpositionPlan {
       front: { slots: frontSlots, marks: frontMarks },
       back: hasBack ? { slots: backSlots, marks: backMarks } : null,
       formIds,
+      placed: placedFront.map(({ x, y, w, h }) => ({ x, y, w, h })),
     });
   }
 
@@ -649,6 +657,7 @@ export function impose(input: ImposeInput): ImpositionPlan {
     blanksAdded,
     cols,
     rows,
+    copies,
     scale,
     fits,
     fitScale,

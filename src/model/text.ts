@@ -5,8 +5,16 @@ import { PT_TO_MM } from './geometry';
 export const TEXT_LAYOUT_SCALE = 10;
 export const LINE_HEIGHT = 1.25;
 
+/** The font new text starts in, and the one text falls back to when its own font is missing. */
+export const DEFAULT_FONT = 'Cormorant Garamond';
+
+/** A CSS font-family list for a text: its own font, then the default. */
+export function fontStack(family: string): string {
+  return family === DEFAULT_FONT ? `"${family}", serif` : `"${family}", "${DEFAULT_FONT}", serif`;
+}
+
 export function fontCss(t: Pick<TextBox, 'italic' | 'weight' | 'fontFamily'>, px: number): string {
-  return `${t.italic ? 'italic ' : ''}${t.weight} ${px}px "${t.fontFamily}"`;
+  return `${t.italic ? 'italic ' : ''}${t.weight} ${px}px ${fontStack(t.fontFamily)}`;
 }
 
 /** Greedy word wrap. `measure` returns the width of a string in the same unit as maxWidth. */

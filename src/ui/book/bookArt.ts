@@ -139,3 +139,20 @@ export function scaleSvg(w: number, h: number, pxPerMm: number): string {
   const s = `<rect x="2" y="${boxH - aH - 2}" width="${aW}" height="${aH}" fill="none" stroke="#75736f" stroke-width="2" stroke-dasharray="8 6"/><text x="${2 + aW - 8}" y="${boxH - aH + 26}" font-size="26" text-anchor="end" fill="#75736f" font-family="Inter, sans-serif">A4</text><rect x="2" y="${boxH - h - 2}" width="${w}" height="${h}" fill="rgba(216,166,87,0.18)" stroke="${ACCENT}" stroke-width="3"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(boxW * pxPerMm)}" height="${Math.round(boxH * pxPerMm)}" viewBox="0 0 ${boxW} ${boxH}" aria-hidden="true">${s}</svg>`;
 }
+
+/** A sheet of paper drawn at true scale (`pxPerMm`), standing upright. */
+export function paperSvg(w: number, h: number, pxPerMm: number): string {
+  const s = Math.min(w, h);
+  const l = Math.max(w, h);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(s * pxPerMm) + 2}" height="${Math.round(l * pxPerMm) + 2}" viewBox="-2 -2 ${s + 4} ${l + 4}" aria-hidden="true"><rect x="0" y="0" width="${s}" height="${l}" fill="#f4f1ea" stroke="#75736f" stroke-width="2"/></svg>`;
+}
+
+/** One printed sheet with the design's pages on it (from an imposition plan), `widthPx` wide or `heightPx` tall, whichever is smaller. */
+export function onSheetSvg(plan: { sheetW: number; sheetH: number; sheets: { front: { slots: { x: number; y: number; w: number; h: number; kind: string }[] } }[] }, widthPx: number, heightPx: number): string {
+  const W = plan.sheetW;
+  const H = plan.sheetH;
+  const k = Math.min(widthPx / W, heightPx / H);
+  const slots = plan.sheets[0]?.front.slots ?? [];
+  const pages = slots.map((s) => `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${s.kind === 'page' ? 'rgba(216,166,87,0.28)' : 'rgba(117,115,111,0.35)'}" stroke="${s.kind === 'page' ? ACCENT : '#75736f'}" stroke-width="${Math.max(0.6, 1 / k)}"/>`).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(W * k)}" height="${Math.round(H * k)}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><rect x="0" y="0" width="${W}" height="${H}" fill="#f4f1ea"/>${pages}<rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="#75736f" stroke-width="${Math.max(0.8, 1.2 / k)}"/></svg>`;
+}

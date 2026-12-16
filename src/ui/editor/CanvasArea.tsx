@@ -1,5 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronLeft, ChevronRight, Columns2, Crop, Droplets, Grid3x3, LayoutTemplate, Plus, RectangleHorizontal, Save, ScrollText, Settings2, Type } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Columns2, Crop, Droplets, Grid3x3, LayoutTemplate, Minus, Plus, RectangleHorizontal, Save, ScrollText, Settings2, Square, Type } from 'lucide-react';
+import { isDark, newShape } from '../../model/graphics';
+import { addTextAt } from './addText';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
 import { SheetView } from './SheetView';
@@ -13,8 +15,6 @@ import { FinishedBook } from './FinishedBook';
 import type { LayoutView } from '../../store/uiStore';
 import type { LayoutCtx } from '../../model/geometry';
 import { useSnapLines } from './boxEdit';
-import { DEFAULT_FONT } from '../fonts';
-import type { TextBox } from '../../model/types';
 
 export function CanvasArea() {
   const project = useProjectStore((s) => s.project)!;
@@ -68,23 +68,15 @@ export function CanvasArea() {
 
   const addText = () => {
     const region = targetRegion();
+    addTextAt(sheet, region, regionBoxMm(project.format, sheet, region.side));
+  };
+
+  const addShape = (kind: 'line' | 'box') => {
+    const region = targetRegion();
     const rb = regionBoxMm(project.format, sheet, region.side);
     const id = uid();
-    const t: TextBox = {
-      id,
-      rect: { x: 0.15, y: 0.42, w: 0.7, h: Math.min(0.16, 30 / rb.h) },
-      text: 'Your title',
-      fontFamily: DEFAULT_FONT,
-      fontSizePt: 24,
-      color: region.background.toLowerCase() === '#111111' || region.background.toLowerCase() === '#000000' ? '#f2f0ea' : '#222222',
-      align: 'center',
-      weight: 400,
-      italic: false,
-      rotation: region.side === 'spine' ? -90 : 0,
-    };
-    if (region.side === 'spine') t.rect = { x: 0.05, y: 0.15, w: 0.9, h: 0.7 };
-    update((d) => d.sheets[sheetIndex].regions.find((r) => r.id === region.id)!.texts.push(t));
-    select({ type: 'text', regionId: region.id, textId: id });
+    update((d) => d.sheets[sheetIndex].regions.find((r) => r.id === region.id)!.shapes.push(newShape(kind, id, rb, isDark(region.fill?.from ?? region.background))));
+    select({ type: 'shape', regionId: region.id, shapeId: id });
   };
 
   const addFrame = () => {
@@ -188,11 +180,19 @@ export function CanvasArea() {
                 </button>
               </>
             )}
-            <button className="btn sm" onClick={addText} title="Add a text box">
-              <Type size={14} /> Text
-            </button>
           </>
         )}
+        <div className="tool-group" role="group" aria-label="Add to the page">
+          <button className="btn sm" onClick={addText} title="Add a text box (or double-click an empty frame or a bare part of the page)">
+            <Type size={14} /> Text
+          </button>
+          <button className="btn sm" onClick={() => addShape('line')} title="Add a line">
+            <Minus size={14} /> Line
+          </button>
+          <button className="btn sm" onClick={() => addShape('box')} title="Add a box">
+            <Square size={14} /> Box
+          </button>
+        </div>
         {project.production.colour.mode === 'cmyk' && (
           <button className={`btn sm ${softProof ? 'active' : ''}`} title="Show photos through the printer's CMYK profile (approximate)" disabled={!project.production.colour.profileId} onClick={() => useUI.getState().setSoftProof(!softProof)}>
             <Droplets size={14} /> CMYK proof
@@ -217,7 +217,7 @@ export function CanvasArea() {
         >
           <Grid3x3 size={14} />
         </button>
-        <button className={`btn sm ${advanced ? 'active' : ''}`} aria-pressed={advanced} title="Frames by hand, text, margins and photo adjustments" onClick={() => setAdvanced(!advanced)}>
+        <button className={`btn sm ${advanced ? 'active' : ''}`} aria-pressed={advanced} title="Frames by hand, margins and photo adjustments" onClick={() => setAdvanced(!advanced)}>
           <Settings2 size={14} /> Advanced
         </button>
       </>

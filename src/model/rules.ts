@@ -197,10 +197,30 @@ export function paperFor(t: Technique, current: PaperSpec): PaperSpec {
   return { ...paperById(id)! };
 }
 
-// ------------------------------------------------------------ does it fit, and on which sheet?
+// ------------------------------------------------------------ the paper in the printer
 
-/** Sheets the guide may choose, smallest first: home printers, then copy shops. */
-export const GUIDED_SHEETS: SheetPreset[] = ['A4', 'A3', 'SRA3', 'A3+'].map((id) => SHEET_SIZES.find((s) => s.presetId === id)!);
+export type SheetChoice = Production['sheet'];
+
+/** Paper sizes offered in the guided step: home printers first, then copy shops. */
+export const PRINTER_PAPERS: SheetPreset[] = ['A4', 'A3', 'A3+', 'SRA3', 'A5', 'Letter', 'Tabloid'].map((id) => SHEET_SIZES.find((s) => s.presetId === id)!);
+
+export function sheetOf(p: { presetId: string | null; widthMm: number; heightMm: number }): SheetChoice {
+  return { presetId: p.presetId, widthMm: p.widthMm, heightMm: p.heightMm };
+}
+
+/** "A4", or "33 × 48 cm" for a custom sheet. */
+export function sheetName(s: SheetChoice): string {
+  return s.presetId ?? `${cm(Math.min(s.widthMm, s.heightMm))} × ${cm(Math.max(s.widthMm, s.heightMm))} cm`;
+}
+
+const sameSheet = (a: SheetChoice, b: SheetChoice) => Math.abs(Math.min(a.widthMm, a.heightMm) - Math.min(b.widthMm, b.heightMm)) < 0.5 && Math.abs(Math.max(a.widthMm, a.heightMm) - Math.max(b.widthMm, b.heightMm)) < 0.5;
+
+/** The guided paper card a sheet matches, if any. */
+export function paperPreset(s: SheetChoice): SheetPreset | undefined {
+  return PRINTER_PAPERS.find((p) => sameSheet(p, s));
+}
+
+// ------------------------------------------------------------ does it fit on that paper?
 
 const LAB_BLEED = 3;
 const TRIM_MARGIN = 5;
@@ -208,18 +228,20 @@ const TRIM_MARGIN = 5;
 export interface TechniqueFit {
   ok: boolean;
   /**
-   * lab: no sheet to plan. exact: the pages fill the sheet, so folding (and any cuts along
-   * the folds) is all that is needed. trim: printed with bleed and crop marks, then cut to size.
+   * lab: no sheet to plan. exact: the pages fill the sheet, so folding (and cutting the sheet
+   * apart) is all that is needed. trim: printed with bleed and crop marks, then cut to size.
    */
   mode: 'lab' | 'exact' | 'trim';
-  sheet: SheetPreset | null;
-  /** Forms (folded sheets, leaves, strips) per printed sheet. */
+  sheet: SheetChoice | null;
+  /** Pieces (folded sheets, leaves, strips, zines) per printed sheet. */
   perSheet: number;
   production: Production;
   bleedMm: number;
+  /** The plan behind the fit (null for a lab book). */
+  plan: ImpositionPlan | null;
   /** Why it does not work at this size or with this paper. */
   reason?: string;
-  /** Largest page of the same proportions that works (on the largest sheet). */
+  /** Largest page of the same proportions that works on this sheet. */
   maxPage?: { w: number; h: number };
 }
 
@@ -231,79 +253,244 @@ function planOn(prod: Production, w: number, h: number, bleed: number, t: Techni
   return impose({ pageCount: pages ?? samplePages(t), trimW: w, trimH: h, bleed, prod });
 }
 
-/**
- * Print settings for a technique at a page size. Tries the smallest sheet first, and on each
- * sheet prefers pages that fill it exactly (fold only) over printing larger and trimming.
- */
-export function fitTechnique(page: { w: number; h: number }, id: TechniqueId, paper: PaperSpec, base: Production = defaultProduction(), pages?: number): TechniqueFit {
-  const t = technique(id);
-  const start: Production = { ...withTechnique({ ...base, paper: { ...paper } }, id), scale: 1, nUpCols: 0, nUpRows: 0, cutAndStack: false };
-  // Double-sided only where the structure needs it: simpler to print, and one-sided paper works.
-  start.sides = t.sides === 'both' && paper.sides === 'both' ? 'double' : 'single';
-  if (id === 'lab') {
-    const production: Production = { ...start, sides: 'double', marks: { crop: true, fold: true, labels: true }, printerMarginMm: TRIM_MARGIN };
-    return { ok: true, mode: 'lab', sheet: null, perSheet: 0, production, bleedMm: LAB_BLEED };
-  }
-  const paperIssue = paperProblem(paper, t);
-  for (const sheet of GUIDED_SHEETS) {
-    const exact: Production = { ...start, sheet: { presetId: sheet.presetId, widthMm: sheet.widthMm, heightMm: sheet.heightMm }, printerMarginMm: 0, marks: { crop: false, fold: false, labels: false } };
-    const pe = planOn(exact, page.w, page.h, 0, t, pages);
-    const used = pe.forms.length ? pe.cols * pe.rows * Math.max(...pe.forms.map((f) => f.w * f.h)) : 0;
-    // A one-sheet zine is one form: it must fill the sheet by itself.
-    const filled = t.structure === 'zine-grid' ? pe.cols * pe.rows === 1 : true;
-    if (pe.fits && filled && used >= 0.97 * sheet.widthMm * sheet.heightMm)
-      return { ok: !paperIssue, mode: 'exact', sheet, perSheet: pe.cols * pe.rows, production: exact, bleedMm: 0, reason: paperIssue ? `This paper ${paperIssue}.` : undefined };
-    const trim: Production = { ...start, sheet: { presetId: sheet.presetId, widthMm: sheet.widthMm, heightMm: sheet.heightMm }, printerMarginMm: TRIM_MARGIN, marks: { crop: true, fold: true, labels: true } };
-    const pt = planOn(trim, page.w, page.h, LAB_BLEED, t, pages);
-    if (pt.fits) return { ok: !paperIssue, mode: 'trim', sheet, perSheet: pt.cols * pt.rows, production: trim, bleedMm: LAB_BLEED, reason: paperIssue ? `This paper ${paperIssue}.` : undefined };
-  }
-  const largest = GUIDED_SHEETS[GUIDED_SHEETS.length - 1];
-  const trim: Production = { ...start, sheet: { presetId: largest.presetId, widthMm: largest.widthMm, heightMm: largest.heightMm }, printerMarginMm: TRIM_MARGIN, marks: { crop: true, fold: true, labels: true } };
-  // Largest page of the same proportions that fits: binary search on the scale.
-  const fitsAt = (k: number) => planOn(trim, page.w * k, page.h * k, LAB_BLEED, t, pages).fits;
-  let lo = 0;
-  let hi = 1;
-  for (let i = 0; i < 14; i++) {
-    const mid = (lo + hi) / 2;
-    if (fitsAt(mid)) lo = mid;
-    else hi = mid;
-  }
-  const maxPage = lo > 0.05 ? { w: Math.floor(page.w * lo), h: Math.floor(page.h * lo) } : undefined;
-  const what = t.structure === 'zine-grid' ? `${t.fixedPages} pages share one sheet` : t.structure === 'folio-sections' || t.structure === 'fore-edge-fold' || t.structure === 'spread-sheets' ? 'two pages share each sheet' : t.structure === 'flag' ? 'the folded spine is three pages tall' : t.structure === 'accordion' ? 'the strip is printed on sheets' : 'each page is printed on a sheet';
-  const many = t.structure === 'flag' && pages ? ` with ${pages} pages` : '';
-  const reason = maxPage ? `Too big${many}: ${what}, so pages can be at most ${cm(maxPage.w)} × ${cm(maxPage.h)} cm (on ${largest.presetId}).` : 'Too big for the sheets a printer takes.';
-  return { ok: false, mode: 'trim', sheet: null, perSheet: 0, production: trim, bleedMm: LAB_BLEED, reason, maxPage };
+/** What shares a sheet, in words, for "too big" messages. */
+function whatShares(t: Technique): string {
+  if (t.structure === 'zine-grid') return `${t.fixedPages} pages share one sheet`;
+  if (t.structure === 'folio-sections' || t.structure === 'fore-edge-fold' || t.structure === 'spread-sheets') return 'two pages share each sheet';
+  if (t.structure === 'flag') return 'the folded spine is three pages tall';
+  if (t.structure === 'accordion') return 'the strip is printed on sheets';
+  return 'each page is printed on a sheet';
 }
 
-/** Sizes of the same shape that work with the technique, largest first. */
-export function sizesThatFit(shape: ShapeId, orientation: Orientation, id: TechniqueId, paper: PaperSpec): SizeOption[] {
-  return sizeCandidates(shape, orientation)
-    .filter((s) => fitTechnique(s, id, paper).sheet)
-    .reverse();
+/**
+ * Print settings for a technique at a page size on the chosen paper. Prefers pieces that fill
+ * the sheet exactly (fold, or cut apart and fold) over printing with crop marks and trimming.
+ * `copies` asks for that many copies of each piece; it is capped at what fits on one sheet, and
+ * raised when a size only works with the sheet filled (two zines on one sheet, say).
+ */
+export function fitOnSheet(page: { w: number; h: number }, id: TechniqueId, sheet: SheetChoice, paper: PaperSpec, base: Production = defaultProduction(), pages?: number, copies = 1): TechniqueFit {
+  const t = technique(id);
+  const env = fitEnv(id, sheet, paper, base);
+  if (id === 'lab') {
+    const production: Production = { ...env.start, sides: 'double', marks: { crop: true, fold: true, labels: true }, printerMarginMm: TRIM_MARGIN };
+    return { ok: true, mode: 'lab', sheet: null, perSheet: 0, production, bleedMm: LAB_BLEED, plan: null };
+  }
+  const got = fitCore(page, t, env, pages, copies);
+  if (got) return got;
+  // Too big: the largest page of these proportions, filling the sheet or printed with crop marks.
+  const works = (w: number, h: number) => !!fitCore({ w, h }, t, env, pages, 64);
+  const cands = [largestPage(page, (w, h) => planOn(env.exact, w, h, 0, t, pages).fits), largestPage(page, (w, h) => planOn(env.trim, w, h, LAB_BLEED, t, pages).fits)].filter((c): c is { w: number; h: number } => !!c && works(c.w, c.h));
+  const maxPage = cands.sort((a, b) => b.w * b.h - a.w * a.h)[0];
+  const many = t.structure === 'flag' && pages ? ` with ${pages} pages` : '';
+  const why = maxPage ? `Too big for ${sheetName(env.sheet)}${many}: ${whatShares(t)}, so pages can be at most ${cm(maxPage.w)} × ${cm(maxPage.h)} cm.` : `Too big for ${sheetName(env.sheet)}.`;
+  return { ok: false, mode: 'trim', sheet: null, perSheet: 0, production: env.trim, bleedMm: LAB_BLEED, plan: null, reason: why, maxPage };
+}
+
+interface FitEnv {
+  sheet: SheetChoice;
+  start: Production;
+  exact: Production;
+  trim: Production;
+  paperIssue: string | null;
+}
+
+function fitEnv(id: TechniqueId, sheet: SheetChoice, paper: PaperSpec, base: Production): FitEnv {
+  const t = technique(id);
+  const start: Production = { ...withTechnique({ ...base, paper: { ...paper } }, id), scale: 1, nUpCols: 0, nUpRows: 0, cutAndStack: false, copies: 1 };
+  // Double-sided only where the structure needs it: simpler to print, and one-sided paper works.
+  start.sides = t.sides === 'both' && paper.sides === 'both' ? 'double' : 'single';
+  const s = sheetOf(sheet);
+  return {
+    sheet: s,
+    start,
+    exact: { ...start, sheet: s, printerMarginMm: 0, marks: { crop: false, fold: false, labels: false } },
+    trim: { ...start, sheet: s, printerMarginMm: TRIM_MARGIN, marks: { crop: true, fold: true, labels: true } },
+    paperIssue: paperProblem(paper, t),
+  };
+}
+
+/** The fit at this size, or null when the page is too big for the sheet. */
+function fitCore(page: { w: number; h: number }, t: Technique, env: FitEnv, pages: number | undefined, copies: number): TechniqueFit | null {
+  const reason = env.paperIssue ? `This paper ${env.paperIssue}.` : undefined;
+  const ok = !env.paperIssue;
+  const exactWith = (n: number, pe: ImpositionPlan): TechniqueFit => {
+    const production = { ...env.exact, copies: n };
+    return { ok, mode: 'exact', sheet: env.sheet, perSheet: pe.cols * pe.rows, production, bleedMm: 0, plan: n > 1 ? planOn(production, page.w, page.h, 0, t, pages) : pe, reason };
+  };
+  const pe = planOn(env.exact, page.w, page.h, 0, t, pages);
+  let fillOnly: TechniqueFit | null = null;
+  if (pe.fits) {
+    const per = pe.cols * pe.rows;
+    const used = per * Math.max(...pe.forms.map((f) => f.w * f.h));
+    if (used >= 0.97 * env.sheet.widthMm * env.sheet.heightMm) {
+      const n = Math.max(1, Math.min(per, Math.floor(copies)));
+      // Every place on the sheet gets a piece (pieces of the book, or copies of them).
+      const need = Math.min(per, Math.ceil(per / pe.forms.length));
+      if (n >= need) return exactWith(n, pe);
+      fillOnly = exactWith(need, pe);
+    }
+  }
+  const pt = planOn(env.trim, page.w, page.h, LAB_BLEED, t, pages);
+  if (pt.fits) {
+    const per = pt.cols * pt.rows;
+    const production = { ...env.trim, copies: Math.max(1, Math.min(per, Math.floor(copies))) };
+    return { ok, mode: 'trim', sheet: env.sheet, perSheet: per, production, bleedMm: LAB_BLEED, plan: production.copies > 1 ? planOn(production, page.w, page.h, LAB_BLEED, t, pages) : pt, reason };
+  }
+  // Only works with the sheet filled: print as many copies as that takes.
+  return fillOnly;
+}
+
+/** Largest page of the same proportions for which `fits` holds (whole millimetres), or undefined. */
+function largestPage(page: { w: number; h: number }, fits: (w: number, h: number) => boolean): { w: number; h: number } | undefined {
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 16; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(page.w * mid, page.h * mid)) lo = mid;
+    else hi = mid;
+  }
+  const out = { w: Math.floor(page.w * lo), h: Math.floor(page.h * lo) };
+  return lo > 0.02 && out.w >= 20 && out.h >= 20 && fits(out.w, out.h) ? out : undefined;
+}
+
+/** The largest page with these proportions for the technique on that paper. */
+export function maxDesignSize(page: { w: number; h: number }, id: TechniqueId, sheet: SheetChoice, paper: PaperSpec, base?: Production, pages?: number): { w: number; h: number } | undefined {
+  const big = (Math.max(sheet.widthMm, sheet.heightMm) * 2) / Math.max(page.w, page.h);
+  const scaled = { w: page.w * big, h: page.h * big };
+  const f = fitOnSheet(scaled, id, sheet, paper, base, pages, 64);
+  return f.sheet ? { w: Math.floor(scaled.w), h: Math.floor(scaled.h) } : f.maxPage;
+}
+
+// ------------------------------------------------------------ sizes for a design on a paper
+
+export interface SizeCard {
+  w: number;
+  h: number;
+  /** "Fills the sheet", "Largest 3:2", "Same as A6"... */
+  note: string;
+  kind: 'fill' | 'largest' | 'standard';
+  /** The fit with as many copies as fit on one sheet. */
+  fit: TechniqueFit;
+}
+
+/** Standard page sizes worth offering when they fit: short side, long side. */
+const STANDARD_SIZES: { s: number; l: number; name: string }[] = [
+  { s: 74, l: 105, name: 'A7' },
+  { s: 105, l: 148, name: 'A6' },
+  { s: 148, l: 210, name: 'A5' },
+  { s: 210, l: 297, name: 'A4' },
+  { s: 100, l: 150, name: '10 × 15 photo' },
+  { s: 130, l: 180, name: '13 × 18 photo' },
+  { s: 150, l: 200, name: '15 × 20' },
+  { s: 200, l: 250, name: '20 × 25' },
+  { s: 100, l: 100, name: 'Square' },
+  { s: 150, l: 150, name: 'Square' },
+  { s: 200, l: 200, name: 'Square' },
+  { s: 210, l: 210, name: 'Square' },
+];
+
+export type PageOrientation = Orientation | 'square';
+
+function oriented(short: number, long: number, o: PageOrientation): { w: number; h: number } {
+  if (o === 'square') return { w: short, h: short };
+  return o === 'landscape' ? { w: long, h: short } : { w: short, h: long };
+}
+
+function orientationOf(w: number, h: number): PageOrientation {
+  return Math.abs(w - h) < 1 ? 'square' : w > h ? 'landscape' : 'portrait';
+}
+
+export function pageOrientation(w: number, h: number): PageOrientation {
+  return orientationOf(w, h);
+}
+
+/**
+ * Page sizes for a design on a paper, in one orientation: the sizes that fill the sheet
+ * exactly (one, two or four pieces per sheet), the largest page of each common shape, and
+ * standard sizes that fit. Each says how many pieces fit on one sheet.
+ */
+export function sizesForSheet(id: TechniqueId, sheet: SheetChoice, paper: PaperSpec, o: PageOrientation, base?: Production, pages?: number): SizeCard[] {
+  const t = technique(id);
+  if (id === 'lab') return [];
+  const fitMax = (w: number, h: number) => fitOnSheet({ w, h }, id, sheet, paper, base, pages, 64);
+  const out: SizeCard[] = [];
+  const add = (w: number, h: number, note: string, kind: SizeCard['kind']) => {
+    if (w < 30 || h < 30) return;
+    if (orientationOf(w, h) !== o) return;
+    if (out.some((c) => Math.abs(c.w - w) < 2 && Math.abs(c.h - h) < 2)) return;
+    const fit = fitMax(w, h);
+    if (fit.sheet) out.push({ w, h, note, kind, fit });
+  };
+  // Pieces that tile the sheet: the piece's size per page, from a plan at 100 × 100 mm pages.
+  if (t.structure !== 'accordion' && t.structure !== 'flag') {
+    const unit = planOn({ ...withTechnique(defaultProduction(), id), sheet: sheetOf(sheet), printerMarginMm: 0, marks: { crop: false, fold: false, labels: false } }, 100, 100, 0, t, pages);
+    const f = unit.forms[0];
+    if (f) {
+      const kw = f.w / 100;
+      const kh = f.h / 100;
+      const S = Math.min(sheet.widthMm, sheet.heightMm);
+      const L = Math.max(sheet.widthMm, sheet.heightMm);
+      for (const [cols, rows] of [
+        [1, 1],
+        [2, 1],
+        [1, 2],
+        [2, 2],
+      ])
+        for (const [sw, sh] of [
+          [S, L],
+          [L, S],
+        ]) {
+          const w = Math.floor(sw / cols / kw);
+          const h = Math.floor(sh / rows / kh);
+          const fit = fitMax(w, h);
+          // Sensible pages only: not skinny strips, not stamps.
+          if (Math.max(w, h) / Math.min(w, h) > 2.05 || Math.min(w, h) < 45) continue;
+          if (fit.mode === 'exact' && fit.perSheet === cols * rows) add(w, h, fit.perSheet === 1 ? `Fills the ${sheetName(sheet)} sheet` : `${fit.perSheet} per ${sheetName(sheet)} sheet, no trimming`, 'fill');
+        }
+    }
+  }
+  // Largest page of each common shape.
+  const shapes = o === 'square' ? SHAPES.filter((x) => x.id === '1:1') : SHAPES.filter((x) => x.id !== '1:1' && x.id !== '5:4');
+  for (const shape of shapes) {
+    const p = oriented(100, 100 * shape.ratio, o);
+    const max = maxDesignSize(p, id, sheet, paper, base, pages);
+    if (max) add(max.w, max.h, o === 'square' ? 'Largest square' : `Largest ${shape.id === 'A' ? 'A shape' : shape.label}`, 'largest');
+  }
+  // Standard sizes that fit.
+  for (const std of STANDARD_SIZES) {
+    if ((std.s === std.l) !== (o === 'square')) continue;
+    const { w, h } = oriented(std.s, std.l, o);
+    add(w, h, std.name.startsWith('A') ? `Same as ${std.name}` : std.name, 'standard');
+  }
+  const rank = { fill: 0, largest: 1, standard: 2 };
+  return out.sort((a, b) => rank[a.kind] - rank[b.kind] || b.w * b.h - a.w * a.h);
 }
 
 /** One sentence on how the sheets are printed and made into pages. */
 export function describeFit(fit: TechniqueFit, t: Technique): string {
   if (fit.mode === 'lab') return 'The lab prints and binds it: you export page files with bleed.';
   if (!fit.sheet) return fit.reason ?? '';
-  const sheet = fit.sheet.presetId;
+  const sheet = sheetName(fit.sheet);
   const sides = fit.production.sides === 'double' ? 'both sides' : 'one side';
-  const n = fit.perSheet;
+  const n = fit.plan ? Math.min(fit.perSheet, fit.plan.forms.length * fit.production.copies) : fit.perSheet;
   const split = n === 2 ? ', two per sheet: cut each sheet in half' : n > 2 ? `, ${n} per sheet: cut each sheet into ${n}` : '';
+  const k = fit.production.copies;
   const end = fit.mode === 'exact' ? '. No trimming.' : ', then trimmed along the crop marks.';
+  const copies = k > 1 ? ` Each piece is printed ${k} times, to make ${k} books.` : '';
   switch (t.structure) {
     case 'zine-grid':
+      if (k > 1) return `One ${sheet} sheet printed on ${sides} carries ${k} zines: cut ${k === 2 ? 'it in half' : `it into ${k}`}${fit.mode === 'exact' ? '' : ' along the crop marks'}, then fold${t.id === 'mini-zine-8' ? ' and cut' : ''} each one.`;
       return `One ${sheet} sheet printed on ${sides}, folded${t.id === 'mini-zine-8' ? ' and cut once' : ''} into the zine${fit.mode === 'exact' ? '. No trimming.' : ' after trimming along the crop marks.'}`;
     case 'folio-sections':
-      return `${sheet} sheets printed on both sides and folded in half${split}${end}`;
+      return `${sheet} sheets printed on both sides and folded in half${split}${end}${copies}`;
     case 'fore-edge-fold':
     case 'spread-sheets':
-      return `${sheet} sheets printed on one side and folded in half${split}${end}`;
+      return `${sheet} sheets printed on one side and folded in half${split}${end}${copies}`;
     case 'accordion':
     case 'flag':
-      return `${sheet} sheets printed on ${sides}, folded into ${t.structure === 'flag' ? 'a spine and flags' : 'a strip'}${end}`;
+      return `${sheet} sheets printed on ${sides}, folded into ${t.structure === 'flag' ? 'a spine and flags' : 'a strip'}${end}${copies}`;
     default:
-      return `${sheet} sheets printed on ${sides}${split}${end}`;
+      return `${sheet} sheets printed on ${sides}${split}${end}${copies}`;
   }
 }
 
@@ -355,6 +542,10 @@ export interface BookChoice {
   h: number;
   techniqueId: TechniqueId;
   paper: PaperSpec;
+  /** The paper in the printer. Defaults to the album's current sheet. */
+  sheet?: SheetChoice;
+  /** Copies of each piece to print (capped at what fits on one sheet). Defaults to the current setting. */
+  copies?: number;
   /** Wanted page count; rounded to what the technique allows. Defaults to the current count. */
   pages?: number;
 }
@@ -365,18 +556,22 @@ export interface BookChoice {
  */
 export function applyBook(project: Project, choice: BookChoice, customs: CustomLayout[] = []): { fit: TechniqueFit; kept: number; pages: number } {
   const size = { w: choice.w, h: choice.h };
-  const first = fitTechnique(size, choice.techniqueId, choice.paper, project.production);
+  const sheet = choice.sheet ?? project.production.sheet;
+  const copies = choice.copies ?? project.production.copies ?? 1;
+  const fitWith = (pages?: number) => fitOnSheet(size, choice.techniqueId, sheet, choice.paper, project.production, pages, copies);
+  const first = fitWith();
   const rules = bookRules({ production: first.production, format: project.format });
   // Some structures grow with the page count (a flag book's spine): drop pages until it fits.
   let pages = allowedPages(rules, choice.pages ?? bookPages(project).pages.length);
-  let fit = fitTechnique(size, choice.techniqueId, choice.paper, project.production, pages);
+  let fit = fitWith(pages);
   while (!fit.ok && !rules.fixed && pages - rules.step >= rules.min) {
     pages -= rules.step;
-    fit = fitTechnique(size, choice.techniqueId, choice.paper, project.production, pages);
+    fit = fitWith(pages);
   }
   if (!fit.ok) throw new Error(fit.reason ?? 'This combination does not work');
   project.format = { ...project.format, widthMm: choice.w, heightMm: choice.h, presetId: presetFor(choice.w, choice.h), bleedMm: fit.bleedMm };
-  project.production = { ...fit.production, preview: project.production.preview };
+  // A lab book keeps the paper chosen for printing at home, should the album become one later.
+  project.production = { ...fit.production, sheet: fit.mode === 'lab' ? project.production.sheet : fit.production.sheet, preview: project.production.preview };
   const kept = Math.max(0, setBookPageCount(project, pages));
   if (project.production.autoSpine && isDiy(project.production)) project.format.spineMm = spineWidthMm(project.production, bookPages(project).pages.length);
   reflowProject(project, customs);

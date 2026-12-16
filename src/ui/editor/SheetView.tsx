@@ -5,6 +5,10 @@ import { bindingZone, frameBoxMm, regionBoxMm, sheetSizeMm, type LayoutCtx } fro
 import { paperFilter, paperOverlays } from './paperLook';
 import { FrameView, StaticFrame } from './FrameView';
 import { TextView } from './TextView';
+import { ShapeView } from './ShapeView';
+import { backgroundCss } from '../../model/graphics';
+import { addTextAt, pointOnPage } from './addText';
+import { PT_TO_MM } from '../../model/geometry';
 import { useUI } from '../../store/uiStore';
 
 export interface SheetViewProps {
@@ -71,12 +75,20 @@ function RegionView({ sheet, region, format, scale, photos, interactive, quality
         ref={interactive ? drop.setNodeRef : undefined}
         className="region"
         onPointerDown={interactive ? (e) => e.target === e.currentTarget && select({ type: 'region', regionId: region.id }) : undefined}
+        onDoubleClick={
+          interactive
+            ? (e) => {
+                // Text where the page was double-clicked.
+                if (e.target === e.currentTarget) addTextAt(sheet, region, box, pointOnPage(e, { x: bx0, y: by0 }, box, scale));
+              }
+            : undefined
+        }
         style={{
           left: (bx0 + b) * scale,
           top: (by0 + b) * scale,
           width: (bx1 - bx0) * scale,
           height: (by1 - by0) * scale,
-          background: region.background,
+          background: backgroundCss(region),
           outline: interactive && (selected || drop.isOver) ? `2px solid ${drop.isOver ? 'var(--accent)' : 'var(--focus)'}` : undefined,
           outlineOffset: -2,
         }}
@@ -91,6 +103,15 @@ function RegionView({ sheet, region, format, scale, photos, interactive, quality
           <StaticFrame key={f.id} frame={f} photo={photo} style={style} quality={quality} />
         );
       })}
+      {region.frames.map((f) => {
+        if (!f.border || f.border.widthPt <= 0 || !f.placement) return null;
+        const fb = frameBoxMm(format, sheet, region.side, f.rect);
+        const bw = Math.min(f.border.widthPt * PT_TO_MM, fb.w / 2, fb.h / 2) * scale;
+        return <div key={`border-${f.id}`} className="frame-border" style={{ left: (fb.x + b) * scale, top: (fb.y + b) * scale, width: fb.w * scale, height: fb.h * scale, borderWidth: bw, borderColor: f.border.color }} />;
+      })}
+      {(region.shapes ?? []).map((sh) => (
+        <ShapeView key={sh.id} shape={sh} region={region} sheet={sheet} format={format} scale={scale} interactive={interactive} />
+      ))}
       {region.texts.map((t) => (
         <TextView key={t.id} text={t} region={region} sheet={sheet} format={format} scale={scale} interactive={interactive} />
       ))}

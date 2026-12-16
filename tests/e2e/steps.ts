@@ -26,39 +26,28 @@ export async function openProduction(page: Page) {
 }
 
 export interface BookPick {
-  /** Shape card text, such as 'Square', '3:2' or 'A4 shape'. */
-  shape: string;
-  landscape?: boolean;
-  /** Size card dimensions, such as '14.8 × 21 cm' or '10 × 15 cm'. */
-  size?: string;
-  /** Or a custom short side in mm. */
-  shortSide?: number;
-  /** Card name, such as 'Folded booklet' or 'Photo paper, one side'. */
+  /** Design card name, such as 'Folded booklet', 'Zine from one sheet' or 'Lab photo book'. */
   kind?: string;
-  /** One of the card's options, such as 'Glued spine'. */
+  /** One of the design's options, such as 'Glued spine'. */
   option?: string;
+  /** Paper size card, such as 'A4' or 'A3'. */
+  paperSize?: string;
   /** Paper card label, such as 'Office paper'. */
   paper?: string;
+  orientation?: 'Portrait' | 'Landscape' | 'Square';
+  /** Size card dimensions, such as '14.8 × 21 cm'. */
+  size?: string;
+  /** Or a page size of your own, in mm. */
+  custom?: { w: number; h: number };
   pages?: number;
+  copies?: number;
 }
 
-/** Choose the book on the Book step, in the order the step asks: shape, size, how it is made, paper, pages. */
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Choose the book on the Book step, in the order the step asks: design, paper, size, pages and copies. */
 export async function chooseBook(page: Page, b: BookPick) {
   await goStep(page, 'Book');
-  await page.getByRole('radiogroup', { name: 'Page shape' }).getByRole('radio', { name: b.shape }).click();
-  if (b.shape !== 'Square')
-    await page
-      .getByRole('radiogroup', { name: 'Orientation' })
-      .getByRole('radio', { name: b.landscape ? 'Landscape' : 'Portrait' })
-      .click();
-  if (b.size) {
-    const size = page.getByRole('radiogroup', { name: 'Page size' }).getByRole('radio', { name: b.size });
-    await size.click();
-    await expect(size).toHaveAttribute('aria-checked', 'true');
-  } else if (b.shortSide) {
-    await page.getByLabel('Short side in mm').fill(String(b.shortSide));
-    await page.getByRole('button', { name: 'Use this size' }).click();
-  }
   if (b.kind) {
     const card = page.locator('.kind-card', { has: page.locator('b', { hasText: b.kind }) }).locator('.kind-main');
     await card.click();
@@ -69,21 +58,40 @@ export async function chooseBook(page: Page, b: BookPick) {
     await opt.click();
     await expect(opt).toHaveAttribute('aria-checked', 'true');
   }
+  if (b.paperSize) {
+    const card = page.getByRole('radiogroup', { name: 'Paper size' }).getByRole('radio', { name: new RegExp(`^${escapeRe(b.paperSize)},`) });
+    await card.click();
+    await expect(card).toHaveAttribute('aria-checked', 'true');
+  }
   if (b.paper) {
-    const paper = page.getByRole('radiogroup', { name: 'Paper' }).getByRole('radio', { name: new RegExp(`^${b.paper}`) });
+    const paper = page.getByRole('radiogroup', { name: 'Paper', exact: true }).getByRole('radio', { name: new RegExp(`^${escapeRe(b.paper)}`) });
     await paper.click();
     await expect(paper).toHaveAttribute('aria-checked', 'true');
   }
-  if (b.pages) {
-    const count = page.locator('.pages-count');
-    for (let i = 0; i < 200; i++) {
-      const n = Number((await count.textContent())!.match(/\d+/)![0]);
-      if (n === b.pages) break;
-      await page.getByRole('button', { name: n > b.pages ? 'Fewer pages' : 'More pages', exact: true }).click();
-      await expect(count).not.toHaveText(`${n} pages`);
-    }
-    await expect(count).toHaveText(`${b.pages} pages`);
+  if (b.orientation) await page.getByRole('radiogroup', { name: 'Page orientation' }).getByRole('radio', { name: b.orientation }).click();
+  if (b.size) {
+    const size = page.getByRole('radiogroup', { name: 'Page size' }).getByRole('radio', { name: new RegExp(`^${escapeRe(b.size)}`) });
+    await size.click();
+    await expect(size).toHaveAttribute('aria-checked', 'true');
+  } else if (b.custom) {
+    await page.getByLabel('Page width in mm').fill(String(b.custom.w));
+    await page.getByLabel('Page height in mm').fill(String(b.custom.h));
+    await page.getByRole('button', { name: 'Use this size' }).click();
   }
+  if (b.pages) await stepTo(page, '.pages-count', 'pages', b.pages);
+  if (b.copies) await stepTo(page, '.copies-count', 'copies', b.copies);
+}
+
+/** Clicks "Fewer ..." / "More ..." until a counter shows the wanted number. */
+async function stepTo(page: Page, selector: string, what: 'pages' | 'copies', want: number) {
+  const count = page.locator(selector);
+  for (let i = 0; i < 200; i++) {
+    const n = Number((await count.textContent())!.match(/\d+/)![0]);
+    if (n === want) break;
+    await page.getByRole('button', { name: n > want ? `Fewer ${what}` : `More ${what}`, exact: true }).click();
+    await expect(count).not.toHaveText(new RegExp(`^${n} `));
+  }
+  await expect(count).toHaveText(new RegExp(`^${want} `));
 }
 
 /** Open the export dialog from the Print & make step. */

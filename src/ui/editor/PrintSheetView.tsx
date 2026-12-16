@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
-import { bookPages, pagesOnSheet, type PageMap } from '../../model/bookPages';
+import { activePages, bookPages, regionOfPage, type BookPage, type PageMap } from '../../model/bookPages';
 import { isDiy } from '../../model/production';
 import { sheetSizeMm } from '../../model/geometry';
 import { technique } from '../../model/techniques';
@@ -25,7 +25,9 @@ export function PrintSheetView({ width, height }: { width: number; height: numbe
 function DiySheet({ project, photos, sheetIndex, width, height }: { project: Project; photos: Record<string, Photo>; sheetIndex: number; width: number; height: number }) {
   const map = useMemo(() => bookPages(project), [project]);
   const plan = useMemo(() => planFor(project), [project]);
-  const current = useMemo(() => pagesOnSheet(map, sheetIndex).map((p) => p.number), [map, sheetIndex]);
+  const selection = useUI((s) => s.selection);
+  const regionId = selection.type !== 'none' ? selection.regionId : null;
+  const current = useMemo(() => activePages(project, map, sheetIndex, regionId).map((p) => p.number), [project, map, sheetIndex, regionId]);
   const home = current.length ? locatePage(plan, current[0]) : null;
   const [shown, setShown] = useState(home?.sheet ?? 0);
   useEffect(() => setShown(home?.sheet ?? 0), [home?.sheet]);
@@ -71,7 +73,7 @@ function DiySheet({ project, photos, sheetIndex, width, height }: { project: Pro
         ))}
       </div>
       <div className="psv-legend" dangerouslySetInnerHTML={{ __html: legendSvg(kinds) }} />
-      <p className="faint small psv-note">Big numbers are book pages; the pages you are editing are outlined. Click a page to edit it.</p>
+      <p className="faint small psv-note">Big numbers are book pages; the page you are editing is outlined. Click a page to edit it.</p>
     </div>
   );
 }
@@ -98,7 +100,13 @@ function SideView({
   current: number[];
 }) {
   const setSheet = useUI((s) => s.setSheet);
+  const select = useUI((s) => s.select);
   const lines = useMemo(() => innerLines(plan, sheetNo, back), [plan, sheetNo, back]);
+  const edit = (page: BookPage) => {
+    setSheet(page.sheetIndex);
+    const region = regionOfPage(project, page);
+    if (region) select({ type: 'region', regionId: region.id });
+  };
   const W = plan.sheetW * scale;
   return (
     <div className="psv-side" style={{ width: W, height: plan.sheetH * scale }} aria-label={back ? 'Back of the printed sheet' : 'Front of the printed sheet'}>
@@ -123,7 +131,7 @@ function SideView({
               transform: s.rotation === 180 ? 'rotate(180deg)' : undefined,
             }}
             title={`Page ${s.page}${s.rotation === 180 ? ' (printed upside down: it turns the right way up when folded)' : ''}`}
-            onClick={() => page && setSheet(page.sheetIndex)}
+            onClick={() => page && edit(page)}
           >
             {page ? <FaceView project={project} photos={photos} map={map} face={{ kind: 'page', n: s.page }} widthPx={s.w * scale} /> : <div className="page-crop blank" style={{ width: s.w * scale, height: s.h * scale }} />}
             <span

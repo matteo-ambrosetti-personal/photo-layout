@@ -64,6 +64,7 @@ export function defaultProduction(): Production {
     nUpCols: 0,
     nUpRows: 0,
     cutAndStack: false,
+    copies: 1,
     marks: { crop: true, fold: true, labels: true },
     duplex: 'printer',
     backOffsetMm: { x: 0, y: 0 },

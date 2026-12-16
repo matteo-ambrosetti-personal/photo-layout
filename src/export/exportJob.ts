@@ -6,8 +6,8 @@ import type { RenderPiece, RenderRequest, RenderSource } from './render.worker';
 import { WorkerPool } from '../imaging/workerPool';
 import { PdfWriter } from './pdfWriter';
 import { openPrintFile } from '../files/linker';
-import { pickExportFolder, supportsFolderAccess, writeFile } from '../files/fsAccess';
-import { absoluteFonts } from '../ui/fonts';
+import { chooseExportFolder, exportFolderName, newExportSubfolder, supportsFolderAccess, writeFile } from '../files/fsAccess';
+import { exportFonts } from '../ui/localFonts';
 import { buildManifest, manifestCsv } from './manifest';
 import { safeName } from './archive';
 import { bookPages } from '../model/bookPages';
@@ -23,6 +23,8 @@ export interface ExportOptions {
   quality: number;
   includeBleed: boolean;
   splitSpreads: boolean;
+  /** The exports folder (each export makes a new subfolder in it); null asks for one. */
+  folder: FileSystemDirectoryHandle | null;
   onProgress(done: number, total: number, label: string): void;
   signal?: AbortSignal;
 }
@@ -45,12 +47,32 @@ export interface Output {
   finish(): Promise<void>;
 }
 
-/** Writes into a folder the user picks (Chrome), or collects a zip download elsewhere. */
-export async function openOutput(zipName: string): Promise<Output> {
+/** Names of the export kinds, as used for the folder each export goes in. */
+export const EXPORT_LABEL: Record<ExportKind, string> = {
+  imposed: 'Printed sheets',
+  dummy: 'Folding dummy',
+  templates: 'Templates',
+  pages: 'Pages PDF',
+  pdf: 'Spreads PDF',
+  jpeg: 'JPEG',
+  proof: 'Proof',
+  manifest: 'Layout manifest',
+};
+
+/** Where an export goes: a new subfolder of the exports folder (Chrome), or a zip download elsewhere. */
+export interface Destination {
+  folder: FileSystemDirectoryHandle | null;
+  album: string;
+  kind: ExportKind;
+}
+
+/** Writes into a new subfolder of the exports folder (Chrome), or collects a zip download elsewhere. */
+export async function openOutput(zipName: string, dest: Destination): Promise<Output> {
   if (supportsFolderAccess()) {
-    const dir = await pickExportFolder();
+    const parent = dest.folder ?? (await chooseExportFolder());
+    const dir = await newExportSubfolder(parent, exportFolderName(dest.album, EXPORT_LABEL[dest.kind], new Date()));
     return {
-      folderName: dir.name,
+      folderName: `${parent.name}/${dir.name}`,
       write: (name, data) => writeFile(dir, name, data),
       async stream(name) {
         const fh = await dir.getFileHandle(name, { create: true });
@@ -127,7 +149,7 @@ export async function runExport(project: Project, photos: Record<string, Photo>,
   if (opts.kind === 'imposed' || opts.kind === 'pages' || opts.kind === 'dummy' || opts.kind === 'templates') return runPrintExport(project, photos, { ...opts, kind: opts.kind });
   const base = safeName(project.name);
   if (opts.kind === 'manifest') {
-    const out = await openOutput(`${base}-layout`);
+    const out = await openOutput(`${base}-layout`, { folder: opts.folder, album: project.name, kind: 'manifest' });
     const folders = Object.fromEntries((await db.folders.toArray()).map((f) => [f.id, f.name]));
     const m = buildManifest(project, photos, folders);
     await out.write(`${base}-layout.json`, new Blob([JSON.stringify(m, null, 2)], { type: 'application/json' }));
@@ -140,8 +162,8 @@ export async function runExport(project: Project, photos: Record<string, Photo>,
   const dpi = proof ? Math.min(opts.dpi, 120) : opts.dpi;
   const quality = proof ? 0.8 : opts.quality;
   const includeBleed = proof ? false : opts.includeBleed;
-  const out = await openOutput(proof ? `${base}-proof` : base);
-  const fonts = absoluteFonts();
+  const out = await openOutput(proof ? `${base}-proof` : base, { folder: opts.folder, album: project.name, kind: opts.kind });
+  const fonts = await exportFonts(project);
   const c = project.production.colour;
   const cmyk = !proof && opts.kind === 'pdf' && c.mode === 'cmyk' && c.profileId ? { profileId: c.profileId, intent: c.intent, profile: (await loadCmykSetup(c.profileId)).profile } : undefined;
   const files: string[] = [];

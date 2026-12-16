@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react';
-import { AlignCenter, AlignLeft, AlignRight, Bold, Copy, Crop, FlipHorizontal2, Italic, Maximize, Minimize, Printer, RotateCcw, RotateCw, Settings2, Trash2, Undo, X } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, ArrowLeftRight, Bold, Copy, Crop, FlipHorizontal2, Italic, Maximize, Minimize, Printer, RotateCcw, RotateCw, Settings2, Trash2, Undo, X } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
 import { applyTemplate, duplicateSheet, findFrame, forEachPlacement, layoutCtx, makePageSheet, reflowRegion, templatesForRegion } from '../../model/ops';
 import { bindingSides, dpiLevel, frameDpi, frameBoxMm, regionBoxMm, regionGapMm, regionMarginMm, rotatedSize, type LayoutCtx } from '../../model/geometry';
 import { templateCount, templateRects, type Template } from '../../model/templates';
-import type { AlbumFormat, Placement, Region, Rotation, Sheet, TextBox, Tone } from '../../model/types';
+import type { AlbumFormat, Dash, FrameBorder, Gradient, Placement, Region, Rotation, Shape, Sheet, TextBox, Tone } from '../../model/types';
+import { GRADIENT_PRESETS, backgroundCss, defaultGradient } from '../../model/graphics';
 import { Seg, SliderRow, usePhotoUrl } from '../components/common';
-import { FONTS } from '../fonts';
+import { FontPicker } from './FontPicker';
 import { fmtLength } from '../../model/formats';
 import { KIND_LABEL } from '../../imaging/kinds';
 import { printRef } from '../../files/linker';
-import { bookPages, isUnprinted, pagesOnSheet } from '../../model/bookPages';
+import { activePages, activeRegion, bookPages, isUnprinted } from '../../model/bookPages';
 import { isDiy } from '../../model/production';
 import { locatePage, planFor } from '../../export/printExports';
 import { innerLines, sideSvg } from '../../guide/sheetSvg';
@@ -40,14 +41,18 @@ export function Inspector() {
     const region = sheet.regions.find((r) => r.id === selection.regionId);
     const text = region?.texts.find((t) => t.id === selection.textId);
     content = region && text ? <TextPanel sheet={sheet} region={region} text={text} /> : null;
+  } else if (selection.type === 'shape') {
+    const region = sheet.regions.find((r) => r.id === selection.regionId);
+    const shape = region?.shapes.find((x) => x.id === selection.shapeId);
+    content = region && shape ? <ShapePanel sheet={sheet} region={region} shape={shape} /> : null;
   }
   const regionId = selection.type !== 'none' ? selection.regionId : null;
   const map = bookPages(project);
   const printed = sheet.regions.filter((r) => !isUnprinted(map, sheetIndex, r.side));
-  const region = printed.find((r) => r.id === regionId) ?? printed[0] ?? sheet.regions[0];
+  const region = activeRegion(project, map, sheetIndex, regionId)!;
   return (
     <aside className="inspector" aria-label="Inspector">
-      {isDiy(project.production) && sheet.kind === 'page' && <WherePrinted sheetIndex={sheetIndex} />}
+      {isDiy(project.production) && sheet.kind === 'page' && <WherePrinted sheetIndex={sheetIndex} regionId={regionId} />}
       {content}
       <PagePanel sheet={sheet} region={region} regions={printed.length ? printed : sheet.regions} sheetIndex={sheetIndex} />
       <AdvancedSwitch />
@@ -55,13 +60,13 @@ export function Inspector() {
   );
 }
 
-/** Where the pages being edited land on the printed sheets, as a small diagram. */
-function WherePrinted({ sheetIndex }: { sheetIndex: number }) {
+/** Where the page being edited lands on the printed sheets, as a small diagram. */
+function WherePrinted({ sheetIndex, regionId }: { sheetIndex: number; regionId: string | null }) {
   const project = useProjectStore((s) => s.project)!;
   const setLayoutView = useUI((s) => s.setLayoutView);
   const map = useMemo(() => bookPages(project), [project]);
   const plan = useMemo(() => planFor(project), [project]);
-  const pages = pagesOnSheet(map, sheetIndex).map((p) => p.number);
+  const pages = activePages(project, map, sheetIndex, regionId).map((p) => p.number);
   // Pages of one opening often print on different sheets (booklets, accordions): group them by where they land.
   const spots: { sheet: number; back: boolean; pages: number[] }[] = [];
   for (const n of pages) {
@@ -119,7 +124,7 @@ function AdvancedSwitch() {
   const setAdvanced = useUI((s) => s.setAdvanced);
   return (
     <button className="btn sm ghost advanced-switch" aria-pressed={advanced} onClick={() => setAdvanced(!advanced)}>
-      <Settings2 size={13} /> {advanced ? 'Hide advanced tools' : 'More tools: margins, background, text, frames by hand'}
+      <Settings2 size={13} /> {advanced ? 'Hide advanced tools' : 'More tools: margins, frames by hand, photo adjustments'}
     </button>
   );
 }
@@ -265,23 +270,10 @@ function PagePanel({ sheet, region, regions, sheetIndex }: { sheet: Sheet; regio
                 <Undo size={13} /> Use album margin and gap
               </button>
             )}
-            <div className="col" style={{ gap: 6 }}>
-              <span className="small muted">Background</span>
-              <div className="swatches">
-                {SWATCHES.map((c) => (
-                  <button key={c} className={`swatch ${region.background.toLowerCase() === c ? 'active' : ''}`} style={{ background: c }} aria-label={`Background ${c}`} onClick={() => mutateRegion((r) => void (r.background = c))} />
-                ))}
-                <input type="color" value={region.background} aria-label="Custom background colour" onChange={(e) => mutateRegion((r) => void (r.background = e.target.value), false)} />
-              </div>
-              {sheet.regions.length > 1 && (
-                <button className="btn sm ghost" onClick={() => update((d) => d.sheets[sheetIndex].regions.forEach((r) => (r.background = region.background)))}>
-                  Apply background to both pages
-                </button>
-              )}
-            </div>
           </>
         )}
       </div>
+      <BackgroundPanel sheet={sheet} region={region} sheetIndex={sheetIndex} mutateRegion={mutateRegion} />
       <div className="panel">
         <strong>Page tools</strong>
         <div className="row wrap" style={{ gap: 6 }}>
@@ -345,6 +337,148 @@ function PagePanel({ sheet, region, regions, sheetIndex }: { sheet: Sheet; regio
         )}
       </div>
     </>
+  );
+}
+
+function BackgroundPanel({ sheet, region, sheetIndex, mutateRegion }: { sheet: Sheet; region: Region; sheetIndex: number; mutateRegion(fn: (r: Region, s: Sheet) => void, history?: boolean): void }) {
+  const { update, beginGesture, endGesture } = useProjectStore.getState();
+  const g = region.fill ?? null;
+  const pageCount = useProjectStore((s) => s.project!.sheets.filter((x) => x.kind === sheet.kind).length);
+  const copyTo = (where: 'sheet' | 'book') =>
+    update((d) => {
+      const sheets = where === 'sheet' ? [d.sheets[sheetIndex]] : d.sheets.filter((x) => x.kind === sheet.kind);
+      for (const s of sheets)
+        for (const r of s.regions) {
+          r.background = region.background;
+          r.fill = g ? { ...g } : null;
+        }
+    });
+  const setG = (fn: (x: Gradient) => void, history = true) => mutateRegion((r) => void (r.fill && fn(r.fill)), history);
+  return (
+    <div className="panel background-panel">
+      <div className="row">
+        <strong className="grow">Background</strong>
+        <Seg
+          value={g ? 'gradient' : 'colour'}
+          onChange={(v) => mutateRegion((r) => void (r.fill = v === 'gradient' ? defaultGradient(r.background) : null))}
+          label="Background kind"
+          options={[
+            { value: 'colour', label: 'Colour' },
+            { value: 'gradient', label: 'Gradient' },
+          ]}
+        />
+      </div>
+      {!g ? (
+        <div className="swatches">
+          {SWATCHES.map((c) => (
+            <button key={c} className={`swatch ${region.background.toLowerCase() === c ? 'active' : ''}`} style={{ background: c }} aria-label={`Background ${c}`} onClick={() => mutateRegion((r) => void (r.background = c))} />
+          ))}
+          <input type="color" value={region.background} aria-label="Custom background colour" onChange={(e) => mutateRegion((r) => void (r.background = e.target.value), false)} />
+        </div>
+      ) : (
+        <>
+          <div className="swatches gradient-presets">
+            {GRADIENT_PRESETS.map((p) => (
+              <button key={p.name} className="swatch wide" title={p.name} aria-label={`Gradient ${p.name}`} style={{ background: backgroundCss({ background: p.g.from, fill: p.g }) }} onClick={() => mutateRegion((r) => void (r.fill = { ...p.g }))} />
+            ))}
+          </div>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <label className="row small" style={{ gap: 4 }}>
+              From <input type="color" value={g.from} aria-label="Gradient start colour" onChange={(e) => setG((x) => (x.from = e.target.value), false)} />
+            </label>
+            <label className="row small" style={{ gap: 4 }}>
+              To <input type="color" value={g.to} aria-label="Gradient end colour" onChange={(e) => setG((x) => (x.to = e.target.value), false)} />
+            </label>
+            <button className="btn icon sm ghost" title="Swap the colours" aria-label="Swap gradient colours" onClick={() => setG((x) => ([x.from, x.to] = [x.to, x.from]))}>
+              <ArrowLeftRight size={13} />
+            </button>
+            <Seg
+              value={g.type}
+              onChange={(type) => setG((x) => (x.type = type))}
+              label="Gradient shape"
+              options={[
+                { value: 'linear', label: 'Linear' },
+                { value: 'radial', label: 'Radial' },
+              ]}
+            />
+          </div>
+          {g.type === 'linear' && <SliderRow label="Angle" value={g.angle} min={0} max={360} step={5} format={(v) => `${v}°`} onStart={beginGesture} onEnd={endGesture} onChange={(v) => setG((x) => (x.angle = v), false)} />}
+        </>
+      )}
+      <div className="row wrap" style={{ gap: 6 }}>
+        {sheet.regions.length > 1 && (
+          <button className="btn sm ghost" onClick={() => copyTo('sheet')}>
+            Use on both pages
+          </button>
+        )}
+        {pageCount > 1 && (
+          <button className="btn sm ghost" onClick={() => copyTo('book')}>
+            Use on every {sheet.kind === 'cover' ? 'cover' : 'page'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const DASHES: { value: Dash; label: string }[] = [
+  { value: 'solid', label: 'Solid' },
+  { value: 'dashed', label: 'Dashed' },
+  { value: 'dotted', label: 'Dotted' },
+];
+
+function ShapePanel({ sheet, region, shape }: { sheet: Sheet; region: Region; shape: Shape }) {
+  const { update, beginGesture, endGesture } = useProjectStore.getState();
+  const select = useUI((s) => s.select);
+  const mut = (fn: (x: Shape) => void, history = true) =>
+    update(
+      (d) => {
+        const x = d.sheets
+          .find((s) => s.id === sheet.id)
+          ?.regions.find((r) => r.id === region.id)
+          ?.shapes.find((y) => y.id === shape.id);
+        if (x) fn(x);
+      },
+      { history },
+    );
+  const box = shape.kind === 'box';
+  return (
+    <div className="panel shape-panel">
+      <div className="row">
+        <strong className="grow">{box ? 'Box' : 'Line'}</strong>
+        <button className="btn icon sm ghost" aria-label="Deselect" onClick={() => select({ type: 'region', regionId: region.id })}>
+          <X size={13} />
+        </button>
+      </div>
+      <div className="row wrap" style={{ gap: 8 }}>
+        <label className="row small" style={{ gap: 4 }}>
+          {box ? 'Outline' : 'Colour'} <input type="color" value={shape.stroke} aria-label={box ? 'Outline colour' : 'Line colour'} onChange={(e) => mut((x) => (x.stroke = e.target.value), false)} />
+        </label>
+        {box && (
+          <>
+            <label className="row small" style={{ gap: 4 }}>
+              <input type="checkbox" checked={shape.fill !== null} aria-label="Fill the box" onChange={(e) => mut((x) => (x.fill = e.target.checked ? (x.fill ?? '#ffffff') : null))} /> Fill
+            </label>
+            {shape.fill !== null && <input type="color" value={shape.fill} aria-label="Fill colour" onChange={(e) => mut((x) => (x.fill = e.target.value), false)} />}
+          </>
+        )}
+      </div>
+      <SliderRow label="Thickness" value={shape.strokePt} min={box ? 0 : 0.25} max={20} step={0.25} format={(v) => `${v} pt`} onStart={beginGesture} onEnd={endGesture} onChange={(v) => mut((x) => (x.strokePt = v), false)} />
+      <Seg value={shape.dash} onChange={(dash) => mut((x) => (x.dash = dash))} label="Line style" options={DASHES} />
+      {!box && <span className="faint small">Drag the ends to move them; hold Shift to keep the line straight or at 45°.</span>}
+      <button
+        className="btn sm danger"
+        onClick={() => {
+          update((d) => {
+            const r = d.sheets.find((s) => s.id === sheet.id)?.regions.find((x) => x.id === region.id);
+            if (r) r.shapes = r.shapes.filter((x) => x.id !== shape.id);
+          });
+          select({ type: 'region', regionId: region.id });
+        }}
+      >
+        <Trash2 size={13} /> Delete {box ? 'box' : 'line'}
+      </button>
+    </div>
   );
 }
 
@@ -530,6 +664,7 @@ function FramePanel({ sheet, region, frameId }: { sheet: Sheet; region: Region; 
           )}
         </>
       )}
+      <PhotoBorder sheet={sheet} region={region} frameId={frameId} />
       <div className="row wrap" style={{ gap: 6 }}>
         <button
           className="btn sm"
@@ -548,6 +683,42 @@ function FramePanel({ sheet, region, frameId }: { sheet: Sheet; region: Region; 
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** A border inside the edge of the photo, for this photo or all of them. */
+function PhotoBorder({ sheet, region, frameId }: { sheet: Sheet; region: Region; frameId: string }) {
+  const { update, beginGesture, endGesture } = useProjectStore.getState();
+  const frame = region.frames.find((f) => f.id === frameId)!;
+  const border = frame.border ?? { widthPt: 0, color: '#ffffff' };
+  const mut = (fn: (b: FrameBorder) => void, history = true) =>
+    update(
+      (d) => {
+        const f = findFrame(d, sheet.id, region.id, frameId);
+        if (!f) return;
+        f.border = { ...(f.border ?? { widthPt: 0, color: '#ffffff' }) };
+        fn(f.border);
+      },
+      { history },
+    );
+  return (
+    <div className="col photo-border" style={{ gap: 4 }}>
+      <div className="row">
+        <span className="small muted grow">Border</span>
+        <input type="color" value={border.color} aria-label="Border colour" onChange={(e) => mut((b) => (b.color = e.target.value), false)} />
+      </div>
+      <SliderRow label="Border width" value={border.widthPt} min={0} max={10} step={0.25} format={(v) => (v ? `${v} pt` : 'none')} onStart={beginGesture} onEnd={endGesture} onChange={(v) => mut((b) => (b.widthPt = v), false)} />
+      <button
+        className="btn sm ghost"
+        onClick={() =>
+          update((d) => {
+            for (const s of d.sheets) for (const r of s.regions) for (const f of r.frames) f.border = border.widthPt > 0 ? { ...border } : null;
+          })
+        }
+      >
+        {border.widthPt > 0 ? 'Same border on every photo' : 'Remove borders from every photo'}
+      </button>
     </div>
   );
 }
@@ -585,13 +756,16 @@ function TextPanel({ sheet, region, text }: { sheet: Sheet; region: Region; text
         onFocus={() => useProjectStore.getState().beginGesture()}
         onBlur={() => useProjectStore.getState().endGesture()}
       />
-      <select className="select" value={text.fontFamily} aria-label="Font" onChange={(e) => mut((t) => (t.fontFamily = e.target.value))}>
-        {FONTS.map((f) => (
-          <option key={f.family} value={f.family}>
-            {f.label}
-          </option>
-        ))}
-      </select>
+      <FontPicker
+        family={text.fontFamily}
+        source={text.fontSource}
+        onChange={(family, source) =>
+          mut((t) => {
+            t.fontFamily = family;
+            t.fontSource = source;
+          })
+        }
+      />
       <SliderRow
         label="Size"
         value={text.fontSizePt}

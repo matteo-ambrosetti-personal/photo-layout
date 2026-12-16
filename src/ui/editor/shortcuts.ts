@@ -13,7 +13,7 @@ export const SHORTCUTS: [string, string][] = [
   ['B', 'Toggle black & white on the selected photo'],
   ['R / Shift + R', 'Rotate the selected photo right / left'],
   ['F', 'Toggle fill / fit'],
-  ['Delete', 'Remove the photo (or the frame / text in edit mode)'],
+  ['Delete', 'Remove the photo, text, line or box (or the frame in edit mode)'],
   ['E', 'Toggle frame editing'],
   ['G', 'Toggle guides'],
   ['Shift while resizing', 'Keep proportions'],
@@ -100,6 +100,12 @@ export function useShortcuts() {
             store.update((d) => {
               const r = d.sheets[ui.sheetIndex].regions.find((x) => x.id === sel.regionId);
               if (r) r.texts = r.texts.filter((x) => x.id !== sel.textId);
+            });
+            ui.select({ type: 'none' });
+          } else if (sel.type === 'shape') {
+            store.update((d) => {
+              const r = d.sheets[ui.sheetIndex].regions.find((x) => x.id === sel.regionId);
+              if (r) r.shapes = r.shapes.filter((x) => x.id !== sel.shapeId);
             });
             ui.select({ type: 'none' });
           } else if (sel.type === 'frame') {

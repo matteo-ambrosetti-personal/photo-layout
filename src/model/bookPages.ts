@@ -77,6 +77,37 @@ export function isUnprinted(map: PageMap, sheetIndex: number, side: Region['side
   return map.unprinted.some((u) => u.sheetIndex === sheetIndex && ((u.half === 'L' && side === 'left') || (u.half === 'R' && side === 'right')));
 }
 
+/** The book pages a region fills: one page, or both pages of a spread for a region across the fold. */
+export function pagesOfRegion(map: PageMap, sheetIndex: number, side: Region['side']): BookPage[] {
+  const pages = pagesOnSheet(map, sheetIndex);
+  if (side === 'left') return pages.filter((p) => p.half === 'L');
+  if (side === 'right') return pages.filter((p) => p.half === 'R');
+  if (side === 'full') return pages;
+  return [];
+}
+
+/** The region being edited on a design sheet: the selected one, else the first that prints. */
+export function activeRegion(project: Pick<Project, 'sheets'>, map: PageMap, sheetIndex: number, regionId: string | null): Region | undefined {
+  const sheet = project.sheets[sheetIndex];
+  if (!sheet) return undefined;
+  const printed = sheet.kind === 'page' ? sheet.regions.filter((r) => !isUnprinted(map, sheetIndex, r.side)) : sheet.regions;
+  return printed.find((r) => r.id === regionId) ?? printed[0] ?? sheet.regions[0];
+}
+
+/** The book pages being edited: those of the active region only, not the whole spread. */
+export function activePages(project: Pick<Project, 'sheets'>, map: PageMap, sheetIndex: number, regionId: string | null): BookPage[] {
+  if (project.sheets[sheetIndex]?.kind !== 'page') return [];
+  const region = activeRegion(project, map, sheetIndex, regionId);
+  return region ? pagesOfRegion(map, sheetIndex, region.side) : [];
+}
+
+/** The region that holds a book page (a region across the fold holds both pages of its spread). */
+export function regionOfPage(project: Pick<Project, 'sheets'>, page: BookPage): Region | undefined {
+  const regions = project.sheets[page.sheetIndex]?.regions ?? [];
+  const side = page.half === 'L' ? 'left' : page.half === 'R' ? 'right' : 'full';
+  return regions.find((r) => r.side === side) ?? regions.find((r) => r.side === 'full');
+}
+
 /** "Pages 2-3", "Page 1", "Cover". */
 export function labelForSheet(project: Pick<Project, 'sheets' | 'format' | 'production'>, sheetIndex: number, map?: PageMap): string {
   const sheet = project.sheets[sheetIndex];

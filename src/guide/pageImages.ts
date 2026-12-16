@@ -2,7 +2,7 @@ import type { Photo, Project } from '../model/types';
 import { bookPages } from '../model/bookPages';
 import { buildRenderSpec } from '../export/renderSpec';
 import { renderPool, sourcesFor } from '../export/exportJob';
-import { absoluteFonts } from '../ui/fonts';
+import { exportFonts } from '../ui/localFonts';
 
 /** Page pictures for the guide: low-res renders of the album, or numbered placeholders. */
 
@@ -39,7 +39,7 @@ export async function albumPageImages(project: Project, photos: Record<string, P
   const out = new Map<number, HTMLCanvasElement>();
   const { format } = project;
   const dpi = (256 / Math.max(format.widthMm, format.heightMm)) * 25.4;
-  const fonts = absoluteFonts();
+  const fonts = await exportFonts(project);
   let done = 0;
   for (const p of map.pages) {
     const sheet = project.sheets[p.sheetIndex];
