@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOOK_KINDS, PRINTER_PAPERS, SIMPLE_PAPERS, allowedPages, applyBook, bookProblem, bookRules, describeFit, fitOnSheet, maxDesignSize, paperProblem, shapeOf, sheetOf, sizeCandidates, sizesForSheet, type PageOrientation } from '../../src/model/rules';
+import { BOOK_KINDS, MIN_SHORT_SIDE, PRINTER_PAPERS, SIMPLE_PAPERS, allowedPages, applyBook, bookProblem, bookRules, describeFit, fitOnSheet, maxDesignSize, paperProblem, scaledPage, shapeOf, sheetOf, sheetUsage, sizeCandidates, sizeSteps, sizesForSheet, type PageOrientation } from '../../src/model/rules';
 import { impose, sidePages } from '../../src/export/imposition';
 import { paperById } from '../../src/model/production';
 import { technique } from '../../src/model/techniques';
@@ -138,6 +138,63 @@ describe('sizes offered for a design on a paper', () => {
             }
           }
     expect(checked).toBeGreaterThan(200);
+  });
+});
+
+describe('the book on its paper', () => {
+  it('an A7 zine fills an A4 sheet; on A3 one zine is trimmed from the middle, and two fill it', () => {
+    const a4 = sheetUsage(fitOnSheet({ w: 74, h: 105 }, 'mini-zine-8', A4, office).plan!);
+    expect(a4.w).toBeCloseTo(1, 2);
+    expect(a4.h).toBeCloseTo(1, 2);
+    const one = sheetUsage(fitOnSheet({ w: 74, h: 105 }, 'mini-zine-8', A3, office).plan!);
+    expect(one.w).toBeCloseTo(296 / 420, 2);
+    expect(one.h).toBeCloseTo(210 / 297, 2);
+    const two = sheetUsage(fitOnSheet({ w: 74, h: 105 }, 'mini-zine-8', A3, office, undefined, undefined, 2).plan!);
+    expect(two.w).toBeCloseTo(1, 2);
+    expect(two.h).toBeCloseTo(1, 1);
+  });
+
+  it('scales a page keeping its shape, with A sizes to the millimetre', () => {
+    expect(scaledPage({ w: 74, h: 105 }, 148)).toEqual({ w: 105, h: 148 });
+    expect(scaledPage({ w: 297, h: 210 }, 210)).toEqual({ w: 210, h: 148 });
+    expect(scaledPage({ w: 100, h: 150 }, 120)).toEqual({ w: 80, h: 120 });
+    expect(scaledPage({ w: 120, h: 120 }, 90)).toEqual({ w: 90, h: 90 });
+  });
+
+  it('the size slider of the zine on A4 runs from a small zine to the A7 pages that fill the sheet', () => {
+    const steps = sizeSteps({ w: 74, h: 105 }, 'mini-zine-8', A4, office);
+    expect(Math.min(steps[0].w, steps[0].h)).toBeGreaterThanOrEqual(MIN_SHORT_SIDE - 1);
+    expect(steps.at(-1)).toEqual({ w: 74, h: 105 });
+    // sizes too big to trim but too small to fill the sheet are not offered
+    expect(steps.some((p) => p.h === 100)).toBe(false);
+    for (let i = 1; i < steps.length; i++) expect(steps[i].h).toBeGreaterThan(steps[i - 1].h);
+  });
+
+  it('every size on the slider prints, for every design, paper and shape', () => {
+    const ids = BOOK_KINDS.flatMap((k) => k.techniques.map((t) => t.id)).filter((id) => id !== 'lab') as TechniqueId[];
+    const t0 = performance.now();
+    let checked = 0;
+    let slowest = 0;
+    for (const id of ids)
+      for (const paperSheet of [A4, A3])
+        for (const page of [
+          { w: 148, h: 210 },
+          { w: 200, h: 150 },
+          { w: 150, h: 150 },
+        ]) {
+          const paper = paperProblem(office, technique(id)) ? photo : office;
+          const s0 = performance.now();
+          const steps = sizeSteps(page, id, paperSheet, paper, undefined, 16);
+          slowest = Math.max(slowest, performance.now() - s0);
+          for (const p of steps) {
+            expect(fitOnSheet(p, id, paperSheet, paper, undefined, 16).sheet, `${id} ${p.w}x${p.h} on ${paperSheet.presetId}`).not.toBeNull();
+            expect(p.w > p.h).toBe(page.w > page.h);
+            checked++;
+          }
+        }
+    expect(checked).toBeGreaterThan(1000);
+    // fast enough to recompute while choosing
+    expect(slowest, `slowest ${slowest.toFixed(0)} ms, all ${(performance.now() - t0).toFixed(0)} ms`).toBeLessThan(400);
   });
 });
 

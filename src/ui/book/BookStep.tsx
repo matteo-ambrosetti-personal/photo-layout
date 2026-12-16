@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, Minus, Plus, Settings2 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
@@ -16,16 +16,22 @@ import {
   describeFit,
   fitOnSheet,
   kindOf,
+  matchShape,
   pageOrientation,
   paperFor,
   paperPreset,
   paperProblem,
+  scaledPage,
+  shapeById,
   sheetName,
   sheetOf,
+  sheetUsage,
   sizeLabel,
+  sizeSteps,
   sizesForSheet,
   type BookChoice,
   type PageOrientation,
+  type ShapeId,
   type SheetChoice,
 } from '../../model/rules';
 import { planFor } from '../../export/printExports';
@@ -34,7 +40,7 @@ import type { PaperSpec, Project, TechniqueId } from '../../model/types';
 import { Seg } from '../components/common';
 import { navigate } from '../App';
 import { stepPath } from '../project/steps';
-import { finishedSvg, onSheetSvg, paperSvg, scaleSvg } from './bookArt';
+import { finishedSvg, paperSvg, paperViewSvg, scaleSvg } from './bookArt';
 
 const A4 = sheetOf(PRINTER_PAPERS[0]);
 
@@ -43,6 +49,34 @@ const cm = (mm: number) => {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 };
 const dimsCm = (w: number, h: number) => `${cm(w)} × ${cm(h)} cm`;
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+/** The proportions the size slider keeps: a shape, or the page's own when it has none. */
+interface Proportions {
+  shape: ShapeId | null;
+  /** Long side over short side. */
+  ratio: number;
+  landscape: boolean;
+}
+
+function proportionsOf(w: number, h: number): Proportions {
+  const shape = matchShape(w, h);
+  return { shape, ratio: shape ? shapeById(shape).ratio : Math.max(w, h) / Math.min(w, h), landscape: w > h && !(shape === '1:1') };
+}
+
+/** A page with these proportions, to scale from. */
+const propPage = (p: Proportions) => (p.landscape ? { w: 1000 * p.ratio, h: 1000 } : { w: 1000, h: 1000 * p.ratio });
+
+/** The size whose long side is nearest to `long`. */
+function nearest(sizes: { w: number; h: number }[], long: number): number {
+  let best = -1;
+  for (let i = 0; i < sizes.length; i++) if (best < 0 || Math.abs(Math.max(sizes[i].w, sizes[i].h) - long) < Math.abs(Math.max(sizes[best].w, sizes[best].h) - long)) best = i;
+  return best;
+}
+
+const SHAPE_NAMES: Record<ShapeId, string> = { A: 'A sizes', '1:1': 'Square', '5:4': '5:4', '4:3': '4:3', '3:2': '3:2', '2:1': 'Panorama' };
+const SHAPE_ORDER: ShapeId[] = ['A', '1:1', '4:3', '3:2', '5:4', '2:1'];
 
 /** What one piece of a design is called, for "2 per sheet" texts. */
 function pieceWord(id: TechniqueId, n: number): string {
@@ -81,12 +115,20 @@ export function BookStep() {
   useEffect(() => {
     setCustomW(Math.round(f.widthMm));
     setCustomH(Math.round(f.heightMm));
+    setOrientation(pageOrientation(f.widthMm, f.heightMm));
   }, [f.widthMm, f.heightMm]);
   useEffect(() => {
     setPaperW(Math.round(Math.min(prod.sheet.widthMm, prod.sheet.heightMm)));
     setPaperH(Math.round(Math.max(prod.sheet.widthMm, prod.sheet.heightMm)));
   }, [prod.sheet.widthMm, prod.sheet.heightMm]);
   const fit = useMemo(() => fitOnSheet(size, prod.techniqueId, prod.sheet, prod.paper, prod, pages, copies), [f.widthMm, f.heightMm, prod, pages, copies]);
+  const [prop, setProp] = useState(() => proportionsOf(f.widthMm, f.heightMm));
+  useEffect(() => {
+    // A size chosen elsewhere (a quick pick, a new design, the exact-size dialog) brings its own proportions.
+    const p = scaledPage(propPage(prop), Math.max(f.widthMm, f.heightMm));
+    if (Math.abs(p.w - f.widthMm) >= 0.5 || Math.abs(p.h - f.heightMm) >= 0.5) setProp(proportionsOf(f.widthMm, f.heightMm));
+  }, [f.widthMm, f.heightMm]);
+  const o: PageOrientation = diy ? (prop.ratio === 1 ? 'square' : prop.landscape ? 'landscape' : 'portrait') : orientation;
 
   const apply = (choice: Partial<BookChoice>, note?: string): boolean => {
     const c: BookChoice = { w: f.widthMm, h: f.heightMm, techniqueId: prod.techniqueId, paper: prod.paper, sheet: prod.sheet, copies, pages, ...choice };
@@ -115,14 +157,14 @@ export function BookStep() {
     if (techniqueId === 'lab') {
       // A home-made size is rarely a lab size: move small pages to the smallest lab book of the same shape.
       if (Math.min(size.w, size.h) >= 180) return apply({ techniqueId, paper });
-      const lab = FORMAT_PRESETS.filter((p) => pageOrientation(p.widthMm, p.heightMm) === orientation).sort((a, b) => a.widthMm * a.heightMm - b.widthMm * b.heightMm)[0];
-      return apply({ techniqueId, paper, w: lab.widthMm, h: lab.heightMm }, `Pages are now ${dimsCm(lab.widthMm, lab.heightMm)}, the smallest ${orientation} lab book.`);
+      const lab = FORMAT_PRESETS.filter((p) => pageOrientation(p.widthMm, p.heightMm) === o).sort((a, b) => a.widthMm * a.heightMm - b.widthMm * b.heightMm)[0];
+      return apply({ techniqueId, paper, w: lab.widthMm, h: lab.heightMm }, `Pages are now ${dimsCm(lab.widthMm, lab.heightMm)}, the smallest ${o} lab book.`);
     }
     // Coming from a lab book, the page size was chosen for the lab: start from the size that fills the paper.
     const fromLab = !diy;
     if (!fromLab && fitOnSheet(size, techniqueId, sheet, paper, prod, pages, copies).ok) return apply({ techniqueId, sheet, paper });
-    const o: PageOrientation = fromLab && orientation === 'square' ? 'portrait' : orientation;
-    const cards = [...sizesForSheet(techniqueId, sheet, paper, o, prod, pages), ...(['portrait', 'landscape', 'square'] as PageOrientation[]).filter((x) => x !== o).flatMap((x) => sizesForSheet(techniqueId, sheet, paper, x, prod, pages))];
+    const want: PageOrientation = fromLab && o === 'square' ? 'portrait' : o;
+    const cards = [...sizesForSheet(techniqueId, sheet, paper, want, prod, pages), ...(['portrait', 'landscape', 'square'] as PageOrientation[]).filter((x) => x !== want).flatMap((x) => sizesForSheet(techniqueId, sheet, paper, x, prod, pages))];
     const card = cards.find((c) => c.fit.ok);
     if (!card) {
       notify(`${technique(techniqueId).name} does not fit on ${sheetName(sheet)} paper. Choose larger paper.`, 'error');
@@ -147,7 +189,7 @@ export function BookStep() {
     applyKeepingSize(id, diy ? prod.sheet : A4, paper);
   };
 
-  const cards = useMemo(() => (diy ? sizesForSheet(prod.techniqueId, prod.sheet, prod.paper, orientation, prod, pages) : []), [diy, prod, orientation, pages]);
+  const cards = useMemo(() => (diy ? sizesForSheet(prod.techniqueId, prod.sheet, prod.paper, o, prod, pages) : []), [diy, prod, o, pages]);
   const customFit = useMemo(() => (diy ? fitOnSheet({ w: customW || 0, h: customH || 0 }, prod.techniqueId, prod.sheet, prod.paper, prod, pages, copies) : null), [diy, customW, customH, prod, pages, copies]);
   const customPaper = sheetOf({ presetId: null, widthMm: Math.max(50, Math.min(2000, paperW || 0)), heightMm: Math.max(50, Math.min(2000, paperH || 0)) });
   const currentPaper = paperPreset(prod.sheet);
@@ -161,6 +203,58 @@ export function BookStep() {
   const [sheetNo, setSheetNo] = useState(0);
   const sheet = plan?.sheets[Math.min(sheetNo, plan.sheets.length - 1)];
   const simplePaper = SIMPLE_PAPERS.some((p) => p.id === prod.paper.id);
+  const paperIssue = diy ? paperProblem(prod.paper, tech) : null;
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  useEffect(() => {
+    if (paperIssue) setAdvancedOpen(true);
+  }, [paperIssue]);
+
+  // The size slider: every size of these proportions that prints, smallest first. Dragging
+  // only redraws the paper; letting go applies the size (one step to undo).
+  const steps = useMemo(() => (diy ? sizeSteps(propPage(prop), prod.techniqueId, prod.sheet, prod.paper, prod, pages) : []), [diy, prop, prod, pages]);
+  const [draft, setDraft] = useState<{ w: number; h: number } | null>(null);
+  const [keep, setKeep] = useState(false);
+  const typed = customW !== Math.round(f.widthMm) || customH !== Math.round(f.heightMm);
+  const preview = draft ?? (typed && customFit?.ok ? { w: customW, h: customH } : size);
+  const stepIndex = nearest(steps, Math.max(preview.w, preview.h));
+  const pv = useMemo(() => (diy ? fitOnSheet(preview, prod.techniqueId, prod.sheet, prod.paper, prod, pages, copies) : null), [diy, preview.w, preview.h, prod, pages, copies]);
+  const pvMost = useMemo(() => (diy ? fitOnSheet(preview, prod.techniqueId, prod.sheet, prod.paper, prod, pages, 64) : null), [diy, preview.w, preview.h, prod, pages]);
+  const room = pv?.ok && pvMost?.ok ? Math.max(0, pvMost.production.copies - Math.max(copies, pv.production.copies)) : 0;
+  const usage = pv?.plan ? sheetUsage(pv.plan) : null;
+  const commitSlider = useRef<(i: number) => void>(() => {});
+  // The dragged size stays on the slider until the book has it, so a quick second key press
+  // starts from the new position and not from the one before.
+  commitSlider.current = (i: number) => {
+    const p = steps[i];
+    if (!p || (Math.abs(p.w - f.widthMm) < 0.5 && Math.abs(p.h - f.heightMm) < 0.5)) return setDraft(null);
+    setDraft(p);
+    if (!apply({ w: p.w, h: p.h })) setDraft(null);
+  };
+  useEffect(() => setDraft(null), [f.widthMm, f.heightMm]);
+  // "change" fires when the slider is let go (or moved a step with the keys), unlike React's onChange.
+  const sliderRef = useCallback((el: HTMLInputElement | null) => {
+    if (!el) return;
+    const on = () => commitSlider.current(Number(el.value));
+    el.addEventListener('change', on);
+    return () => el.removeEventListener('change', on);
+  }, []);
+  /** New proportions: the nearest size that prints with them, applied at once. */
+  const reshape = (next: Proportions) => {
+    const st = sizeSteps(propPage(next), prod.techniqueId, prod.sheet, prod.paper, prod, pages);
+    if (!st.length) {
+      notify(`No page of that shape fits on ${sheetName(prod.sheet)} paper with this design. Choose larger paper.`, 'error');
+      return;
+    }
+    const p = st[nearest(st, Math.max(size.w, size.h))];
+    setProp(next);
+    setDraft(null);
+    apply({ w: p.w, h: p.h });
+  };
+  const setTyped = (w: number, h: number) => {
+    setDraft(null);
+    setCustomW(w);
+    setCustomH(h);
+  };
   const labSizes = FORMAT_PRESETS.filter((p) => pageOrientation(p.widthMm, p.heightMm) === orientation);
   const n = (k: number) => k + (diy ? 0 : -1);
 
@@ -269,81 +363,166 @@ export function BookStep() {
                 Use this paper
               </button>
             </div>
-            <div className="paper-row" role="radiogroup" aria-label="Paper">
-              {SIMPLE_PAPERS.map((p) => {
-                const spec = paperById(p.id)!;
-                const why = paperProblem(spec, tech);
-                const active = prod.paper.id === p.id;
-                return (
-                  <button key={p.id} role="radio" aria-checked={active} disabled={!!why} className={`paper-card ${active ? 'active' : ''}`} title={why ? `This paper ${why}.` : spec.notes} onClick={() => !active && applyKeepingSize(prod.techniqueId, prod.sheet, { ...spec })}>
-                    <span className="swatch" style={{ background: spec.tone }} />
-                    <b>{p.label}</b>
-                    <small>{why ? `Not for this design: ${why}` : p.hint}</small>
-                  </button>
-                );
-              })}
-              {!simplePaper && (
-                <button role="radio" aria-checked className="paper-card active" onClick={() => openDialog('production')}>
-                  <span className="swatch" style={{ background: prod.paper.tone }} />
-                  <b>{prod.paper.name}</b>
-                  <small>Chosen in the print settings</small>
-                </button>
-              )}
-            </div>
+            <p className="small paper-type-line">
+              Printed on <b>{prod.paper.name}</b> ({prod.sides === 'double' ? 'both sides' : 'one side'}){simplePaper ? ', chosen for this design' : ''}.{' '}
+              <span className="muted">Change the paper type under Advanced.</span>
+            </p>
           </section>
         ) : null}
 
         <section className="book-section" aria-labelledby="bs-size">
           <h3 id="bs-size">
-            <span className="n">{n(3)}</span> {diy ? 'Size of the design' : 'Book size'}
+            <span className="n">{n(3)}</span> {diy ? 'Size of your book' : 'Book size'}
           </h3>
-          {diy && (
-            <p className="muted small">
-              How big the pages are on {sheetName(prod.sheet)} paper. Each size shows the printed sheet; where it fits more than once you can print copies.
-            </p>
-          )}
-          {orientationSeg}
           {diy ? (
-            <div className="size-row" role="radiogroup" aria-label="Page size">
-              {cards.length === 0 && <p className="warn-text small">No {orientation} size of this design fits on {sheetName(prod.sheet)}. Choose larger paper or another orientation.</p>}
-              {cards.map((c) => {
-                const active = Math.abs(c.w - f.widthMm) < 0.5 && Math.abs(c.h - f.heightMm) < 0.5;
-                const many = c.fit.perSheet;
-                return (
-                  <button key={`${c.w}x${c.h}`} role="radio" aria-checked={active} aria-label={`${dimsCm(c.w, c.h)}, ${c.note}`} className={`size-card ${active ? 'active' : ''}`} onClick={() => !active && apply({ w: c.w, h: c.h })}>
-                    <span className="size-art" dangerouslySetInnerHTML={{ __html: c.fit.plan ? onSheetSvg(c.fit.plan, 96, 92) : '' }} />
-                    <b>{dimsCm(c.w, c.h)}</b>
-                    <small>{c.note}</small>
-                    {many > 1 && <small className="per-sheet">Up to {many} per sheet</small>}
-                  </button>
-                );
-              })}
-            </div>
+            <>
+              <p className="muted small">
+                Drag the slider to make the book larger or smaller. The drawing shows it to scale on your {sheetName(prod.sheet)} paper{paperPreset(prod.sheet)?.presetId === 'A4' ? '' : ', next to an A4 sheet for comparison'}.
+              </p>
+              <div className="size-layout">
+                <figure className="paper-view">
+                  {pv?.plan ? <div className="paper-view-art" dangerouslySetInnerHTML={{ __html: paperViewSvg(pv.plan, preview, { maxW: 400, maxH: 270, id: 'pv-main', paperLabel: `${sheetName(prod.sheet)} paper` }) }} /> : <div className="paper-view-art empty">{pv?.reason}</div>}
+                  <figcaption className="paper-readout" aria-live="polite">
+                    <span>
+                      <b>Your book:</b> {sizeLabel(preview.w, preview.h)}
+                    </span>
+                    <span>
+                      <b>Paper:</b> {sheetName(prod.sheet)}, {dimsCm(Math.min(prod.sheet.widthMm, prod.sheet.heightMm), Math.max(prod.sheet.widthMm, prod.sheet.heightMm))}
+                    </span>
+                    {usage && (
+                      <span className="usage">
+                        Uses <b>{pct(usage.w)}</b> of the width and <b>{pct(usage.h)}</b> of the height of the {sheetName(prod.sheet)} sheet
+                        {pv && pv.production.copies > 1 ? ` · ${pv.production.copies} copies on each sheet` : ''}
+                      </span>
+                    )}
+                    {room > 0 && (
+                      <span className="room">
+                        Room for {room} more {room > 1 ? 'copies' : 'copy'} on each sheet: see Pages and copies.
+                      </span>
+                    )}
+                  </figcaption>
+                </figure>
+                <div className="size-controls">
+                  <div className="size-control">
+                    <span className="label">Shape</span>
+                    <div className="chip-row" role="radiogroup" aria-label="Shape">
+                      {SHAPE_ORDER.map((id) => {
+                        const active = prop.shape === id;
+                        const sh = shapeById(id);
+                        return (
+                          <button key={id} role="radio" aria-checked={active} className={`chip ${active ? 'active' : ''}`} title={sh.hint} onClick={() => !active && reshape({ shape: id, ratio: sh.ratio, landscape: id === '1:1' ? false : prop.landscape })}>
+                            {SHAPE_NAMES[id]}
+                          </button>
+                        );
+                      })}
+                      {!prop.shape && (
+                        <button role="radio" aria-checked className="chip active" title={`Your own proportions, 1:${prop.ratio.toFixed(2)}`}>
+                          Your own
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {prop.ratio !== 1 && (
+                    <div className="size-control">
+                      <span className="label">Orientation</span>
+                      <Seg
+                        value={prop.landscape ? 'landscape' : 'portrait'}
+                        onChange={(v) => (v === 'landscape') !== prop.landscape && reshape({ ...prop, landscape: v === 'landscape' })}
+                        label="Page orientation"
+                        options={[
+                          { value: 'portrait', label: 'Portrait' },
+                          { value: 'landscape', label: 'Landscape' },
+                        ]}
+                      />
+                    </div>
+                  )}
+                  <div className="size-control">
+                    <span className="label">Size</span>
+                    {steps.length > 0 ? (
+                      <div className="size-slider">
+                        <input
+                          ref={sliderRef}
+                          type="range"
+                          min={0}
+                          max={steps.length - 1}
+                          step={1}
+                          value={Math.max(0, stepIndex)}
+                          aria-label="Book size"
+                          aria-valuetext={dimsCm(preview.w, preview.h)}
+                          onChange={(e) => setDraft(steps[Number(e.target.value)])}
+                          onBlur={() => draft && commitSlider.current(nearest(steps, Math.max(draft.w, draft.h)))}
+                        />
+                        <output className="size-value">{dimsCm(preview.w, preview.h)}</output>
+                        <span className="faint small size-ends">
+                          <span>{dimsCm(steps[0].w, steps[0].h)}</span>
+                          <span>Largest that fits: {dimsCm(steps[steps.length - 1].w, steps[steps.length - 1].h)}</span>
+                        </span>
+                      </div>
+                    ) : (
+                      <p className="warn-text small">No page of this shape fits on {sheetName(prod.sheet)} paper. Choose another shape or larger paper.</p>
+                    )}
+                  </div>
+                  <div className="size-control">
+                    <span className="label">Exact size</span>
+                    <div className="row wrap custom-size">
+                      <input className="input num" type="number" min={30} max={1000} value={draft ? draft.w : customW} onChange={(e) => setTyped(Number(e.target.value), keep && customW > 0 ? Math.round((Number(e.target.value) * customH) / customW) : customH)} aria-label="Page width in mm" />
+                      <span className="muted small">×</span>
+                      <input className="input num" type="number" min={30} max={1000} value={draft ? draft.h : customH} onChange={(e) => setTyped(keep && customH > 0 ? Math.round((Number(e.target.value) * customW) / customH) : customW, Number(e.target.value))} aria-label="Page height in mm" />
+                      <span className="muted small">mm</span>
+                      <label className="row small keep-prop">
+                        <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep proportions
+                      </label>
+                      <button className="btn sm" disabled={!typed || customW < 30 || customH < 30 || (customFit !== null && !customFit.ok)} onClick={() => apply({ w: customW, h: customH })}>
+                        Use this size
+                      </button>
+                    </div>
+                    {customFit && !customFit.ok && customW >= 30 && customH >= 30 && <span className="warn-text small custom-reason">{customFit.reason}</span>}
+                  </div>
+                  {cards.length > 0 && (
+                    <div className="size-control">
+                      <span className="label">Quick picks</span>
+                      <div className="chip-row" role="radiogroup" aria-label="Page size">
+                        {cards.map((c) => {
+                          const active = Math.abs(c.w - f.widthMm) < 0.5 && Math.abs(c.h - f.heightMm) < 0.5;
+                          return (
+                            <button key={`${c.w}x${c.h}`} role="radio" aria-checked={active} aria-label={`${dimsCm(c.w, c.h)}, ${c.note}`} className={`chip size-chip ${active ? 'active' : ''}`} onClick={() => !active && apply({ w: c.w, h: c.h })}>
+                              <b>{dimsCm(c.w, c.h)}</b> <small>{c.note}</small>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </>
           ) : (
-            <div className="size-row" role="radiogroup" aria-label="Page size">
-              {labSizes.map((p) => {
-                const active = Math.abs(p.widthMm - f.widthMm) < 0.5 && Math.abs(p.heightMm - f.heightMm) < 0.5;
-                return (
-                  <button key={p.id} role="radio" aria-checked={active} aria-label={dimsCm(p.widthMm, p.heightMm)} className={`size-card ${active ? 'active' : ''}`} onClick={() => !active && apply({ w: p.widthMm, h: p.heightMm })}>
-                    <span className="size-art" dangerouslySetInnerHTML={{ __html: scaleSvg(p.widthMm, p.heightMm, 0.2) }} />
-                    <b>{dimsCm(p.widthMm, p.heightMm)}</b>
-                    <small>{p.name}</small>
-                  </button>
-                );
-              })}
-            </div>
+            <>
+              {orientationSeg}
+              <div className="size-row" role="radiogroup" aria-label="Page size">
+                {labSizes.map((p) => {
+                  const active = Math.abs(p.widthMm - f.widthMm) < 0.5 && Math.abs(p.heightMm - f.heightMm) < 0.5;
+                  return (
+                    <button key={p.id} role="radio" aria-checked={active} aria-label={dimsCm(p.widthMm, p.heightMm)} className={`size-card ${active ? 'active' : ''}`} onClick={() => !active && apply({ w: p.widthMm, h: p.heightMm })}>
+                      <span className="size-art" dangerouslySetInnerHTML={{ __html: scaleSvg(p.widthMm, p.heightMm, 0.2) }} />
+                      <b>{dimsCm(p.widthMm, p.heightMm)}</b>
+                      <small>{p.name}</small>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="row wrap custom-size">
+                <span className="muted small">Other size</span>
+                <input className="input num" type="number" min={30} max={1000} value={customW} onChange={(e) => setCustomW(Number(e.target.value))} aria-label="Page width in mm" />
+                <span className="muted small">×</span>
+                <input className="input num" type="number" min={30} max={1000} value={customH} onChange={(e) => setCustomH(Number(e.target.value))} aria-label="Page height in mm" />
+                <span className="muted small">mm</span>
+                <button className="btn sm" disabled={customW < 30 || customH < 30} onClick={() => apply({ w: customW, h: customH })}>
+                  Use this size
+                </button>
+              </div>
+            </>
           )}
-          <div className="row wrap custom-size">
-            <span className="muted small">Other size</span>
-            <input className="input num" type="number" min={30} max={1000} value={customW} onChange={(e) => setCustomW(Number(e.target.value))} aria-label="Page width in mm" />
-            <span className="muted small">×</span>
-            <input className="input num" type="number" min={30} max={1000} value={customH} onChange={(e) => setCustomH(Number(e.target.value))} aria-label="Page height in mm" />
-            <span className="muted small">mm</span>
-            <button className="btn sm" disabled={customW < 30 || customH < 30 || (customFit !== null && !customFit.ok)} onClick={() => apply({ w: customW, h: customH })}>
-              Use this size
-            </button>
-            {customFit && !customFit.ok && customW >= 30 && customH >= 30 && <span className="warn-text small">{customFit.reason}</span>}
-          </div>
         </section>
 
         <section className="book-section" aria-labelledby="bs-pages">
@@ -397,10 +576,37 @@ export function BookStep() {
           )}
         </section>
 
-        <details className="book-advanced">
+        <details className="book-advanced" open={advancedOpen} onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
           <summary>
             <Settings2 size={14} /> Advanced
           </summary>
+          {diy && (
+            <div className="advanced-block">
+              <h4>Paper type</h4>
+              {paperIssue && <p className="warn-text small">{prod.paper.name} {paperIssue}: choose another paper type.</p>}
+              <div className="paper-row" role="radiogroup" aria-label="Paper">
+                {SIMPLE_PAPERS.map((p) => {
+                  const spec = paperById(p.id)!;
+                  const why = paperProblem(spec, tech);
+                  const active = prod.paper.id === p.id;
+                  return (
+                    <button key={p.id} role="radio" aria-checked={active} disabled={!!why} className={`paper-card ${active ? 'active' : ''}`} title={why ? `This paper ${why}.` : spec.notes} onClick={() => !active && applyKeepingSize(prod.techniqueId, prod.sheet, { ...spec })}>
+                      <span className="swatch" style={{ background: spec.tone }} />
+                      <b>{p.label}</b>
+                      <small>{why ? `Not for this design: ${why}` : p.hint}</small>
+                    </button>
+                  );
+                })}
+                {!simplePaper && (
+                  <button role="radio" aria-checked className="paper-card active" onClick={() => openDialog('production')}>
+                    <span className="swatch" style={{ background: prod.paper.tone }} />
+                    <b>{prod.paper.name}</b>
+                    <small>Chosen in the print settings</small>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           <p className="muted small">Every print setting, for experienced makers. These can combine options that do not print well; if they do, a warning appears at the top of this page.</p>
           <div className="row wrap">
             <button className="btn" onClick={() => openDialog('production')}>
@@ -429,10 +635,21 @@ export function BookStep() {
             {diy ? ` · on ${sheetName(prod.sheet)} paper` : ''}
             {diy && copies > 1 ? ` · ${copies} copies` : ''}
           </p>
-          <div className="row" style={{ alignItems: 'flex-end', gap: 12 }}>
-            <span dangerouslySetInnerHTML={{ __html: scaleSvg(f.widthMm, f.heightMm, 0.32) }} />
-            <span className="faint small">Real size compared with an A4 sheet</span>
-          </div>
+          {diy ? (
+            pv?.plan && (
+              <figure className="side-paper">
+                <div dangerouslySetInnerHTML={{ __html: paperViewSvg(pv.plan, preview, { maxW: 330, maxH: 170, id: 'pv-side', numbers: false, reference: false }) }} />
+                <figcaption className="faint small">
+                  Real size on your {sheetName(prod.sheet)} paper{usage ? `: ${pct(usage.w)} of its width and ${pct(usage.h)} of its height` : ''}
+                </figcaption>
+              </figure>
+            )
+          ) : (
+            <div className="row" style={{ alignItems: 'flex-end', gap: 12 }}>
+              <span dangerouslySetInnerHTML={{ __html: scaleSvg(f.widthMm, f.heightMm, 0.32) }} />
+              <span className="faint small">Real size compared with an A4 sheet</span>
+            </div>
+          )}
         </section>
         <section>
           <h4>How it prints</h4>

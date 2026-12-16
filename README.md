@@ -58,7 +58,9 @@ Open **Print & bind** from the button next to the album name (or choose "How wil
 - **Printed sheets**: front and back of each sheet with fold, cut and hole marks.
 - **Finished book**: your pages in reading order, as the bound book shows them.
 
-**Copies on one sheet**: in the Book step you choose the design first, then the paper in your printer, then the size of the design on that paper. When the paper holds the design more than once (two mini zines on A3, for example), **Fill the sheet** prints that many copies on each sheet, and the guide adds the cut that separates them.
+**Book size on the paper**: in the Book step you choose the design first, then the paper in your printer, then the size of your book with a slider (or exact millimetres, or a quick pick). The book is drawn to scale on the paper, next to an A4 sheet when the paper is not A4, with how much of the sheet's width and height it uses; only sizes that print are on the slider. The paper type (office, silk, photo...) is under Advanced.
+
+**Copies on one sheet**: when the paper holds the design more than once (two mini zines on A3, for example), **Fill the sheet** prints that many copies on each sheet, and the guide adds the cut that separates them.
 
 ### Before printing a whole book
 

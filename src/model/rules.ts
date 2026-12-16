@@ -48,6 +48,15 @@ export function shapeOf(w: number, h: number): { shape: ShapeId | null; orientat
   return { shape: hit?.id ?? null, orientation: w > h ? 'landscape' : 'portrait' };
 }
 
+/** The shape of a page, allowing for whole millimetres on small pages (57 × 80 mm is A-shaped), or null for proportions of your own. */
+export function matchShape(w: number, h: number): ShapeId | null {
+  const exact = shapeOf(w, h).shape;
+  if (exact) return exact;
+  const long = Math.max(w, h);
+  const short = Math.min(w, h);
+  return SHAPES.find((s) => Math.abs(Math.round(long / s.ratio) - short) < 0.51)?.id ?? null;
+}
+
 export interface SizeOption {
   w: number;
   h: number;
@@ -359,6 +368,53 @@ export function maxDesignSize(page: { w: number; h: number }, id: TechniqueId, s
   const scaled = { w: page.w * big, h: page.h * big };
   const f = fitOnSheet(scaled, id, sheet, paper, base, pages, 64);
   return f.sheet ? { w: Math.floor(scaled.w), h: Math.floor(scaled.h) } : f.maxPage;
+}
+
+/** How much of the printed sheet the pieces take: their bounding box over the sheet's width and height (0 to 1), on the first sheet. */
+export function sheetUsage(plan: Pick<ImpositionPlan, 'sheetW' | 'sheetH' | 'sheets'>): { w: number; h: number } {
+  const placed = plan.sheets[0]?.placed ?? [];
+  if (!placed.length) return { w: 0, h: 0 };
+  const x0 = Math.min(...placed.map((p) => p.x));
+  const x1 = Math.max(...placed.map((p) => p.x + p.w));
+  const y0 = Math.min(...placed.map((p) => p.y));
+  const y1 = Math.max(...placed.map((p) => p.y + p.h));
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  return { w: clamp((x1 - x0) / plan.sheetW), h: clamp((y1 - y0) / plan.sheetH) };
+}
+
+/** The smallest sensible page: its short side, in mm. */
+export const MIN_SHORT_SIDE = 45;
+
+/** A page with the proportions and orientation of `page` and a long side of `long` mm (A sizes snap to their exact millimetres). */
+export function scaledPage(page: { w: number; h: number }, long: number): { w: number; h: number } {
+  const k = Math.min(page.w, page.h) / Math.max(page.w, page.h);
+  let short = Math.round(long * k);
+  if (Math.abs(1 / k - Math.SQRT2) / Math.SQRT2 < 0.006) short = A_SIZES.find((a) => a.l === long)?.s ?? short;
+  return page.w > page.h ? { w: long, h: short } : { w: short, h: long };
+}
+
+/**
+ * Every page size with the proportions of `page` that prints on this paper, smallest first:
+ * one per millimetre of the long side (coarser on very large paper), from a short side of
+ * 45 mm (or the page's own, when smaller) to the largest that fits. Sizes between the largest
+ * trimmed page and the pages that fill the sheet exactly do not print, so they are left out.
+ */
+export function sizeSteps(page: { w: number; h: number }, id: TechniqueId, sheet: SheetChoice, paper: PaperSpec, base?: Production, pages?: number): { w: number; h: number }[] {
+  if (id === 'lab' || page.w < 1 || page.h < 1) return [];
+  const long = Math.max(page.w, page.h);
+  const k = Math.min(page.w, page.h) / long;
+  const max = maxDesignSize(page, id, sheet, paper, base, pages);
+  if (!max) return [];
+  // The search for the largest page rounds down: a page filling the sheet exactly can be a millimetre larger.
+  const maxL = Math.max(max.w, max.h) + 2;
+  const minL = Math.max(20, Math.min(Math.ceil(MIN_SHORT_SIDE / k), Math.round(long), maxL));
+  const step = Math.max(1, Math.ceil((maxL - minL) / 400));
+  const longs: number[] = [];
+  for (let L = minL; L < maxL; L += step) longs.push(L);
+  longs.push(maxL);
+  const t = technique(id);
+  const env = fitEnv(id, sheet, paper, base ?? defaultProduction());
+  return longs.map((L) => scaledPage(page, L)).filter((p) => !!fitCore(p, t, env, pages, 1));
 }
 
 // ------------------------------------------------------------ sizes for a design on a paper
