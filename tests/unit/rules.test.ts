@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { BOOK_KINDS, SHAPES, SIMPLE_PAPERS, allowedPages, applyBook, bookProblem, bookRules, fitTechnique, paperProblem, shapeOf, sizeCandidates, sizesThatFit, type Orientation } from '../../src/model/rules';
+import { BOOK_KINDS, PRINTER_PAPERS, SIMPLE_PAPERS, allowedPages, applyBook, bookProblem, bookRules, describeFit, fitOnSheet, maxDesignSize, paperProblem, shapeOf, sheetOf, sizeCandidates, sizesForSheet, type PageOrientation } from '../../src/model/rules';
+import { impose, sidePages } from '../../src/export/imposition';
 import { paperById } from '../../src/model/production';
 import { technique } from '../../src/model/techniques';
 import { createProject } from '../../src/model/ops';
 import { makeFormat, presetById } from '../../src/model/formats';
 import { bookPages } from '../../src/model/bookPages';
 import { bindingIssues } from '../../src/export/preflight';
+import { guideSteps } from '../../src/guide/steps';
 import type { TechniqueId } from '../../src/model/types';
 
 const office = paperById('office-80')!;
@@ -32,69 +34,163 @@ describe('shapes and sizes', () => {
   });
 });
 
-describe('which technique works at which size', () => {
-  it('fold the sheet as it is when the pages fill it', () => {
-    expect(fitTechnique({ w: 148, h: 210 }, 'saddle', office)).toMatchObject({ ok: true, mode: 'exact', bleedMm: 0, sheet: { presetId: 'A4' } });
-    expect(fitTechnique({ w: 74, h: 105 }, 'mini-zine-8', office)).toMatchObject({ ok: true, mode: 'exact', sheet: { presetId: 'A4' } });
-    expect(fitTechnique({ w: 105, h: 148 }, 'mini-zine-8', office)).toMatchObject({ ok: true, mode: 'exact', sheet: { presetId: 'A3' } });
-    expect(fitTechnique({ w: 148, h: 210 }, 'stab', office)).toMatchObject({ ok: true, mode: 'exact', perSheet: 2 });
+const sheet = (id: string) => sheetOf(PRINTER_PAPERS.find((p) => p.presetId === id)!);
+const A4 = sheet('A4');
+const A3 = sheet('A3');
+const dims = (cards: { w: number; h: number }[]) => cards.map((c) => [c.w, c.h]);
+
+describe('which design works at which size on the paper', () => {
+  it('folds the sheet as it is when the pages fill it', () => {
+    expect(fitOnSheet({ w: 148, h: 210 }, 'saddle', A4, office)).toMatchObject({ ok: true, mode: 'exact', bleedMm: 0, sheet: { presetId: 'A4' } });
+    expect(fitOnSheet({ w: 74, h: 105 }, 'mini-zine-8', A4, office)).toMatchObject({ ok: true, mode: 'exact', perSheet: 1, sheet: { presetId: 'A4' } });
+    expect(fitOnSheet({ w: 105, h: 148 }, 'mini-zine-8', A3, office)).toMatchObject({ ok: true, mode: 'exact', sheet: { presetId: 'A3' } });
+    expect(fitOnSheet({ w: 148, h: 210 }, 'stab', A4, office)).toMatchObject({ ok: true, mode: 'exact', perSheet: 2 });
   });
 
-  it('print larger and trim when they do not', () => {
-    const f = fitTechnique({ w: 200, h: 200 }, 'saddle', office);
+  it('prints larger and trims when they do not', () => {
+    const f = fitOnSheet({ w: 200, h: 200 }, 'saddle', sheet('SRA3'), office);
     expect(f).toMatchObject({ ok: true, mode: 'trim', bleedMm: 3, sheet: { presetId: 'SRA3' } });
     expect(f.production.marks.crop).toBe(true);
   });
 
-  it('the zine from the bug report says why and what would work', () => {
-    const f = fitTechnique({ w: 297, h: 210 }, 'mini-zine-8', office);
+  it('the zine from the bug report: A4 pages do not fit on A4 paper, and it says how large they can be', () => {
+    const f = fitOnSheet({ w: 210, h: 297 }, 'mini-zine-8', A4, office);
     expect(f.ok).toBe(false);
-    expect(f.reason).toMatch(/8 pages share one sheet/);
-    expect(f.maxPage!.w).toBeLessThanOrEqual(115);
-    expect(sizesThatFit('A', 'landscape', 'mini-zine-8', office).map((s) => [s.w, s.h])).toEqual([
-      [105, 74],
-    ]);
+    expect(f.reason).toMatch(/^Too big for A4: 8 pages share one sheet, so pages can be at most/);
+    expect(f.maxPage!.w).toBeLessThanOrEqual(75);
+    expect(maxDesignSize({ w: 210, h: 297 }, 'mini-zine-8', A4, office)).toEqual(f.maxPage);
   });
 
   it('one-sided paper only where the book needs one side', () => {
     expect(paperProblem(photo, technique('saddle'))).toMatch(/one side/);
-    expect(fitTechnique({ w: 148, h: 210 }, 'saddle', photo).ok).toBe(false);
-    expect(fitTechnique({ w: 148, h: 210 }, 'japanese-fold', photo)).toMatchObject({ ok: true, production: { sides: 'single' } });
+    expect(fitOnSheet({ w: 148, h: 210 }, 'saddle', A4, photo).ok).toBe(false);
+    expect(fitOnSheet({ w: 148, h: 210 }, 'japanese-fold', A3, photo)).toMatchObject({ ok: true, production: { sides: 'single' } });
     expect(paperProblem(paperById('cotton-rag-300')!, technique('mini-zine-8'))).toMatch(/thick/);
   });
 
   it('every simple paper and kind is in the catalogue', () => {
     for (const p of SIMPLE_PAPERS) expect(paperById(p.id)).toBeTruthy();
     for (const k of BOOK_KINDS) for (const t of k.techniques) expect(technique(t.id).id).toBe(t.id);
+    for (const p of PRINTER_PAPERS) expect(p).toBeTruthy();
+  });
+});
+
+describe('sizes offered for a design on a paper', () => {
+  it('a mini zine on A4 paper: A7 pages fill the sheet', () => {
+    const cards = sizesForSheet('mini-zine-8', A4, office, 'portrait');
+    expect(cards[0]).toMatchObject({ w: 74, h: 105, kind: 'fill', note: 'Fills the A4 sheet' });
+    expect(cards[0].fit).toMatchObject({ mode: 'exact', perSheet: 1 });
+    // Nothing offered is larger than what fits.
+    for (const c of cards) expect(c.w * c.h).toBeLessThanOrEqual(75 * 106);
   });
 
-  it('no guided choice ever leads to pages that do not fit', () => {
-    const ids = BOOK_KINDS.flatMap((k) => k.techniques.map((t) => t.id)) as TechniqueId[];
+  it('on A3 paper the same zine fits twice, or once at A6', () => {
+    const cards = sizesForSheet('mini-zine-8', A3, office, 'portrait');
+    expect(dims(cards.filter((c) => c.kind === 'fill'))).toEqual([
+      [105, 148],
+      [74, 105],
+      [52, 74],
+    ]);
+    expect(cards[1].note).toBe('2 per A3 sheet, no trimming');
+    const two = cards.find((c) => c.w === 74)!;
+    expect(two.fit).toMatchObject({ mode: 'exact', perSheet: 2, production: { copies: 2 } });
+  });
+
+  it('a folded booklet on A4 paper has A5 pages, or A6 with two per sheet', () => {
+    const cards = sizesForSheet('saddle', A4, office, 'portrait');
+    expect(cards[0]).toMatchObject({ w: 148, h: 210, kind: 'fill' });
+    expect(cards.some((c) => c.w === 105 && c.h === 148 && c.fit.perSheet === 2)).toBe(true);
+  });
+
+  it('landscape and square pages get their own sizes', () => {
+    const land = sizesForSheet('saddle', A4, office, 'landscape');
+    expect(land.length).toBeGreaterThan(0);
+    for (const c of land) expect(c.w).toBeGreaterThan(c.h);
+    const sq = sizesForSheet('stab', A4, office, 'square');
+    expect(sq.length).toBeGreaterThan(0);
+    for (const c of sq) expect(c.w).toBe(c.h);
+  });
+
+  it('a lab book has no printer paper', () => {
+    expect(sizesForSheet('lab', A4, office, 'portrait')).toEqual([]);
+    expect(fitOnSheet({ w: 300, h: 300 }, 'lab', A4, office)).toMatchObject({ ok: true, mode: 'lab', sheet: null });
+  });
+
+  it('no size offered for any design, paper and orientation leads to pages that do not fit', () => {
+    const ids = BOOK_KINDS.flatMap((k) => k.techniques.map((t) => t.id)).filter((id) => id !== 'lab') as TechniqueId[];
     let checked = 0;
-    for (const shape of SHAPES)
-      for (const orientation of ['portrait', 'landscape'] as Orientation[])
-        for (const size of sizeCandidates(shape.id, orientation))
-          for (const id of ids)
-            for (const paper of [office, photo]) {
-              const fit = fitTechnique(size, id, paper);
-              if (!fit.ok) {
-                expect(fit.reason, `${id} ${size.label}`).toBeTruthy();
-                continue;
+    for (const id of ids)
+      for (const paperSheet of ['A4', 'A3', 'Letter'].map(sheet))
+        for (const o of ['portrait', 'landscape', 'square'] as PageOrientation[])
+          for (const paper of [office, photo]) {
+            if (paperProblem(paper, technique(id))) continue;
+            for (const card of sizesForSheet(id, paperSheet, paper, o)) {
+              for (const copies of [1, card.fit.perSheet]) {
+                const album = newAlbum();
+                applyBook(album, { w: card.w, h: card.h, techniqueId: id, paper, sheet: paperSheet, copies, pages: 16 });
+                const plan = impose({ pageCount: bookPages(album).pages.length, trimW: album.format.widthMm, trimH: album.format.heightMm, bleed: album.format.bleedMm, prod: album.production });
+                expect(plan.fits, `${id} ${card.w}x${card.h} on ${paperSheet.presetId}`).toBe(true);
+                expect(bookProblem(album), `${id} ${card.w}x${card.h}`).toBeNull();
+                const errors = bindingIssues(album).filter((i) => i.severity === 'error');
+                expect(errors, `${id} ${card.w}x${card.h} ${paper.id}`).toEqual([]);
+                checked++;
               }
-              const album = newAlbum();
-              applyBook(album, { w: size.w, h: size.h, techniqueId: id, paper, pages: 24 });
-              const errors = bindingIssues(album).filter((i) => i.severity === 'error');
-              expect(errors, `${id} ${size.label} ${paper.id}`).toEqual([]);
-              checked++;
             }
+          }
     expect(checked).toBeGreaterThan(200);
+  });
+});
+
+describe('copies on one sheet', () => {
+  it('two zines on A3, each with the same pages, fronts and backs matching', () => {
+    const fit = fitOnSheet({ w: 74, h: 105 }, 'zine-16-minibook', A3, office, undefined, undefined, 2);
+    expect(fit).toMatchObject({ ok: true, perSheet: 2, production: { copies: 2 } });
+    const plan = fit.plan!;
+    expect(plan.sheets).toHaveLength(1);
+    const front = sidePages(plan.sheets[0].front);
+    const back = sidePages(plan.sheets[0].back);
+    expect(front.length).toBe(16);
+    // The two halves of the front carry the same pages, and so do the two halves of the back.
+    expect(new Set(front).size).toBe(8);
+    expect(new Set(back).size).toBe(8);
+    expect(plan.sheets[0].formIds).toEqual([0, 0]);
+    expect(describeFit(fit, technique('zine-16-minibook'))).toMatch(/carries 2 zines: cut it in half/);
+    // The guide cuts the copies apart before folding each one
+    const steps = guideSteps(fit.production, plan);
+    const cut = steps.findIndex((s) => s.title === 'Cut each sheet in half');
+    expect(cut).toBe(steps.findIndex((s) => s.kind === 'print') + 1);
+    expect(steps[cut].text).toMatch(/carries 2 copies.*make each copy the same way/);
+    expect(steps[cut].scene).toEqual({ type: 'cut', sheet: 0, copies: true });
+    expect(plan.sheets[0].placed).toHaveLength(2);
+    // and the print check names each page once
+    expect(steps[cut - 1].check).not.toMatch(/(\b\d+\b).*, \1,/);
+  });
+
+  it('a single zine on its own sheet has no step to cut copies apart', () => {
+    const fit = fitOnSheet({ w: 74, h: 105 }, 'mini-zine-8', A4, office);
+    expect(guideSteps(fit.production, fit.plan!).some((s) => /Cut each sheet/.test(s.title))).toBe(false);
+  });
+
+  it('copies never exceed what fits on one sheet', () => {
+    expect(fitOnSheet({ w: 74, h: 105 }, 'mini-zine-8', A4, office, undefined, undefined, 5).production.copies).toBe(1);
+  });
+
+  it('a booklet printed twice makes two of each folded sheet', () => {
+    const album = newAlbum();
+    applyBook(album, { w: 105, h: 148, techniqueId: 'saddle', paper: office, sheet: A4, copies: 2, pages: 8 });
+    const plan = impose({ pageCount: 8, trimW: 105, trimH: 148, bleed: album.format.bleedMm, prod: album.production });
+    expect(plan.copies).toBe(2);
+    expect(plan.sheets.map((s) => s.formIds)).toEqual([
+      [0, 0],
+      [1, 1],
+    ]);
   });
 });
 
 describe('applying a choice', () => {
   it('a zine gets its fixed page count and no bleed when it fills the sheet', () => {
     const album = newAlbum();
-    applyBook(album, { w: 74, h: 105, techniqueId: 'mini-zine-8', paper: office });
+    applyBook(album, { w: 74, h: 105, techniqueId: 'mini-zine-8', paper: office, sheet: A4 });
     expect(bookPages(album).pages).toHaveLength(8);
     expect(album.format).toMatchObject({ widthMm: 74, heightMm: 105, bleedMm: 0 });
     expect(album.production.sheet.presetId).toBe('A4');
@@ -103,7 +199,7 @@ describe('applying a choice', () => {
 
   it('booklets come in fours; labs keep bleed', () => {
     const album = newAlbum();
-    applyBook(album, { w: 148, h: 210, techniqueId: 'saddle', paper: office, pages: 10 });
+    applyBook(album, { w: 148, h: 210, techniqueId: 'saddle', paper: office, sheet: A4, pages: 10 });
     expect(bookPages(album).pages).toHaveLength(12);
     applyBook(album, { w: 200, h: 200, techniqueId: 'lab', paper: office });
     expect(album.format.bleedMm).toBe(3);
@@ -113,12 +209,12 @@ describe('applying a choice', () => {
   it('page rules per technique', () => {
     const album = newAlbum();
     expect(bookRules(album)).toMatchObject({ step: 2, crossFold: true });
-    applyBook(album, { w: 148, h: 210, techniqueId: 'saddle', paper: office });
+    applyBook(album, { w: 148, h: 210, techniqueId: 'saddle', paper: office, sheet: A4 });
     const r = bookRules(album);
     expect(r).toMatchObject({ step: 4, crossFold: false });
     expect(allowedPages(r, 13)).toBe(16);
     expect(allowedPages(r, 400)).toBeLessThanOrEqual(r.max!);
-    applyBook(album, { w: 148, h: 210, techniqueId: 'drum-leaf', paper: photo });
+    applyBook(album, { w: 148, h: 210, techniqueId: 'drum-leaf', paper: photo, sheet: A3 });
     expect(bookRules(album).crossFold).toBe(true);
   });
 

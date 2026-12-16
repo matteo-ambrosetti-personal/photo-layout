@@ -53,7 +53,7 @@ export type Scene =
   | { type: 'test' }
   | { type: 'fold'; form: number; turned?: boolean; before: Fold[]; folds: Fold[]; turnAfter?: boolean }
   | { type: 'slit'; form: number; before: Fold[]; cut: [number, number, number, number]; slit: [number, number, number, number] }
-  | { type: 'cut'; sheet: number }
+  | { type: 'cut'; sheet: number; copies?: boolean }
   | { type: 'score'; form: number }
   | { type: 'nest'; forms: number[] }
   | { type: 'stack'; leaves: [number | null, number | null][]; w: number; h: number }
@@ -107,7 +107,7 @@ function make(sc: Scene, plan: ImpositionPlan, kit: Kit): Anim {
     case 'slit':
       return slitAnim(sc, plan, kit);
     case 'cut':
-      return cutAnim(sc.sheet, plan, kit);
+      return cutAnim(sc.sheet, plan, kit, sc.copies);
     case 'score':
       return scoreAnim(sc.form, plan, kit);
     case 'nest':
@@ -349,10 +349,11 @@ function pieces(slots: Slot[]): { x: number; y: number; w: number; h: number }[]
   return boxes;
 }
 
-function cutAnim(i: number, plan: ImpositionPlan, kit: Kit): Anim {
+/** Cuts a sheet into its pieces: every leaf or strip, or (copies) only the copies of a folded form apart. */
+function cutAnim(i: number, plan: ImpositionPlan, kit: Kit, copies = false): Anim {
   const sh = plan.sheets[i];
   const st = fit({ x: 0, y: 0, w: plan.sheetW, h: plan.sheetH }, { x: 50, y: 28, w: VW - 100, h: VH - 60 });
-  const ps = pieces(sh.front.slots);
+  const ps = copies ? sh.placed : pieces(sh.front.slots);
   const xs = [...new Set(ps.flatMap((p) => [r2(p.x), r2(p.x + p.w)]))].filter((x) => x > 0.5 && x < plan.sheetW - 0.5).sort((a, b) => a - b);
   const ys = [...new Set(ps.flatMap((p) => [r2(p.y), r2(p.y + p.h)]))].filter((y) => y > 0.5 && y < plan.sheetH - 0.5).sort((a, b) => a - b);
   const cuts: [number, number, number, number][] = [...xs.map((x) => [x, 0, x, plan.sheetH] as [number, number, number, number]), ...ys.map((y) => [0, y, plan.sheetW, y] as [number, number, number, number])];

@@ -180,6 +180,8 @@ export interface Production {
   nUpCols: number;
   nUpRows: number;
   cutAndStack: boolean;
+  /** How many copies of each folded sheet, leaf or zine to print; copies share a sheet when they fit (1 = one book). */
+  copies: number;
   marks: { crop: boolean; fold: boolean; labels: boolean };
   duplex: 'printer' | 'manual';
   /** Correction applied to back sides (manual duplex), measured with the alignment test. */

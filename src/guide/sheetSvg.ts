@@ -90,12 +90,15 @@ export function innerLines(plan: ImpositionPlan, sheetIndex: number, back: boole
   const side = back ? sheet.back : sheet.front;
   if (!side) return [];
   const out: Mark[] = [];
+  // A form printed more than once (copies) is located by its first slot, in order of appearance.
+  const seen = new Map<number, number>();
   for (const fid of sheet.formIds) {
     const form = plan.forms[fid];
     const slots = (back ? form.back : form.front) ?? [];
     if (!slots.length) continue;
-    // locate the form on the sheet via its first slot
-    const placed = side.slots.find((s) => s.page === slots[0].page && s.kind === slots[0].kind && Math.abs(s.w - slots[0].w * plan.scale) < 1e-6);
+    const nth = seen.get(fid) ?? 0;
+    seen.set(fid, nth + 1);
+    const placed = side.slots.filter((s) => s.page === slots[0].page && s.kind === slots[0].kind && Math.abs(s.w - slots[0].w * plan.scale) < 1e-6)[nth];
     if (!placed) continue;
     const ox = placed.x - slots[0].x * plan.scale;
     const oy = placed.y - slots[0].y * plan.scale;

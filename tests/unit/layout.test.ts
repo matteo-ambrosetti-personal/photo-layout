@@ -5,7 +5,7 @@ import { frameDpi } from '../../src/model/geometry';
 import { activePages, bookPages, isUnprinted, printedHalf, readingOpenings, regionOfPage } from '../../src/model/bookPages';
 import { preflight } from '../../src/export/preflight';
 import { locatePage, planFor } from '../../src/export/printExports';
-import { applyBook } from '../../src/model/rules';
+import { PRINTER_PAPERS, applyBook, sheetOf } from '../../src/model/rules';
 import { paperById } from '../../src/model/production';
 import { avoidZone } from '../../src/ui/editor/boxEdit';
 import type { Photo } from '../../src/model/types';
@@ -82,7 +82,8 @@ describe('reading order', () => {
 
   it('finds where each page prints', () => {
     const p = createProject('Booklet', makeFormat(presetById('sq-30')!, 'spreads'), 10);
-    applyBook(p, { w: 148, h: 210, techniqueId: 'saddle', paper: { ...paperById('office-80')! }, pages: 8 });
+    // On A4 each folded sheet holds one form: A5 pages back to back
+    applyBook(p, { w: 148, h: 210, techniqueId: 'saddle', paper: { ...paperById('office-80')! }, pages: 8, sheet: sheetOf(PRINTER_PAPERS[0]) });
     reflowProject(p);
     const plan = planFor(p);
     // Sheet 1: front [8 | 1], back [2 | 7]; sheet 2: front [6 | 3], back [4 | 5]

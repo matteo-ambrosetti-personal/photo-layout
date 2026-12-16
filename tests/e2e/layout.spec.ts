@@ -11,7 +11,7 @@ test('layout views: design, printed sheet and finished book for a booklet', asyn
   await page.getByRole('button', { name: 'New album' }).first().click();
   await page.getByRole('button', { name: 'Create album' }).click();
   await importAndPickAll(page);
-  await chooseBook(page, { shape: 'A4 shape', size: '14.8 × 21 cm', kind: 'Folded booklet', paper: 'Office paper', pages: 8 });
+  await chooseBook(page, { kind: 'Folded booklet', paperSize: 'A4', paper: 'Office paper', size: '14.8 × 21 cm', pages: 8 });
   await goStep(page, 'Layout');
   await page.getByRole('button', { name: 'Autofill' }).click();
   await page.getByRole('radio', { name: /Picked, not placed/ }).click();

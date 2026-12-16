@@ -105,8 +105,9 @@ export function guideSteps(prod: Production, plan: ImpositionPlan): GuideStep[] 
         ? ' Print the fronts file, put the pile back in the tray as the test showed, then print the backs file.'
         : ` Set the printer to print on both sides, turning on the ${plan.flip} edge.`
       : '';
-    const front = first.front.slots.filter((s) => s.kind === 'page').map((s) => s.page);
-    const back = first.back?.slots.filter((s) => s.kind === 'page').map((s) => s.page) ?? [];
+    // With copies each page appears more than once: name it once.
+    const front = [...new Set(first.front.slots.filter((s) => s.kind === 'page').map((s) => s.page))];
+    const back = [...new Set(first.back?.slots.filter((s) => s.kind === 'page').map((s) => s.page) ?? [])];
     steps.push({
       kind: 'print',
       title: sheets > 1 ? `Print the ${sheets} sheets` : 'Print the sheet',
@@ -114,6 +115,22 @@ export function guideSteps(prod: Production, plan: ImpositionPlan): GuideStep[] 
       tip: t.structure === 'zine-grid' || t.structure === 'folio-sections' ? 'Try the folding dummy on plain paper first: it shows the order before you print photos.' : undefined,
       check: `${sheets > 1 ? 'Sheet 1 has' : 'The sheet has'} ${pagesWord(front)} ${list(front)} on the front${back.length ? ` and ${list(back)} on the back` : ''}.${t.id === 'mini-zine-8' ? ' The top row is upside down: that is right.' : ''}`,
       scene: { type: 'print', sheet: 0 },
+      repeat: sheets,
+    });
+  }
+
+  // Several pieces printed side by side (copies, or folded sheets two to a sheet): books folded from
+  // a whole piece need the pieces cut apart first. Books cut into leaves or strips anyway say so
+  // in their own cutting step.
+  const placed = first?.formIds.length ?? 0;
+  if (placed > 1 && (t.structure === 'zine-grid' || t.structure === 'folio-sections')) {
+    const what = plan.copies > 1 ? 'copies' : t.structure === 'zine-grid' ? 'zines' : 'folding sheets';
+    steps.push({
+      kind: 'cut',
+      title: placed === 2 ? 'Cut each sheet in half' : `Cut each sheet into ${placed}`,
+      text: `Each printed sheet carries ${placed} ${what}. Cut between them with a knife and a metal ruler${plan.copies > 1 ? ', then make each copy the same way' : ''}.`,
+      check: plan.copies > 1 ? `${placed} pieces from each sheet; copies have the same pages.` : `${placed} pieces from each sheet.`,
+      scene: { type: 'cut', sheet: 0, copies: true },
       repeat: sheets,
     });
   }
@@ -349,7 +366,10 @@ function cutStep(plan: ImpositionPlan, cutAndStack: boolean, title: string, text
   return {
     kind: 'cut',
     title,
-    text: text + (cutAndStack ? ' With cut and stack, put pile 2 under pile 1 and so on: the leaves come out in order.' : ''),
+    text:
+      text +
+      (cutAndStack ? ' With cut and stack, put pile 2 under pile 1 and so on: the leaves come out in order.' : '') +
+      (plan.copies > 1 ? ` Each sheet carries ${plan.copies} copies: sort the pieces into ${plan.copies} piles, one for each book.` : ''),
     check: f && (f.kind === 'leaf' || f.kind === 'mount-front') ? (back.length ? `Leaves with an odd page on the front and the next page on the back (page ${front[0]} backs onto page ${back[0]}).` : undefined) : undefined,
     scene: { type: 'cut', sheet: 0 },
     repeat: plan.sheets.length,

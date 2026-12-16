@@ -68,7 +68,7 @@ test('Print & make shows the checks, the files and the steps for the album', asy
   await page.goto('/');
   await page.getByRole('button', { name: 'New album' }).first().click();
   await page.getByRole('button', { name: 'Create album' }).click();
-  await chooseBook(page, { shape: '3:2', size: '10 × 15 cm', kind: 'Photo paper, one side', option: 'Japanese fold', pages: 12 });
+  await chooseBook(page, { kind: 'Photo paper, one side', option: 'Japanese fold', paperSize: 'A4', orientation: 'Portrait', size: '10 × 15 cm', pages: 12 });
   await goStep(page, 'Print & make');
   await expect(page.getByRole('radio', { name: 'Copy shop or my printer' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.locator('.export-card')).toContainText(['Printed sheets PDF', 'Folding dummy', 'Templates and duplex test']);

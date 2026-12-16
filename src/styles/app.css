@@ -1916,10 +1916,50 @@ kbd {
 .pages-row {
   gap: 10px;
 }
-.pages-count {
+.pages-count,
+.copies-count {
   min-width: 80px;
   text-align: center;
   font-size: 15px;
+}
+.paper-size-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: stretch;
+}
+.paper-size-card {
+  width: 104px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  padding: 10px 8px 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  cursor: pointer;
+}
+.paper-size-card small {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+.paper-size-card:hover {
+  border-color: var(--border-strong);
+  background: var(--panel-2);
+}
+.paper-size-card.active {
+  border-color: var(--accent);
+  background: #2c2720;
+}
+.paper-size-art {
+  min-height: 80px;
+  display: flex;
+  align-items: flex-end;
+}
+.size-card .per-sheet {
+  color: var(--accent);
 }
 .book-advanced summary {
   cursor: pointer;

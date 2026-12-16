@@ -57,9 +57,8 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
   await page.getByRole('button', { name: 'New album' }).first().click();
   await page.getByRole('button', { name: 'Create album' }).click();
   await importAndPickAll(page);
-  // Book: A5 pages folded into a booklet of office paper, 8 pages. Two A5 pages fill an A4 sheet
-  // exactly, so the step derives A4 with no bleed and no trimming.
-  await chooseBook(page, { shape: 'A4 shape', size: '14.8 × 21 cm', kind: 'Folded booklet', paper: 'Office paper', pages: 8 });
+  // Book: a booklet on A4 office paper, 8 pages. Two A5 pages fill the A4 sheet exactly: no bleed, no trimming.
+  await chooseBook(page, { kind: 'Folded booklet', paperSize: 'A4', paper: 'Office paper', size: '14.8 × 21 cm', pages: 8 });
   await expect(page.locator('.book-summary')).toContainText('A5 · 14.8 × 21 cm · 8 pages');
   await expect(page.locator('.sheet-nav')).toContainText('Sheet 1 of 2, front and back');
   await expect(page.locator('.sheet-pair figure')).toHaveCount(2);
@@ -130,7 +129,7 @@ test('one-sided paper with Japanese fold prints one side only', async ({ page })
   await page.goto('/');
   await page.getByRole('button', { name: 'New album' }).first().click();
   await page.getByRole('button', { name: 'Create album' }).click();
-  await chooseBook(page, { shape: '3:2', size: '10 × 15 cm', kind: 'Photo paper, one side', option: 'Japanese fold', paper: 'Photo paper', pages: 6 });
+  await chooseBook(page, { kind: 'Photo paper, one side', option: 'Japanese fold', paperSize: 'A4', paper: 'Photo paper', orientation: 'Portrait', size: '10 × 15 cm', pages: 6 });
   await expect(page.locator('.sheet-nav')).toContainText('Sheet 1 of 3, one side');
   await expect(page.locator('.sheet-pair figure')).toHaveCount(1); // front only
   // Paper that prints on one side is offered only to books that need one side
@@ -155,7 +154,7 @@ test('CMYK: load a printer profile, soft proof and export a CMYK PDF', async ({ 
   await page.getByRole('button', { name: 'New album' }).first().click();
   await page.getByRole('button', { name: 'Create album' }).click();
   await importAndPickAll(page);
-  await chooseBook(page, { shape: 'A4 shape', size: '14.8 × 21 cm', kind: 'Stack of pages', option: 'Stitched (Japanese stab)', pages: 4 });
+  await chooseBook(page, { kind: 'Stack of pages', option: 'Stitched (Japanese stab)', paperSize: 'A4', size: '14.8 × 21 cm', pages: 4 });
   await goStep(page, 'Layout');
   await expect(page.locator('.thumb')).toHaveCount(4);
   // put port.jpg (red top / blue bottom) on page 1
