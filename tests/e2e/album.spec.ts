@@ -12,6 +12,9 @@ async function dragTo(page: Page, src: Locator, dst: Locator) {
   await page.mouse.move(a.x + a.width / 2 + 10, a.y + a.height / 2 + 10, { steps: 3 });
   await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2, { steps: 8 });
   await page.mouse.up();
+  // dnd-kit swallows clicks for 50 ms after a drag ends (so the drop is not also a click): wait
+  // that out, or the next click in the test can be lost on a slow machine.
+  await page.waitForTimeout(120);
 }
 
 async function newAlbumWithPhotos(page: Page) {
