@@ -2431,3 +2431,23 @@ kbd {
   color: var(--warn);
   margin: 0;
 }
+
+/* Lines and boxes on a page, and borders on photos */
+.sheet svg.shape {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 3;
+}
+.shape-handle {
+  fill: #fff;
+  stroke: var(--focus);
+  stroke-width: 1.5;
+}
+.frame-border {
+  position: absolute;
+  box-sizing: border-box;
+  border-style: solid;
+  pointer-events: none;
+  z-index: 1;
+}

@@ -3,7 +3,8 @@ import { spreadsForPages, bookPages, innerEdge, labelForSheet, type PageMap } fr
 import { bindingMarginMm, defaultProduction } from './production';
 import { makeFormat, presetById } from './formats';
 import { BUILTIN_TEMPLATES, findTemplate, templateCount, templateRects, type Template } from './templates';
-import type { AlbumFormat, CustomLayout, Frame, Id, Photo, Placement, Project, Region, RegionSide, Sheet, Tone } from './types';
+import type { AlbumFormat, CustomLayout, Frame, Id, Photo, Placement, Project, Region, RegionSide, Shape, Sheet, TextBox, Tone } from './types';
+import { rebaseRect } from './graphics';
 import { SCHEMA_VERSION } from './types';
 
 /**
@@ -50,7 +51,7 @@ export function makeCoverSheet(format: AlbumFormat): Sheet {
 }
 
 export function makeRegion(format: AlbumFormat, sheet: Pick<Sheet, 'kind'>, side: RegionSide, templateId: string, customs: CustomLayout[] = []): Region {
-  const region: Region = { id: uid(), side, templateId, frames: [], texts: [], background: '#ffffff', marginMm: null, gapMm: null };
+  const region: Region = { id: uid(), side, templateId, frames: [], texts: [], shapes: [], background: '#ffffff', marginMm: null, gapMm: null };
   const t = findTemplate(templateId, customs) ?? BUILTIN_TEMPLATES[1];
   region.templateId = t.id;
   region.frames = computeRects(format, sheet, region, t).map((rect) => ({ id: uid(), rect, placement: null }));
@@ -187,20 +188,42 @@ export function setSpreadMode(project: Project, sheetId: Id, mode: 'pages' | 'sp
   if (!sheet || sheet.kind !== 'page' || project.format.binding !== 'spreads') return;
   const placements = sheet.regions.flatMap((r) => r.frames.map((f) => f.placement).filter((p): p is Placement => !!p));
   const bg = sheet.regions[0]?.background ?? '#ffffff';
+  const fill = sheet.regions[0]?.fill ?? null;
+  // Text, lines and boxes stay where they are on the sheet, in whichever new region holds their centre.
+  const loose = sheet.regions.flatMap((r) => {
+    const rb = regionBoxMm(project.format, sheet, r.side);
+    return [...r.texts.map((t) => ({ kind: 'text' as const, item: t, rb })), ...(r.shapes ?? []).map((t) => ({ kind: 'shape' as const, item: t, rb }))];
+  });
+  const adopt = (regions: Region[]) => {
+    for (const { kind, item, rb } of loose) {
+      const cx = rb.x + (item.rect.x + item.rect.w / 2) * rb.w;
+      const target = regions.find((r) => {
+        const b = regionBoxMm(project.format, sheet, r.side);
+        return cx >= b.x - 0.01 && cx <= b.x + b.w + 0.01;
+      }) ?? regions[0];
+      item.rect = rebaseRect(item.rect, rb, regionBoxMm(project.format, sheet, target.side));
+      if (kind === 'text') target.texts.push(item as TextBox);
+      else target.shapes.push(item as Shape);
+    }
+  };
   if (mode === 'spread') {
     const region = makeRegion(project.format, sheet, 'full', 's1-bleed');
     region.background = bg;
+    region.fill = fill;
     if (placements.length) {
       const t = bestTemplateForCount(project.format, sheet, 'full', placements.length)!;
       region.frames = [];
       applyTemplate(project.format, sheet, region, t, placements);
     }
-    region.texts = sheet.regions.flatMap((r) => r.texts);
+    adopt([region]);
     sheet.regions = [region];
   } else {
     const left = makeRegion(project.format, sheet, 'left', 'p1-margin');
     const right = makeRegion(project.format, sheet, 'right', 'p1-margin');
     left.background = right.background = bg;
+    left.fill = fill ? { ...fill } : null;
+    right.fill = fill ? { ...fill } : null;
+    adopt([left, right]);
     const half = Math.ceil(placements.length / 2);
     const lp = placements.slice(0, Math.max(1, half));
     const rp = placements.slice(Math.max(1, half));
@@ -219,6 +242,7 @@ export function duplicateSheet(sheet: Sheet): Sheet {
     r.id = uid();
     for (const f of r.frames) f.id = uid();
     for (const t of r.texts) t.id = uid();
+    for (const t of r.shapes ?? []) t.id = uid();
   }
   return copy;
 }

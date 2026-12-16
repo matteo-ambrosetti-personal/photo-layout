@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { Id } from '../model/types';
 import type { ExportKind } from '../export/exportJob';
 
-export type Selection = { type: 'none' } | { type: 'region'; regionId: Id } | { type: 'frame'; regionId: Id; frameId: Id } | { type: 'text'; regionId: Id; textId: Id };
+export type Selection = { type: 'none' } | { type: 'region'; regionId: Id } | { type: 'frame'; regionId: Id; frameId: Id } | { type: 'text'; regionId: Id; textId: Id } | { type: 'shape'; regionId: Id; shapeId: Id };
 
 export type TrayFilter = 'picked' | 'unplaced' | 'all';
 export type TrayMode = 'grid' | 'strip';

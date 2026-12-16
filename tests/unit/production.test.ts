@@ -128,6 +128,20 @@ describe('migration', () => {
     const m = migrateProject(p);
     expect(m.production.techniqueId).toBe('lab');
     expect(m.production.numbering).toBe('spread-first');
-    expect(m.schemaVersion).toBe(2);
+    expect(m.schemaVersion).toBe(3);
+  });
+
+  it('gives version 2 pages an empty list of lines and boxes, and keeps them plain', () => {
+    const p = spreads(1);
+    p.schemaVersion = 2;
+    for (const s of p.sheets) for (const r of s.regions) delete (r as Partial<typeof r>).shapes;
+    const m = migrateProject(JSON.parse(JSON.stringify(p)));
+    expect(m.schemaVersion).toBe(3);
+    for (const s of m.sheets)
+      for (const r of s.regions) {
+        expect(r.shapes).toEqual([]);
+        expect(r.fill ?? null).toBeNull();
+        for (const f of r.frames) expect(f.border ?? null).toBeNull();
+      }
   });
 });

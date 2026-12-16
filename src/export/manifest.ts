@@ -1,6 +1,7 @@
 import { frameBoxMm, frameDpi, layoutPlacement, rectToBox, regionBoxMm } from '../model/geometry';
 import { sheetLabel } from '../model/ops';
-import type { Photo, Project } from '../model/types';
+import type { Dash, FrameBorder, Gradient, Photo, Project } from '../model/types';
+import { lineEnds } from '../model/graphics';
 import { printRef } from '../files/linker';
 
 /**
@@ -19,6 +20,7 @@ export interface Manifest {
     regions: {
       side: string;
       background: string;
+      gradient: Gradient | null;
       frames: {
         frame: number;
         xMm: number;
@@ -34,8 +36,11 @@ export interface Manifest {
         mirrored: boolean;
         tone: string;
         effectiveDpi: number | null;
+        border: FrameBorder | null;
       }[];
       texts: { text: string; font: string; sizePt: number; xMm: number; yMm: number; widthMm: number; heightMm: number }[];
+      /** Lines (from x1, y1 to x2, y2) and boxes, in mm on the sheet. */
+      shapes: { kind: 'line' | 'box'; x1Mm: number; y1Mm: number; x2Mm: number; y2Mm: number; stroke: string; strokePt: number; dash: Dash; fill: string | null }[];
     }[];
   }[];
 }
@@ -54,6 +59,7 @@ export function buildManifest(project: Project, photos: Record<string, Photo>, f
       regions: sheet.regions.map((region) => ({
         side: region.side,
         background: region.background,
+        gradient: region.fill ?? null,
         frames: region.frames.map((f, fi) => {
           const box = frameBoxMm(project.format, sheet, region.side, f.rect);
           const p = f.placement;
@@ -82,11 +88,16 @@ export function buildManifest(project: Project, photos: Record<string, Photo>, f
             mirrored: p?.flipH ?? false,
             tone: p?.tone ?? 'colour',
             effectiveDpi: dpi,
+            border: f.border && f.border.widthPt > 0 ? f.border : null,
           };
         }),
         texts: region.texts.map((t) => {
           const b = rectToBox(t.rect, regionBoxMm(project.format, sheet, region.side));
           return { text: t.text, font: t.fontFamily, sizePt: t.fontSizePt, xMm: r1(b.x), yMm: r1(b.y), widthMm: r1(b.w), heightMm: r1(b.h) };
+        }),
+        shapes: (region.shapes ?? []).map((sh) => {
+          const e = lineEnds(sh.rect, regionBoxMm(project.format, sheet, region.side));
+          return { kind: sh.kind, x1Mm: r1(e.x1), y1Mm: r1(e.y1), x2Mm: r1(e.x2), y2Mm: r1(e.y2), stroke: sh.stroke, strokePt: sh.strokePt, dash: sh.dash, fill: sh.fill };
         }),
       })),
     })),

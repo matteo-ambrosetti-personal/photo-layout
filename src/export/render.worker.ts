@@ -53,7 +53,13 @@ async function render(req: RenderRequest): Promise<RenderPiece[]> {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, spec.widthPx, spec.heightPx);
   for (const bg of spec.backgrounds) {
-    ctx.fillStyle = bg.color;
+    const g = bg.gradient;
+    if (g) {
+      const grad = g.type === 'linear' ? ctx.createLinearGradient(g.x0, g.y0, g.x1, g.y1) : ctx.createRadialGradient(g.cx, g.cy, 0, g.cx, g.cy, g.r);
+      grad.addColorStop(0, g.from);
+      grad.addColorStop(1, g.to);
+      ctx.fillStyle = grad;
+    } else ctx.fillStyle = bg.color;
     ctx.fillRect(bg.box.x, bg.box.y, bg.box.w, bg.box.h);
   }
 
@@ -91,6 +97,8 @@ async function render(req: RenderRequest): Promise<RenderPiece[]> {
   } finally {
     for (const b of decoded.values()) b.close();
   }
+
+  drawGraphics(ctx, spec);
 
   for (const t of spec.texts) {
     ctx.save();
@@ -136,4 +144,36 @@ async function render(req: RenderRequest): Promise<RenderPiece[]> {
     out.push({ suffix: piece.suffix, jpeg, colour: 'rgb', widthPx: target.width, heightPx: target.height, trim: piece.trim });
   }
   return out;
+}
+
+/** Photo borders (inside the photo's edge), then lines and boxes. */
+export function drawGraphics(ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, spec: Pick<RenderSpec, 'borders' | 'shapes'>) {
+  for (const b of spec.borders ?? []) {
+    const w = Math.min(b.widthPx, b.box.w / 2, b.box.h / 2);
+    ctx.save();
+    ctx.strokeStyle = b.color;
+    ctx.lineWidth = w;
+    ctx.strokeRect(b.box.x + w / 2, b.box.y + w / 2, b.box.w - w, b.box.h - w);
+    ctx.restore();
+  }
+  for (const s of spec.shapes ?? []) {
+    ctx.save();
+    ctx.strokeStyle = s.stroke;
+    ctx.lineWidth = s.widthPx;
+    ctx.lineCap = s.cap;
+    ctx.setLineDash(s.dash);
+    if (s.kind === 'line') {
+      ctx.beginPath();
+      ctx.moveTo(s.x1, s.y1);
+      ctx.lineTo(s.x2, s.y2);
+      if (s.widthPx > 0) ctx.stroke();
+    } else {
+      if (s.fill) {
+        ctx.fillStyle = s.fill;
+        ctx.fillRect(s.box.x, s.box.y, s.box.w, s.box.h);
+      }
+      if (s.widthPx > 0) ctx.strokeRect(s.box.x, s.box.y, s.box.w, s.box.h);
+    }
+    ctx.restore();
+  }
 }

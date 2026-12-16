@@ -109,7 +109,7 @@ export function dummySpec(W: number, H: number, b: number, dpi: number, page: nu
     { box: { x: 0, y: b * k + small * 0.5, w, h: small * 1.4 }, rotation: 0, font: `400 ${small}px "Inter"`, fontPx: small, lineHeightPx: small * 1.25, color: '#666666', align: 'center', lines: ['▲ top'] },
   ];
   if (page !== null && spine) texts.push({ box: { x: 0, y: h - b * k - small * 2, w, h: small * 1.4 }, rotation: 0, font: `400 ${small}px "Inter"`, fontPx: small, lineHeightPx: small * 1.25, color: '#5577aa', align: spine === 'left' ? 'left' : spine === 'right' ? 'right' : 'center', lines: [spine === 'left' ? '   ◀ spine' : spine === 'right' ? 'spine ▶   ' : 'spine'] });
-  return { widthPx: Math.round(w), heightPx: Math.round(h), backgrounds, images: [], texts, pieces: [{ suffix: '', box: { x: 0, y: 0, w: Math.round(w), h: Math.round(h) }, trim: { x: b * k, y: b * k, w: W * k, h: H * k } }] };
+  return { widthPx: Math.round(w), heightPx: Math.round(h), backgrounds, images: [], borders: [], shapes: [], texts, pieces: [{ suffix: '', box: { x: 0, y: 0, w: Math.round(w), h: Math.round(h) }, trim: { x: b * k, y: b * k, w: W * k, h: H * k } }] };
 }
 
 // ------------------------------------------------------------ marks and labels

@@ -7,7 +7,7 @@ export type Id = string;
 export type Units = 'mm' | 'in';
 export type Binding = 'single' | 'spreads';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export interface AlbumFormat {
   presetId: string | null;
@@ -56,6 +56,41 @@ export interface Frame {
   id: Id;
   rect: Rect;
   placement: Placement | null;
+  /** A border drawn inside the edge of the photo. */
+  border?: FrameBorder | null;
+}
+
+export interface FrameBorder {
+  widthPt: number;
+  color: string;
+}
+
+/** A two-colour gradient that fills a region instead of its plain background colour. */
+export interface Gradient {
+  type: 'linear' | 'radial';
+  from: string;
+  to: string;
+  /** Linear only: CSS degrees, 0 = towards the top, 90 = towards the right, 180 = downwards. */
+  angle: number;
+}
+
+export type ShapeKind = 'line' | 'box';
+export type Dash = 'solid' | 'dashed' | 'dotted';
+
+/**
+ * A line or a box drawn on a page. Rect is normalised to the region; a line runs from (x, y) to
+ * (x + w, y + h), so its w and h may be negative.
+ */
+export interface Shape {
+  id: Id;
+  kind: ShapeKind;
+  rect: Rect;
+  stroke: string;
+  /** Line thickness in points; 0 draws no outline (a filled box). */
+  strokePt: number;
+  dash: Dash;
+  /** Box only: fill colour, or null for an outline. */
+  fill: string | null;
 }
 
 export interface TextBox {
@@ -81,7 +116,11 @@ export interface Region {
   templateId: string | null;
   frames: Frame[];
   texts: TextBox[];
+  /** Lines and boxes, drawn above the photos and below the text. */
+  shapes: Shape[];
   background: string;
+  /** When set, a gradient replaces the plain background colour. */
+  fill?: Gradient | null;
   /** Per-region overrides of the album margin and gap. */
   marginMm: number | null;
   gapMm: number | null;
