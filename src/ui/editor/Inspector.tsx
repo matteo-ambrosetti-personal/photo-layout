@@ -8,7 +8,7 @@ import { templateCount, templateRects, type Template } from '../../model/templat
 import type { AlbumFormat, Dash, FrameBorder, Gradient, Placement, Region, Rotation, Shape, Sheet, TextBox, Tone } from '../../model/types';
 import { GRADIENT_PRESETS, backgroundCss, defaultGradient } from '../../model/graphics';
 import { Seg, SliderRow, usePhotoUrl } from '../components/common';
-import { FONTS } from '../fonts';
+import { FontPicker } from './FontPicker';
 import { fmtLength } from '../../model/formats';
 import { KIND_LABEL } from '../../imaging/kinds';
 import { printRef } from '../../files/linker';
@@ -756,13 +756,16 @@ function TextPanel({ sheet, region, text }: { sheet: Sheet; region: Region; text
         onFocus={() => useProjectStore.getState().beginGesture()}
         onBlur={() => useProjectStore.getState().endGesture()}
       />
-      <select className="select" value={text.fontFamily} aria-label="Font" onChange={(e) => mut((t) => (t.fontFamily = e.target.value))}>
-        {FONTS.map((f) => (
-          <option key={f.family} value={f.family}>
-            {f.label}
-          </option>
-        ))}
-      </select>
+      <FontPicker
+        family={text.fontFamily}
+        source={text.fontSource}
+        onChange={(family, source) =>
+          mut((t) => {
+            t.fontFamily = family;
+            t.fontSource = source;
+          })
+        }
+      />
       <SliderRow
         label="Size"
         value={text.fontSizePt}

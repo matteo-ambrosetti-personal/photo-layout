@@ -1,17 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, ListChecks, RefreshCw } from 'lucide-react';
 import { Dialog } from '../components/common';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
-import { preflight, type Issue } from '../../export/preflight';
+import type { Issue } from '../../export/preflight';
+import { usePreflight } from '../usePreflight';
 import { checkLinks } from '../../files/linker';
 
 export function PreflightDialog({ onClose, onExport }: { onClose(): void; onExport?(): void }) {
-  const project = useProjectStore((s) => s.project)!;
   const photos = useProjectStore((s) => s.photos);
-  const linkStatus = useProjectStore((s) => s.linkStatus);
   const [checking, setChecking] = useState(false);
-  const issues = useMemo(() => preflight(project, photos, linkStatus), [project, photos, linkStatus]);
+  const issues = usePreflight();
   const errors = issues.filter((i) => i.severity === 'error').length;
   const warnings = issues.filter((i) => i.severity === 'warning').length;
 

@@ -7,7 +7,7 @@ import { WorkerPool } from '../imaging/workerPool';
 import { PdfWriter } from './pdfWriter';
 import { openPrintFile } from '../files/linker';
 import { chooseExportFolder, exportFolderName, newExportSubfolder, supportsFolderAccess, writeFile } from '../files/fsAccess';
-import { absoluteFonts } from '../ui/fonts';
+import { exportFonts } from '../ui/localFonts';
 import { buildManifest, manifestCsv } from './manifest';
 import { safeName } from './archive';
 import { bookPages } from '../model/bookPages';
@@ -163,7 +163,7 @@ export async function runExport(project: Project, photos: Record<string, Photo>,
   const quality = proof ? 0.8 : opts.quality;
   const includeBleed = proof ? false : opts.includeBleed;
   const out = await openOutput(proof ? `${base}-proof` : base, { folder: opts.folder, album: project.name, kind: opts.kind });
-  const fonts = absoluteFonts();
+  const fonts = await exportFonts(project);
   const c = project.production.colour;
   const cmyk = !proof && opts.kind === 'pdf' && c.mode === 'cmyk' && c.profileId ? { profileId: c.profileId, intent: c.intent, profile: (await loadCmykSetup(c.profileId)).profile } : undefined;
   const files: string[] = [];

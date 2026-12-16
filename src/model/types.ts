@@ -98,6 +98,8 @@ export interface TextBox {
   rect: Rect;
   text: string;
   fontFamily: string;
+  /** Where the font comes from: bundled with the app (default) or installed on the computer. */
+  fontSource?: 'bundled' | 'local';
   fontSizePt: number;
   color: string;
   align: 'left' | 'center' | 'right';

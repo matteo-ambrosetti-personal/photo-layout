@@ -2,13 +2,14 @@ import { memo, useMemo, useRef, type CSSProperties } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { ImagePlus } from 'lucide-react';
 import type { AlbumFormat, Frame, Photo, Placement, Region, Sheet } from '../../model/types';
-import { dpiLevel, frameDpi, layoutPlacement, regionBoxMm, regionGapMm, regionMarginMm, rectToBox, toneFilter, type Box } from '../../model/geometry';
+import { dpiLevel, frameBoxMm, frameDpi, layoutPlacement, regionBoxMm, regionGapMm, regionMarginMm, rectToBox, toneFilter, type Box } from '../../model/geometry';
 import { usePhotoUrl } from '../components/common';
 import { useUI } from '../../store/uiStore';
 import { useProjectStore } from '../../store/projectStore';
 import { findFrame } from '../../model/ops';
 import { HANDLES, snapTargetsFor, useRectDrag } from './boxEdit';
 import { useSoftProof } from './softProof';
+import { addTextAt, pointOnPage } from './addText';
 
 /** The image inside a frame, positioned exactly like the export renderer does. */
 export function PlacedImage({ placement, photo, w, h, url, ghost }: { placement: Placement; photo: Photo; w: number; h: number; url: string | null; ghost?: boolean }) {
@@ -175,6 +176,11 @@ export const FrameView = memo(function FrameView({ sheet, region, frame, photo, 
       onDoubleClick={(e) => {
         e.stopPropagation();
         if (p && !layoutEdit) setCrop(cropping ? null : frame.id);
+        // An empty frame: text where it was double-clicked, as on a bare part of the page.
+        else if (!p && !layoutEdit) {
+          const rb = regionBoxMm(format, sheet, region.side);
+          addTextAt(sheet, region, rb, pointOnPage(e, frameBoxMm(format, sheet, region.side, frame.rect), rb, scale));
+        }
       }}
       onPointerDown={(e) => {
         if (layoutEdit) {

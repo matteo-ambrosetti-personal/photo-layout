@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, Columns2, Crop, Droplets, Grid3x3, LayoutTemplate, Minus, Plus, RectangleHorizontal, Save, ScrollText, Settings2, Square, Type } from 'lucide-react';
 import { isDark, newShape } from '../../model/graphics';
+import { addTextAt } from './addText';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
 import { SheetView } from './SheetView';
@@ -14,8 +15,6 @@ import { FinishedBook } from './FinishedBook';
 import type { LayoutView } from '../../store/uiStore';
 import type { LayoutCtx } from '../../model/geometry';
 import { useSnapLines } from './boxEdit';
-import { DEFAULT_FONT } from '../fonts';
-import type { TextBox } from '../../model/types';
 
 export function CanvasArea() {
   const project = useProjectStore((s) => s.project)!;
@@ -69,23 +68,7 @@ export function CanvasArea() {
 
   const addText = () => {
     const region = targetRegion();
-    const rb = regionBoxMm(project.format, sheet, region.side);
-    const id = uid();
-    const t: TextBox = {
-      id,
-      rect: { x: 0.15, y: 0.42, w: 0.7, h: Math.min(0.16, 30 / rb.h) },
-      text: 'Your title',
-      fontFamily: DEFAULT_FONT,
-      fontSizePt: 24,
-      color: isDark(region.fill?.from ?? region.background) ? '#f2f0ea' : '#222222',
-      align: 'center',
-      weight: 400,
-      italic: false,
-      rotation: region.side === 'spine' ? -90 : 0,
-    };
-    if (region.side === 'spine') t.rect = { x: 0.05, y: 0.15, w: 0.9, h: 0.7 };
-    update((d) => d.sheets[sheetIndex].regions.find((r) => r.id === region.id)!.texts.push(t));
-    select({ type: 'text', regionId: region.id, textId: id });
+    addTextAt(sheet, region, regionBoxMm(project.format, sheet, region.side));
   };
 
   const addShape = (kind: 'line' | 'box') => {
@@ -200,7 +183,7 @@ export function CanvasArea() {
           </>
         )}
         <div className="tool-group" role="group" aria-label="Add to the page">
-          <button className="btn sm" onClick={addText} title="Add a text box">
+          <button className="btn sm" onClick={addText} title="Add a text box (or double-click an empty frame or a bare part of the page)">
             <Type size={14} /> Text
           </button>
           <button className="btn sm" onClick={() => addShape('line')} title="Add a line">

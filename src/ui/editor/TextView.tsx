@@ -1,7 +1,9 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import type { AlbumFormat, Region, Sheet, TextBox } from '../../model/types';
 import { PT_TO_MM, regionBoxMm, regionMarginMm, rectToBox } from '../../model/geometry';
-import { LINE_HEIGHT, textLines } from '../../model/text';
+import { fontStack, LINE_HEIGHT, textLines } from '../../model/text';
+import { loadFamily, useFontEpoch } from '../fonts';
+import { loadLocalFamily, restoreLocalFonts } from '../localFonts';
 import { useUI } from '../../store/uiStore';
 import { useProjectStore } from '../../store/projectStore';
 import { HANDLES, snapTargetsFor, useRectDrag } from './boxEdit';
@@ -21,7 +23,13 @@ export const TextView = memo(function TextView({ text, region, sheet, format, sc
   const rotated = text.rotation !== 0;
   const innerW = rotated ? box.h : box.w;
   const innerH = rotated ? box.w : box.h;
-  const lines = useMemo(() => textLines(text, innerW, ctx()), [text, innerW]);
+  // Fonts download when first used: measure the lines again once one arrives.
+  const fontEpoch = useFontEpoch((s) => s.epoch);
+  useEffect(() => {
+    // A font on this computer can be read again without asking once the user allowed it.
+    void (text.fontSource === 'local' ? restoreLocalFonts().then(() => loadLocalFamily(text.fontFamily)) : loadFamily(text.fontFamily));
+  }, [text.fontFamily, text.fontSource]);
+  const lines = useMemo(() => textLines(text, innerW, ctx()), [text, innerW, fontEpoch]);
   const fontPx = text.fontSizePt * PT_TO_MM * scale;
 
   const drag = useRectDrag({
@@ -62,7 +70,7 @@ export const TextView = memo(function TextView({ text, region, sheet, format, sc
           height: innerH * scale,
           transform: `translate(-50%, -50%) rotate(${text.rotation}deg)`,
           color: text.color,
-          fontFamily: `"${text.fontFamily}"`,
+          fontFamily: fontStack(text.fontFamily),
           fontWeight: text.weight,
           fontStyle: text.italic ? 'italic' : 'normal',
           fontSize: fontPx,

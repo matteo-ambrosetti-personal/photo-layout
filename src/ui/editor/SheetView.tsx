@@ -7,6 +7,7 @@ import { FrameView, StaticFrame } from './FrameView';
 import { TextView } from './TextView';
 import { ShapeView } from './ShapeView';
 import { backgroundCss } from '../../model/graphics';
+import { addTextAt, pointOnPage } from './addText';
 import { PT_TO_MM } from '../../model/geometry';
 import { useUI } from '../../store/uiStore';
 
@@ -74,6 +75,14 @@ function RegionView({ sheet, region, format, scale, photos, interactive, quality
         ref={interactive ? drop.setNodeRef : undefined}
         className="region"
         onPointerDown={interactive ? (e) => e.target === e.currentTarget && select({ type: 'region', regionId: region.id }) : undefined}
+        onDoubleClick={
+          interactive
+            ? (e) => {
+                // Text where the page was double-clicked.
+                if (e.target === e.currentTarget) addTextAt(sheet, region, box, pointOnPage(e, { x: bx0, y: by0 }, box, scale));
+              }
+            : undefined
+        }
         style={{
           left: (bx0 + b) * scale,
           top: (by0 + b) * scale,

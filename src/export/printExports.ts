@@ -8,6 +8,8 @@ import { buildRenderSpec, pageViewport, type RenderSpec } from './renderSpec';
 import { PdfWriter, type ComposedPage, type PdfLine, type PdfMask, type PdfOptions, type PlacedImage } from './pdfWriter';
 import { openOutput, renderPool, sourcesFor, type ExportResult } from './exportJob';
 import { absoluteFonts } from '../ui/fonts';
+import { exportFonts } from '../ui/localFonts';
+import type { FontDef } from '../ui/fonts-registry';
 import { safeName } from './archive';
 import type { RenderPiece } from './render.worker';
 import { loadCmykSetup } from './cmyk/profiles';
@@ -55,7 +57,8 @@ export async function pdfOptions(project: Project): Promise<Partial<PdfOptions>>
 // ------------------------------------------------------------ page rendering
 
 class PageRenderer {
-  private fonts = absoluteFonts();
+  // The album's fonts, plus Inter for the page numbers of the folding dummy.
+  private fonts: Promise<FontDef[]> | null = null;
   private map: ReturnType<typeof bookPages>;
   constructor(
     private project: Project,
@@ -75,6 +78,9 @@ class PageRenderer {
   async render(n: number, spine: Slot['spine']): Promise<RenderPiece> {
     const page = this.page(n);
     const { format } = this.project;
+    // Loaded first: the text is measured on this thread while the spec is built.
+    this.fonts ??= exportFonts(this.project).then((f) => (f.some((x) => x.family === 'Inter') ? f : [...f, ...absoluteFonts(['Inter'])]));
+    const fonts = await this.fonts;
     let spec: RenderSpec;
     let sources = {};
     if (this.dummy || !page) {
@@ -84,7 +90,7 @@ class PageRenderer {
       spec = buildRenderSpec(format, sheet, this.photos, { dpi: this.dpi, includeBleed: true, splitSpreads: false, viewportMm: pageViewport(format, sheet, page.half) });
       sources = await sourcesFor(sheet, this.photos, false, new Set(spec.images.map((i) => i.photoId)));
     }
-    const [piece] = await renderPool().run({ spec, sources, quality: this.quality, fonts: this.fonts, cmyk: this.cmyk ?? undefined });
+    const [piece] = await renderPool().run({ spec, sources, quality: this.quality, fonts, cmyk: this.cmyk ?? undefined });
     return piece;
   }
 }

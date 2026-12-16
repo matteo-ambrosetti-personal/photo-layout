@@ -1,5 +1,6 @@
 import type { Box } from './geometry';
-import type { Dash, Gradient, Rect, Region, Shape } from './types';
+import type { Dash, Gradient, Rect, Region, Shape, TextBox } from './types';
+import { DEFAULT_FONT } from './text';
 
 /** A gentle top-to-bottom fade, the starting point when a page switches to a gradient. */
 export function defaultGradient(background: string): Gradient {
@@ -70,6 +71,31 @@ export function newShape(kind: Shape['kind'], id: string, rb: { w: number; h: nu
   const w = side / rb.w;
   const h = side / rb.h;
   return { id, kind, rect: { x: 0.5 - w / 2, y: 0.5 - h / 2, w, h }, stroke, strokePt: 1, dash: 'solid', fill: null };
+}
+
+/**
+ * A new text box in the default font. Without `at` it sits across the middle of the page; with
+ * `at` (a point on the page, 0 to 1) it is centred there, kept inside the page.
+ */
+export function newTextBox(id: string, region: Pick<Region, 'side' | 'background' | 'fill'>, rb: { w: number; h: number }, at?: { x: number; y: number }): TextBox {
+  const w = 0.7;
+  const h = Math.min(0.16, 30 / rb.h);
+  const clamp = (v: number, size: number) => Math.min(1 - size, Math.max(0, v - size / 2));
+  const t: TextBox = {
+    id,
+    rect: at ? { x: clamp(at.x, w), y: clamp(at.y, h), w, h } : { x: 0.15, y: 0.42, w, h },
+    text: 'Your title',
+    fontFamily: DEFAULT_FONT,
+    fontSource: 'bundled',
+    fontSizePt: 24,
+    color: isDark(region.fill?.from ?? region.background) ? '#f2f0ea' : '#222222',
+    align: 'center',
+    weight: 400,
+    italic: false,
+    rotation: region.side === 'spine' ? -90 : 0,
+  };
+  if (region.side === 'spine') t.rect = { x: 0.05, y: 0.15, w: 0.9, h: 0.7 };
+  return t;
 }
 
 /** Moves a rect from one region box to another, keeping it in the same place on the sheet. */

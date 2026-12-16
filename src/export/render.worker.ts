@@ -30,7 +30,22 @@ export interface RenderPiece {
   trim: { x: number; y: number; w: number; h: number };
 }
 
-let fontsReady: Promise<void> | null = null;
+/** Fonts registered in this worker, by family and face: each export may bring new ones. */
+const fontsReady = new Map<string, Promise<void>>();
+function ensureFonts(fonts: FontDef[]): Promise<unknown> {
+  const waits: Promise<void>[] = [];
+  for (const f of fonts)
+    for (const face of f.faces) {
+      const key = `${f.family}|${face.weight}|${face.style}`;
+      let p = fontsReady.get(key);
+      if (!p) {
+        p = registerFonts((self as unknown as { fonts: FontFaceSet }).fonts, [{ ...f, faces: [face] }]);
+        fontsReady.set(key, p);
+      }
+      waits.push(p);
+    }
+  return Promise.all(waits);
+}
 
 self.onmessage = async (e: MessageEvent<{ id: number; req: RenderRequest }>) => {
   const { id, req } = e.data;
@@ -44,10 +59,7 @@ self.onmessage = async (e: MessageEvent<{ id: number; req: RenderRequest }>) => 
 
 async function render(req: RenderRequest): Promise<RenderPiece[]> {
   const { spec } = req;
-  if (req.fonts.length) {
-    fontsReady ??= registerFonts((self as unknown as { fonts: FontFaceSet }).fonts, req.fonts);
-    await fontsReady;
-  }
+  if (req.fonts.length) await ensureFonts(req.fonts);
   const canvas = new OffscreenCanvas(spec.widthPx, spec.heightPx);
   const ctx = canvas.getContext('2d', { alpha: false })!;
   ctx.fillStyle = '#ffffff';
