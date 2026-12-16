@@ -154,6 +154,14 @@ export interface Project {
   sheets: Sheet[];
   settings: ProjectSettings;
   production: Production;
+  /** The album's colours, offered next to every colour field; missing means the Classic preset. */
+  palette?: Palette;
+}
+
+/** A named set of colours. */
+export interface Palette {
+  name: string;
+  colours: string[];
 }
 
 // ---------------------------------------------------------------- production (print & bind)

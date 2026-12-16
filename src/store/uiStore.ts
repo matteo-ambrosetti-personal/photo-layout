@@ -13,7 +13,7 @@ export type TraySort = 'date' | 'name' | 'imported';
 /** Layout step: edit pages, see the printed sheet, or leaf through the finished book. */
 export type LayoutView = 'design' | 'sheet' | 'book';
 
-export type DialogName = null | 'import' | 'links' | 'export' | 'preflight' | 'format' | 'autofill' | 'shortcuts' | 'saveLayout' | 'production';
+export type DialogName = null | 'import' | 'links' | 'export' | 'preflight' | 'format' | 'autofill' | 'shortcuts' | 'saveLayout' | 'production' | 'palette';
 
 interface UIState {
   sheetIndex: number;

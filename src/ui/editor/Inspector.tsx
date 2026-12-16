@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, ArrowLeftRight, Bold, ChevronsDown, ChevronsUp, Copy, CopyPlus, Crop, Focus, FlipHorizontal2, Italic, Maximize, Minimize, Printer, RotateCcw, RotateCw, Settings2, Shrink, Trash2, Undo, X } from 'lucide-react';
+import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, ArrowLeftRight, Bold, ChevronsDown, ChevronsUp, Copy, CopyPlus, Crop, Focus, FlipHorizontal2, Italic, Maximize, Minimize, Printer, RotateCcw, RotateCw, Palette as PaletteIcon, Plus, Settings2, Shrink, Trash2, Undo, X } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
 import { applyTemplate, duplicateItem, duplicateSheet, findFrame, forEachPlacement, layoutCtx, makePageSheet, setSpacing, templatesForRegion, type SpacingScope } from '../../model/ops';
@@ -10,6 +10,8 @@ import { GRADIENT_PRESETS, alignRect, backgroundCss, defaultGradient, type Align
 import { fitTextRect } from '../../model/text';
 import { measureContext } from './TextView';
 import { NumberField, Seg, SliderRow, usePhotoUrl } from '../components/common';
+import { ColourField, useNativeChange } from '../components/ColourField';
+import { albumPalette } from '../../model/palette';
 import { FontPicker } from './FontPicker';
 import { fmtLength } from '../../model/formats';
 import { KIND_LABEL } from '../../imaging/kinds';
@@ -225,6 +227,7 @@ function PagePanel({ sheet, region, regions, sheetIndex }: { sheet: Sheet; regio
         <SpacingControls sheet={sheet} region={region} sheetIndex={sheetIndex} />
       </div>
       <BackgroundPanel sheet={sheet} region={region} sheetIndex={sheetIndex} mutateRegion={mutateRegion} />
+      <AlbumColours />
       <div className="panel">
         <strong>Page tools</strong>
         <div className="row wrap" style={{ gap: 6 }}>
@@ -373,8 +376,10 @@ function BackgroundPanel({ sheet, region, sheetIndex, mutateRegion }: { sheet: S
           {SWATCHES.map((c) => (
             <button key={c} className={`swatch ${region.background.toLowerCase() === c ? 'active' : ''}`} style={{ background: c }} aria-label={`Background ${c}`} onClick={() => mutateRegion((r) => void (r.background = c))} />
           ))}
-          <input type="color" value={region.background} aria-label="Custom background colour" onChange={(e) => mutateRegion((r) => void (r.background = e.target.value), false)} />
         </div>
+      ) : null}
+      {!g ? (
+        <ColourField value={region.background} label="Background colour" onChange={(c, history) => mutateRegion((r) => void (r.background = c), history)} />
       ) : (
         <>
           <div className="swatches gradient-presets">
@@ -382,13 +387,13 @@ function BackgroundPanel({ sheet, region, sheetIndex, mutateRegion }: { sheet: S
               <button key={p.name} className="swatch wide" title={p.name} aria-label={`Gradient ${p.name}`} style={{ background: backgroundCss({ background: p.g.from, fill: p.g }) }} onClick={() => mutateRegion((r) => void (r.fill = { ...p.g }))} />
             ))}
           </div>
+          <ColourField value={g.from} label="Gradient start colour" onChange={(c, history) => setG((x) => (x.from = c), history)}>
+            <span className="small colour-name">From</span>
+          </ColourField>
+          <ColourField value={g.to} label="Gradient end colour" onChange={(c, history) => setG((x) => (x.to = c), history)}>
+            <span className="small colour-name">To</span>
+          </ColourField>
           <div className="row wrap" style={{ gap: 8 }}>
-            <label className="row small" style={{ gap: 4 }}>
-              From <input type="color" value={g.from} aria-label="Gradient start colour" onChange={(e) => setG((x) => (x.from = e.target.value), false)} />
-            </label>
-            <label className="row small" style={{ gap: 4 }}>
-              To <input type="color" value={g.to} aria-label="Gradient end colour" onChange={(e) => setG((x) => (x.to = e.target.value), false)} />
-            </label>
             <button className="btn icon sm ghost" title="Swap the colours" aria-label="Swap gradient colours" onClick={() => setG((x) => ([x.from, x.to] = [x.to, x.from]))}>
               <ArrowLeftRight size={13} />
             </button>
@@ -521,19 +526,19 @@ function ShapePanel({ sheet, region, shape }: { sheet: Sheet; region: Region; sh
           <X size={13} />
         </button>
       </div>
-      <div className="row wrap" style={{ gap: 8 }}>
+      <ColourField value={shape.stroke} label={box ? 'Outline colour' : 'Line colour'} onChange={(c, history) => mut((x) => (x.stroke = c), history)}>
+        <span className="small colour-name">{box ? 'Outline' : 'Colour'}</span>
+      </ColourField>
+      {box && (
         <label className="row small" style={{ gap: 4 }}>
-          {box ? 'Outline' : 'Colour'} <input type="color" value={shape.stroke} aria-label={box ? 'Outline colour' : 'Line colour'} onChange={(e) => mut((x) => (x.stroke = e.target.value), false)} />
+          <input type="checkbox" checked={shape.fill !== null} aria-label="Fill the box" onChange={(e) => mut((x) => (x.fill = e.target.checked ? (x.fill ?? '#ffffff') : null))} /> Fill
         </label>
-        {box && (
-          <>
-            <label className="row small" style={{ gap: 4 }}>
-              <input type="checkbox" checked={shape.fill !== null} aria-label="Fill the box" onChange={(e) => mut((x) => (x.fill = e.target.checked ? (x.fill ?? '#ffffff') : null))} /> Fill
-            </label>
-            {shape.fill !== null && <input type="color" value={shape.fill} aria-label="Fill colour" onChange={(e) => mut((x) => (x.fill = e.target.value), false)} />}
-          </>
-        )}
-      </div>
+      )}
+      {box && shape.fill !== null && (
+        <ColourField value={shape.fill} label="Fill colour" onChange={(c, history) => mut((x) => (x.fill = c), history)}>
+          <span className="small colour-name">Fill</span>
+        </ColourField>
+      )}
       <SliderRow label="Thickness" value={shape.strokePt} min={box ? 0 : 0.25} max={20} step={0.25} format={(v) => `${v} pt`} onStart={beginGesture} onEnd={endGesture} onChange={(v) => mut((x) => (x.strokePt = v), false)} />
       <Seg value={shape.dash} onChange={(dash) => mut((x) => (x.dash = dash))} label="Line style" options={DASHES} />
       {!box && <span className="faint small">Drag the ends to move them; hold Shift to keep the line straight or at 45°.</span>}
@@ -561,6 +566,37 @@ function ShapePanel({ sheet, region, shape }: { sheet: Sheet; region: Region; sh
       >
         <Trash2 size={13} /> Delete {box ? 'box' : 'line'}
       </button>
+    </div>
+  );
+}
+
+/** The album's colours, offered in every colour field. */
+function AlbumColours() {
+  const palette = useProjectStore((s) => albumPalette(s.project!));
+  const set = (colours: string[]) => useProjectStore.getState().update((d) => void (d.palette = { name: palette.name, colours }));
+  const addRef = useNativeChange((c) => !palette.colours.includes(c.toLowerCase()) && set([...palette.colours, c.toLowerCase()]));
+  return (
+    <div className="panel">
+      <div className="row">
+        <strong className="grow">Album colours</strong>
+        <button className="btn sm" onClick={() => useUI.getState().openDialog('palette')}>
+          <PaletteIcon size={13} /> Change colours
+        </button>
+      </div>
+      <div className="album-colours" role="list" aria-label={`Album colours: ${palette.name}`}>
+        {palette.colours.map((c) => (
+          <span key={c} role="listitem" className="album-colour" style={{ background: c }} title={c} aria-label={c}>
+            <button aria-label={`Remove ${c} from the album colours`} onClick={() => set(palette.colours.filter((x) => x !== c))}>
+              <X size={10} />
+            </button>
+          </span>
+        ))}
+        <label className="album-colour add" title="Add a colour">
+          <Plus size={12} />
+          <input type="color" ref={addRef} defaultValue="#808080" aria-label="Add a colour to the album" />
+        </label>
+      </div>
+      <span className="faint small">{palette.name}: one click away in every colour field.</span>
     </div>
   );
 }
@@ -787,10 +823,9 @@ function PhotoBorder({ sheet, region, frameId }: { sheet: Sheet; region: Region;
     );
   return (
     <div className="col photo-border" style={{ gap: 4 }}>
-      <div className="row">
-        <span className="small muted grow">Border</span>
-        <input type="color" value={border.color} aria-label="Border colour" onChange={(e) => mut((b) => (b.color = e.target.value), false)} />
-      </div>
+      <ColourField value={border.color} label="Border colour" onChange={(c, history) => mut((b) => (b.color = c), history)}>
+        <span className="small muted colour-name">Border</span>
+      </ColourField>
       <SliderRow label="Border width" value={border.widthPt} min={0} max={10} step={0.25} format={(v) => (v ? `${v} pt` : 'none')} onStart={beginGesture} onEnd={endGesture} onChange={(v) => mut((b) => (b.widthPt = v), false)} />
       <button
         className="btn sm ghost"
@@ -884,14 +919,23 @@ function TextPanel({ sheet, region, text }: { sheet: Sheet; region: Region; text
             { value: 'right', label: <AlignRight size={13} /> },
           ]}
         />
-        <button className={`btn icon sm ${text.weight === 700 ? 'active' : ''}`} aria-label="Bold" onClick={() => mut((t) => (t.weight = t.weight === 700 ? 400 : 700))}>
+      </div>
+      <div className="row" style={{ gap: 6 }}>
+        <button className={`btn icon sm ${text.weight === 700 ? 'active' : ''}`} aria-label="Bold" aria-pressed={text.weight === 700} onClick={() => mut((t) => (t.weight = t.weight === 700 ? 400 : 700))}>
           <Bold size={13} />
         </button>
-        <button className={`btn icon sm ${text.italic ? 'active' : ''}`} aria-label="Italic" onClick={() => mut((t) => (t.italic = !t.italic))}>
+        <button className={`btn icon sm ${text.italic ? 'active' : ''}`} aria-label="Italic" aria-pressed={text.italic} onClick={() => mut((t) => (t.italic = !t.italic))}>
           <Italic size={13} />
         </button>
-        <input type="color" value={text.color} aria-label="Text colour" onChange={(e) => mut((t) => (t.color = e.target.value), false)} />
+        <select className="select grow" aria-label="Direction" value={text.rotation} onChange={(e) => mut((t) => (t.rotation = Number(e.target.value) as TextBox['rotation']))}>
+          <option value={0}>Horizontal</option>
+          <option value={-90}>Vertical, bottom to top</option>
+          <option value={90}>Vertical, top to bottom</option>
+        </select>
       </div>
+      <ColourField value={text.color} label="Text colour" onChange={(c, history) => mut((t) => (t.color = c), history)}>
+        <span className="small colour-name">Colour</span>
+      </ColourField>
       <PositionPanel sheet={sheet} region={region} rect={text.rect} onChange={(r) => mut((t) => (t.rect = r))} />
       <div className="row wrap" style={{ gap: 6 }}>
         <button className="btn sm" title="Middle of the page, across and down" onClick={() => mut((t) => (t.rect = alignRect(alignRect(t.rect, rb, 0, 'center'), rb, 0, 'middle')))}>
@@ -904,14 +948,6 @@ function TextPanel({ sheet, region, text }: { sheet: Sheet; region: Region; text
           <CopyPlus size={13} /> Duplicate
         </button>
       </div>
-      <label className="row small">
-        Direction
-        <select className="select grow" value={text.rotation} onChange={(e) => mut((t) => (t.rotation = Number(e.target.value) as TextBox['rotation']))}>
-          <option value={0}>Horizontal</option>
-          <option value={-90}>Vertical, bottom to top</option>
-          <option value={90}>Vertical, top to bottom</option>
-        </select>
-      </label>
       <button
         className="btn sm danger"
         onClick={() => {
