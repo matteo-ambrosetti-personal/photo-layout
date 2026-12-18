@@ -1,20 +1,21 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronLeft, ChevronRight, Columns2, Crop, Droplets, Grid3x3, LayoutTemplate, Minus, Plus, RectangleHorizontal, Save, ScrollText, Settings2, Square, Type } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, Droplets, Grid3x3, Maximize2, Minus, PaintBucket, Plus, Save, ScrollText, Square, Type } from 'lucide-react';
 import { isDark, newShape } from '../../model/graphics';
 import { addTextAt } from './addText';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
 import { SheetView } from './SheetView';
 import { regionBoxMm, sheetSizeMm } from '../../model/geometry';
-import { layoutCtx, setSpreadMode, sheetLabel, uid } from '../../model/ops';
+import { layoutCtx, sheetLabel, uid } from '../../model/ops';
 import { bookPages, isUnprinted, printedHalf } from '../../model/bookPages';
-import { bookRules } from '../../model/rules';
 import { Seg } from '../components/common';
 import { PrintSheetView } from './PrintSheetView';
 import { FinishedBook } from './FinishedBook';
 import type { LayoutView } from '../../store/uiStore';
 import type { LayoutCtx } from '../../model/geometry';
+import type { Region, Sheet } from '../../model/types';
 import { useSnapLines } from './boxEdit';
+import { BackgroundEditor } from './Inspector';
 
 export function CanvasArea() {
   const project = useProjectStore((s) => s.project)!;
@@ -24,9 +25,10 @@ export function CanvasArea() {
   const softProof = useUI((s) => s.softProof);
   const cropFrameId = useUI((s) => s.cropFrameId);
   const view = useUI((s) => s.layoutView);
-  const advanced = useUI((s) => s.advanced);
   const selection = useUI((s) => s.selection);
-  const { setSheet, setLayoutEdit, setCrop, select, openDialog, setLayoutView, setAdvanced } = useUI.getState();
+  const { setSheet, setLayoutEdit, setCrop, select, openDialog, setLayoutView, setPreview } = useUI.getState();
+  const [bgOpen, setBgOpen] = useState(false);
+  const closeBg = useCallback(() => setBgOpen(false), []);
   const stage = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const snapLines = useSnapLines((s) => s.lines);
@@ -47,7 +49,6 @@ export function CanvasArea() {
     if (sheet) for (const r of sheet.regions) out[r.id] = layoutCtx(project, sheetIndex, r, map);
     return out;
   }, [project, sheet, sheetIndex, map]);
-  const rules = useMemo(() => bookRules(project), [project]);
   if (!sheet) return <main className="canvas-area" />;
   const { w, h } = sheetSizeMm(project.format, sheet);
   const b = project.format.bleedMm;
@@ -57,7 +58,6 @@ export function CanvasArea() {
   const shownW = half ? project.format.widthMm + b : w + 2 * b;
   const shownX = half === 'right' ? b + project.format.widthMm : 0;
   const scale = Math.max(0.2, Math.min((size.w - 48) / shownW, (size.h - 48) / (h + 2 * b)));
-  const spreadMode = sheet.regions.length === 1 && sheet.regions[0].side === 'full';
   const update = useProjectStore.getState().update;
   const printed = sheet.regions.filter((r) => !isUnprinted(map, sheetIndex, r.side));
 
@@ -104,7 +104,7 @@ export function CanvasArea() {
         <button className="btn icon sm ghost" aria-label="Next page" disabled={sheetIndex >= project.sheets.length - 1} onClick={() => setSheet(sheetIndex + 1)}>
           <ChevronRight size={16} />
         </button>
-        <span className="faint small">
+        <span className="faint small page-count">
           {sheetIndex + 1} / {project.sheets.length}
         </span>
         <Seg<LayoutView>
@@ -119,19 +119,55 @@ export function CanvasArea() {
             },
             {
               value: 'sheet',
-              label: 'Print sheet',
+              label: (
+                <>
+                  <span className="lbl-long">Print sheet</span>
+                  <span className="lbl-short">Sheet</span>
+                </>
+              ),
               title: 'The printed sheet that carries these pages',
             },
             {
               value: 'book',
-              label: 'Finished book',
+              label: (
+                <>
+                  <span className="lbl-long">Finished book</span>
+                  <span className="lbl-short">Book</span>
+                </>
+              ),
               title: 'Leaf through the book as it will be read',
             },
           ]}
         />
         <div className="spacer" />
-        {view === 'design' && designTools()}
+        {tools()}
       </div>
+      {bgOpen && <BackgroundPopover sheet={sheet} region={targetRegion()} sheetIndex={sheetIndex} onClose={closeBg} />}
+      {view === 'design' && (cropFrameId || layoutEdit) && (
+        <div className="canvas-bar" role="status">
+          {cropFrameId ? (
+            <>
+              <span className="small">Drag the photo to move it in its frame; scroll or use Zoom to enlarge it.</span>
+              <button className="btn sm primary" onClick={() => setCrop(null)}>
+                <Check size={14} /> Done cropping
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="small">Drag frames to move them, their corners to resize them.</span>
+              <button className="btn sm" onClick={addFrame}>
+                <Plus size={14} /> Add frame
+              </button>
+              <button className="btn sm" title="Save this page layout to reuse it in any album" onClick={() => openDialog('saveLayout')}>
+                <Save size={14} /> Save as layout
+              </button>
+              <button className="btn sm primary" onClick={() => setLayoutEdit(false)}>
+                <Check size={14} /> Done
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <div
         ref={stage}
         className={`canvas-stage ${view === 'design' ? '' : 'preview'}`}
@@ -147,59 +183,36 @@ export function CanvasArea() {
     </main>
   );
 
-  function designTools() {
+  /** One row that never changes shape: tools that only work on the design view are greyed out elsewhere. */
+  function tools() {
+    const design = view === 'design';
     return (
       <>
-        {cropFrameId && (
-          <button className="btn sm primary" onClick={() => setCrop(null)}>
-            <Crop size={14} /> Done cropping
-          </button>
-        )}
-        {isSpread && !half && spreadMode && !rules.crossFold && (
-          <button className="btn sm warn" title="This book has a fold or a binding between these pages: a photo across it would be cut or hidden" onClick={() => update((d) => setSpreadMode(d, sheet.id, 'pages'))}>
-            <AlertTriangle size={14} /> Split into two pages
-          </button>
-        )}
-        {isSpread && !half && rules.crossFold && (
-          <button className={`btn sm ${spreadMode ? 'active' : ''}`} title="Use one layout across both pages (panorama)" onClick={() => update((d) => setSpreadMode(d, sheet.id, spreadMode ? 'pages' : 'spread'))}>
-            {spreadMode ? <RectangleHorizontal size={14} /> : <Columns2 size={14} />} {spreadMode ? 'One layout across spread' : 'Separate pages'}
-          </button>
-        )}
-        {advanced && (
-          <>
-            <button className={`btn sm ${layoutEdit ? 'active' : ''}`} title="Move and resize frames by hand" onClick={() => setLayoutEdit(!layoutEdit)}>
-              <LayoutTemplate size={14} /> Edit frames
-            </button>
-            {layoutEdit && (
-              <>
-                <button className="btn sm" onClick={addFrame}>
-                  <Plus size={14} /> Frame
-                </button>
-                <button className="btn sm" title="Save this page layout to reuse it in any album" onClick={() => openDialog('saveLayout')}>
-                  <Save size={14} /> Save layout
-                </button>
-              </>
-            )}
-          </>
-        )}
         <div className="tool-group" role="group" aria-label="Add to the page">
-          <button className="btn sm" onClick={addText} title="Add a text box (or double-click an empty frame or a bare part of the page)">
-            <Type size={14} /> Text
+          <button className="btn sm" aria-label="Add text" disabled={!design} onClick={addText} title="Add a text box (or double-click an empty frame or a bare part of the page)">
+            <Type size={14} /> <span className="lbl">Text</span>
           </button>
-          <button className="btn sm" onClick={() => addShape('line')} title="Add a line">
-            <Minus size={14} /> Line
+          <button className="btn sm" aria-label="Add line" disabled={!design} onClick={() => addShape('line')} title="Add a line">
+            <Minus size={14} /> <span className="lbl">Line</span>
           </button>
-          <button className="btn sm" onClick={() => addShape('box')} title="Add a box">
-            <Square size={14} /> Box
+          <button className="btn sm" aria-label="Add box" disabled={!design} onClick={() => addShape('box')} title="Add a box">
+            <Square size={14} /> <span className="lbl">Box</span>
+          </button>
+        </div>
+        <div className="bg-anchor">
+          <button className={`btn sm ${bgOpen ? 'active' : ''}`} aria-label="Background" aria-expanded={bgOpen} title="Colour or gradient behind the page, for this page, both pages or the whole book" onClick={() => setBgOpen(!bgOpen)}>
+            <PaintBucket size={14} /> <span className="lbl">Background</span>
           </button>
         </div>
         {project.production.colour.mode === 'cmyk' && (
-          <button className={`btn sm ${softProof ? 'active' : ''}`} title="Show photos through the printer's CMYK profile (approximate)" disabled={!project.production.colour.profileId} onClick={() => useUI.getState().setSoftProof(!softProof)}>
-            <Droplets size={14} /> CMYK proof
+          <button className={`btn sm ${softProof ? 'active' : ''}`} aria-label="CMYK proof" title="Show photos through the printer's CMYK profile (approximate)" disabled={!project.production.colour.profileId} onClick={() => useUI.getState().setSoftProof(!softProof)}>
+            <Droplets size={14} /> <span className="lbl minor">CMYK proof</span>
           </button>
         )}
         <button
           className={`btn sm ${project.production.preview ? 'active' : ''}`}
+          aria-label="Paper"
+          aria-pressed={!!project.production.preview}
           title={`Simulate ${project.production.paper.name} on screen (approximate)`}
           onClick={() =>
             update((d) => void (d.production.preview = !d.production.preview), {
@@ -207,18 +220,20 @@ export function CanvasArea() {
             })
           }
         >
-          <ScrollText size={14} /> Paper
+          <ScrollText size={14} /> <span className="lbl minor">Paper</span>
         </button>
         <button
           className={`btn icon sm ${project.settings.showGuides ? 'active' : ''}`}
-          title="Show bleed, safe area and fold guides"
+          title="Show bleed, safe area and fold guides (G)"
           aria-label="Toggle guides"
+          aria-pressed={project.settings.showGuides}
+          disabled={!design}
           onClick={() => update((d) => void (d.settings.showGuides = !d.settings.showGuides), { history: false })}
         >
           <Grid3x3 size={14} />
         </button>
-        <button className={`btn sm ${advanced ? 'active' : ''}`} aria-pressed={advanced} title="Frames by hand, margins and photo adjustments" onClick={() => setAdvanced(!advanced)}>
-          <Settings2 size={14} /> Advanced
+        <button className="btn sm" aria-label="Preview" title="See the finished book full screen, page by page (P)" onClick={() => setPreview(true)}>
+          <Maximize2 size={14} /> <span className="lbl">Preview</span>
         </button>
       </>
     );
@@ -272,4 +287,27 @@ export function CanvasArea() {
       </div>
     );
   }
+}
+
+/** The page background, from the toolbar: for the page being edited and, at will, the rest. */
+function BackgroundPopover({ sheet, region, sheetIndex, onClose }: { sheet: Sheet; region: Region; sheetIndex: number; onClose(): void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const away = (e: PointerEvent) => {
+      const el = e.target as HTMLElement;
+      if (!box.current?.contains(el) && !el.closest('.bg-anchor')) onClose();
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [onClose]);
+  return (
+    <div ref={box} className="bg-popover" role="dialog" aria-label="Page background">
+      <BackgroundEditor sheet={sheet} region={region} sheetIndex={sheetIndex} />
+    </div>
+  );
 }

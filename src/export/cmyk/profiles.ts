@@ -25,8 +25,8 @@ export async function listProfiles(): Promise<ProfileRow[]> {
 }
 
 export async function loadCmykSetup(profileId: string | null): Promise<{ profile: Uint8Array; name: string }> {
-  if (!profileId) throw new Error('Choose a CMYK profile in Print & bind > Colour.');
+  if (!profileId) throw new Error('Choose a CMYK profile in Book > Printing > Colour.');
   const row = await db.profiles.get(profileId);
-  if (!row) throw new Error('The CMYK profile was removed; choose it again in Print & bind > Colour.');
+  if (!row) throw new Error('The CMYK profile was removed; choose it again in Book > Printing > Colour.');
   return { profile: row.bytes, name: row.name };
 }

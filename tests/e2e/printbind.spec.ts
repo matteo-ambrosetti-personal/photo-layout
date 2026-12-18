@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber } from 'pdf-lib';
 import { pickerMockScript, tiffBase64, writeFixtures } from './fixtures';
-import { chooseBook, goStep, importAndPickAll, openExport, openProduction } from './steps';
-import { clickExport, readExported } from './exported';
+import { chooseBook, goStep, importAndPickAll, openExport } from './steps';
+import { clickExport, readExported, readLatestExport } from './exported';
 
 const hasPdftoppm = (() => {
   try {
@@ -19,12 +19,14 @@ const hasPdftoppm = (() => {
 
 async function exportKind(page: Page, title: string) {
   if (await page.locator('.toast').count()) await page.locator('.toast').click();
-  await openExport(page);
-  await page.getByRole('radio', { name: title, exact: true }).check();
+  await openExport(page, title);
+  // The dialog says which files it makes: they are the ones written.
+  const listed = await page.getByRole('dialog').getByRole('list', { name: 'Files' }).locator('li').allTextContents();
   await clickExport(page);
   await expect(page.locator('.toast')).toContainText(/Exported|stopped|cannot/, { timeout: 90_000 });
   const msg = await page.locator('.toast').textContent();
   expect(msg).toContain('Exported');
+  expect(Object.keys(await readLatestExport(page)).sort()).toEqual(listed.sort());
 }
 
 /** Average RGB of a small square in a PPM rendered by pdftoppm. */
@@ -75,9 +77,13 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
   await page.getByRole('radio', { name: 'First page' }).click();
   await page.getByRole('button', { name: /Place 4 photo/ }).click();
 
-  // Printed sheets
+  // Printed sheets: the button says how to print them, as the instructions do
+  await goStep(page, 'Print & make');
+  await expect(page.locator('.export-card').first()).toContainText('flipping on the short edge');
   await exportKind(page, 'Printed sheets PDF');
   const sheets = await readExported(page, 'My album-sheets.pdf');
+  // Printed sheets ask the print dialog for actual size, never "fit to page"
+  expect(sheets.toString('latin1')).toContain('/ViewerPreferences << /PrintScaling /None >>');
   const doc = await PDFDocument.load(sheets);
   expect(doc.getPageCount()).toBe(4); // 2 sheets × 2 sides
   const p0 = doc.getPage(0);
@@ -110,7 +116,9 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
 
   // Pages PDF for an online printer
   await exportKind(page, 'Pages PDF');
-  const pages = await PDFDocument.load(await readExported(page, 'My album-pages.pdf'));
+  const pagesPdf = await readExported(page, 'My album-pages.pdf');
+  expect(pagesPdf.toString('latin1')).not.toContain('/PrintScaling');
+  const pages = await PDFDocument.load(pagesPdf);
   expect(pages.getPageCount()).toBe(8);
   const pg = pages.getPage(0);
   expect(Math.round((pg.getWidth() * 25.4) / 72)).toBe(148); // no bleed: the page is never trimmed
@@ -120,7 +128,7 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
   // Folding dummy and templates
   await exportKind(page, 'Folding dummy');
   expect((await PDFDocument.load(await readExported(page, 'My album-dummy.pdf'))).getPageCount()).toBe(4);
-  await exportKind(page, 'Templates and duplex test');
+  await exportKind(page, 'Test sheets');
   expect((await PDFDocument.load(await readExported(page, 'My album-templates.pdf'))).getPageCount()).toBe(3);
 });
 
@@ -159,12 +167,11 @@ test('CMYK: load a printer profile, soft proof and export a CMYK PDF', async ({ 
   await expect(page.locator('.thumb')).toHaveCount(4);
   // put port.jpg (red top / blue bottom) on page 1
   await page.locator('.thumb[data-photo="port.jpg"]').dblclick();
-  await openProduction(page);
-  await page.getByRole('tab', { name: 'Colour' }).click();
+  // Colour sits in the Book step's Printing section and applies at once
+  await goStep(page, 'Book');
   await page.getByRole('radio', { name: 'CMYK (printer profile)' }).click();
   await page.getByLabel('CMYK profile file').setInputFiles('tests/fixtures/test-cmyk.icc');
   await expect(page.getByText('Album Studio test CMYK (synthetic)', { exact: true })).toBeVisible();
-  await page.locator('.dialog footer').getByRole('button', { name: 'Apply' }).click();
   await goStep(page, 'Layout');
 
   // soft proof swaps the displayed image for a converted one

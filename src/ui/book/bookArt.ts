@@ -231,3 +231,64 @@ export function paperViewSvg(plan: PlanLike, book: { w: number; h: number }, opt
   s += label(bx + book.w / 2, by - px(2), 'Your book');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(W * k)}" height="${Math.round(H * k)}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Your book on the paper, to scale">${s}</svg>`;
 }
+
+/** What the page drawing can light up: the setting being edited. */
+export type AnatomyPart = 'margin' | 'gap' | 'bleed' | 'safe' | 'binding' | null;
+
+/**
+ * One page with what the margins and bleed settings change: the bleed past the trim (red),
+ * the margin and the binding margin round the photos, the gap between two photos and the safe
+ * area (dashed blue). The part being edited is drawn in the accent colour. At most `maxW` ×
+ * `maxH` pixels.
+ */
+export function pageAnatomySvg(o: { w: number; h: number; margin: number; gap: number; bleed: number; safe: number; binding: number; spine: 'left' | 'right' | null; tone: string; hl: AnatomyPart; maxW: number; maxH: number }): string {
+  const { w, h, bleed: b } = o;
+  const pad = Math.max(w, h) * 0.04 + b;
+  const VW = w + 2 * pad;
+  const VH = h + 2 * pad + Math.max(w, h) * 0.08;
+  const k = Math.min(o.maxW / VW, o.maxH / VH);
+  const lw = 1 / k;
+  const on = (p: AnatomyPart) => o.hl === p;
+  const hot = (p: AnatomyPart, cold: string, opacity = 0.55) => (on(p) ? `fill="${ACCENT}" fill-opacity="${opacity}"` : `fill="${cold}"`);
+  const x0 = pad;
+  const y0 = pad;
+  // content box: margin all round, plus the binding margin on the spine side
+  const inL = o.margin + (o.spine === 'left' ? o.binding : 0);
+  const inR = o.margin + (o.spine === 'right' ? o.binding : 0);
+  const cw = Math.max(1, w - inL - inR);
+  const ch = Math.max(1, h - 2 * o.margin);
+  const cx = x0 + inL;
+  const cy = y0 + o.margin;
+  let s = '';
+  // bleed
+  if (b > 0) s += `<rect x="${x0 - b}" y="${y0 - b}" width="${w + 2 * b}" height="${h + 2 * b}" ${hot('bleed', '#e7a19a', 0.75)} fill-opacity="${on('bleed') ? 0.75 : 0.45}"/>`;
+  // the page
+  s += `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="${o.tone}"/>`;
+  // margin band (even-odd ring between the page and the content box)
+  s += `<path d="M${x0} ${y0}h${w}v${h}h${-w}z M${cx} ${cy}v${ch}h${cw}v${-ch}z" fill-rule="evenodd" ${on('margin') ? `fill="${ACCENT}" fill-opacity="0.45"` : 'fill="#8d8a82" fill-opacity="0.12"'}/>`;
+  // binding margin on the spine side
+  if (o.spine && o.binding > 0) {
+    const bx = o.spine === 'left' ? x0 + o.margin : x0 + w - o.margin - o.binding;
+    s += `<rect x="${bx}" y="${cy}" width="${o.binding}" height="${ch}" ${on('binding') ? `fill="${ACCENT}" fill-opacity="0.55"` : 'fill="#6f8fc7" fill-opacity="0.22"'}/>`;
+    const sx = o.spine === 'left' ? x0 : x0 + w;
+    s += `<line x1="${sx}" y1="${y0}" x2="${sx}" y2="${y0 + h}" stroke="#2f6fdf" stroke-width="${3 * lw}"/>`;
+  }
+  // two photos with the gap between them (side by side on a wide content box, stacked on a tall one)
+  const across = cw >= ch;
+  const g = Math.min(o.gap, (across ? cw : ch) * 0.5);
+  const pw = across ? (cw - g) / 2 : cw;
+  const ph = across ? ch : (ch - g) / 2;
+  s += photo(cx, cy, pw, ph, 205);
+  s += photo(across ? cx + pw + g : cx, across ? cy : cy + ph + g, pw, ph, 28);
+  if (g > 0) s += `<rect x="${across ? cx + pw : cx}" y="${across ? cy : cy + ph}" width="${across ? g : cw}" height="${across ? ch : g}" ${on('gap') ? `fill="${ACCENT}" fill-opacity="0.85"` : 'fill="none"'}/>`;
+  // trim (red) and safe area (dashed blue)
+  s += `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="#d9534f" stroke-width="${1.2 * lw}"/>`;
+  if (o.safe > 0) s += `<rect x="${x0 + o.safe}" y="${y0 + o.safe}" width="${Math.max(0, w - 2 * o.safe)}" height="${Math.max(0, h - 2 * o.safe)}" fill="none" stroke="${on('safe') ? ACCENT : '#2f6fdf'}" stroke-width="${(on('safe') ? 2.4 : 1) * lw}" stroke-dasharray="${4 * lw} ${3 * lw}"/>`;
+  // caption
+  const fs = 11 * lw;
+  const label = o.hl === 'margin' ? `Margin ${fmtMm(o.margin)}` : o.hl === 'gap' ? `Gap ${fmtMm(o.gap)}` : o.hl === 'bleed' ? `Bleed ${fmtMm(b)} past the trim` : o.hl === 'safe' ? `Safe area ${fmtMm(o.safe)} inside the trim` : o.hl === 'binding' ? `Binding margin ${fmtMm(o.binding)} on the spine side` : `Page ${fmtMm(w)} × ${fmtMm(h)}`;
+  s += `<text x="${VW / 2}" y="${VH - fs * 0.6}" font-size="${fs}" font-family="Inter, sans-serif" text-anchor="middle" fill="${o.hl ? ACCENT : '#a3a19c'}">${label}</text>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(VW * k)}" height="${Math.round(VH * k)}" viewBox="0 0 ${VW} ${VH}" role="img" aria-label="${label}">${s}</svg>`;
+}
+
+const fmtMm = (mm: number) => `${Math.round(mm * 10) / 10} mm`;

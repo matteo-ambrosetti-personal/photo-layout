@@ -18,7 +18,8 @@ export const SHORTCUTS: [string, string][] = [
   ['R / Shift + R', 'Rotate the selected photo right / left'],
   ['F', 'Toggle fill / fit'],
   ['Delete', 'Remove the photo, text, line or box (or the frame in edit mode)'],
-  ['E', 'Toggle frame editing'],
+  ['E', 'Change frames by hand (on / off)'],
+  ['P', 'Preview the finished book full screen (Esc closes)'],
   ['G', 'Toggle guides'],
   ['Shift while resizing', 'Keep proportions'],
   ['Alt while moving', 'Disable snapping'],
@@ -43,7 +44,7 @@ export function useShortcuts() {
       const t = e.target as HTMLElement;
       if (t.closest('input, textarea, select, [contenteditable]')) return;
       const ui = useUI.getState();
-      if (ui.dialog) return;
+      if (ui.dialog || ui.preview) return;
       const store = useProjectStore.getState();
       const project = store.project;
       if (!project) return;
@@ -73,6 +74,11 @@ export function useShortcuts() {
         return;
       }
       if (mod) return;
+      if (e.key === 'p' || e.key === 'P') {
+        e.preventDefault();
+        ui.setPreview(true);
+        return;
+      }
       // The previews have their own keys (the finished book turns pages with the arrows).
       if (ui.layoutView !== 'design') return;
       if (item && sheet && e.key in ARROWS && sel.type !== 'none') {

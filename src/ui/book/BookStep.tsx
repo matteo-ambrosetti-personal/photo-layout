@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, Minus, Plus, Settings2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Minus, Plus, SlidersHorizontal } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
 import { technique } from '../../model/techniques';
-import { isDiy, paperById } from '../../model/production';
+import { bindingMarginMm, isDiy, paperById } from '../../model/production';
 import { bookPages } from '../../model/bookPages';
 import { FORMAT_PRESETS } from '../../model/formats';
 import {
@@ -40,7 +40,10 @@ import type { PaperSpec, Project, TechniqueId } from '../../model/types';
 import { Seg } from '../components/common';
 import { navigate } from '../App';
 import { stepPath } from '../project/steps';
-import { finishedSvg, paperSvg, paperViewSvg, scaleSvg } from './bookArt';
+import { finishedSvg, pageAnatomySvg, paperSvg, paperViewSvg, scaleSvg, type AnatomyPart } from './bookArt';
+import { PaperDetails, PrintSettings, type Part } from './PrintSettings';
+import { SizeSettings } from './SizeSettings';
+import { Splitter, usePanelSize } from '../components/Splitter';
 
 const A4 = sheetOf(PRINTER_PAPERS[0]);
 
@@ -92,9 +95,10 @@ function pieceWord(id: TechniqueId, n: number): string {
  * sheet. Every choice is applied at once and only sizes that print are offered.
  */
 export function BookStep() {
+  const box = useRef<HTMLDivElement>(null);
+  const [previewW, setPreviewW] = usePanelSize('bookPreviewW', 280, 640);
   const project = useProjectStore((s) => s.project)!;
   const customs = useProjectStore((s) => s.customLayouts);
-  const openDialog = useUI((s) => s.openDialog);
   const notify = useUI((s) => s.notify);
   const f = project.format;
   const prod = project.production;
@@ -199,15 +203,28 @@ export function BookStep() {
   const most = useMemo(() => (diy ? fitOnSheet(size, prod.techniqueId, prod.sheet, prod.paper, prod, pages, 64) : null), [diy, f.widthMm, f.heightMm, prod, pages]);
   const maxCopies = most?.ok ? most.production.copies : 1;
   const fillCopies = most?.ok && pieces ? Math.min(maxCopies, Math.ceil(most.perSheet / pieces)) : 1;
-  const plan = useMemo(() => (diy && !problem ? planFor(project) : null), [project, diy, problem]);
+  const imposed = useMemo(() => (diy ? planFor(project) : null), [project, diy]);
+  const plan = problem ? null : imposed;
   const [sheetNo, setSheetNo] = useState(0);
   const sheet = plan?.sheets[Math.min(sheetNo, plan.sheets.length - 1)];
   const simplePaper = SIMPLE_PAPERS.some((p) => p.id === prod.paper.id);
   const paperIssue = diy ? paperProblem(prod.paper, tech) : null;
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  // The paper type opens in place: when asked, or when the paper does not suit the design.
+  const [paperOpen, setPaperOpen] = useState(false);
   useEffect(() => {
-    if (paperIssue) setAdvancedOpen(true);
+    if (paperIssue) setPaperOpen(true);
   }, [paperIssue]);
+  // The setting being edited, lit up in the drawings on the right (which scroll to it).
+  const [hl, setHl] = useState<Part>(null);
+  const anatomyRef = useRef<HTMLElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!hl) return;
+    const el = hl === 'margin' || hl === 'gap' || hl === 'bleed' || hl === 'safe' || hl === 'binding' ? anatomyRef.current : sheetRef.current;
+    el?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [hl]);
+  const anatomyHl: AnatomyPart = hl === 'margin' || hl === 'gap' || hl === 'bleed' || hl === 'safe' || hl === 'binding' ? hl : null;
+  const bindingMm = diy && tech.structure !== 'zine-grid' ? bindingMarginMm(prod) : 0;
 
   // The size slider: every size of these proportions that prints, smallest first. Dragging
   // only redraws the paper; letting go applies the size (one step to undo).
@@ -256,7 +273,6 @@ export function BookStep() {
     setCustomH(h);
   };
   const labSizes = FORMAT_PRESETS.filter((p) => pageOrientation(p.widthMm, p.heightMm) === orientation);
-  const n = (k: number) => k + (diy ? 0 : -1);
 
   const orientationSeg = (
     <Seg
@@ -272,7 +288,7 @@ export function BookStep() {
   );
 
   return (
-    <div className="book-step">
+    <div ref={box} className="book-step" style={previewW === null ? undefined : ({ '--preview-w': `${previewW}px` } as CSSProperties)}>
       <div className="book-choices">
         {problem && (
           <div className="banner warn" role="alert">
@@ -290,6 +306,7 @@ export function BookStep() {
             {kinds.map(({ kind: k, options }) => {
               const active = k.id === kind.id;
               const showId = active ? prod.techniqueId : options[0].id;
+              // Every card shows its options all the time, so choosing one never moves the others.
               return (
                 <div key={k.id} className={`kind-card ${active ? 'active' : ''}`}>
                   <button className="kind-main" aria-pressed={active} onClick={() => !active && chooseDesign(options[0].id)}>
@@ -301,26 +318,17 @@ export function BookStep() {
                       <small className="muted">{k.blurb}</small>
                     </span>
                   </button>
-                  {active && k.techniques.length > 1 && (
-                    <div className="seg kind-options" role="radiogroup" aria-label={`${k.name} options`}>
-                      {options.map((x) => (
-                        <button key={x.id} role="radio" aria-checked={prod.techniqueId === x.id} className={prod.techniqueId === x.id ? 'active' : ''} title={technique(x.id).summary} onClick={() => prod.techniqueId !== x.id && chooseDesign(x.id)}>
-                          {x.label}
-                        </button>
-                      ))}
+                  {k.techniques.length > 1 && (
+                    <div className="chip-row kind-options" role="radiogroup" aria-label={`${k.name} options`}>
+                      {options.map((x) => {
+                        const on = prod.techniqueId === x.id;
+                        return (
+                          <button key={x.id} role="radio" aria-checked={on} className={`chip ${on ? 'active' : ''}`} title={technique(x.id).summary} onClick={() => !on && chooseDesign(x.id)}>
+                            {x.label}
+                          </button>
+                        );
+                      })}
                     </div>
-                  )}
-                  {active && tech.variants && tech.variants.length > 1 && (
-                    <label className="field">
-                      Variant
-                      <select className="select" value={prod.variant ?? tech.variants[0].id} onChange={(e) => useProjectStore.getState().update((d) => void (d.production.variant = e.target.value))}>
-                        {tech.variants.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
                   )}
                 </div>
               );
@@ -328,17 +336,20 @@ export function BookStep() {
           </div>
         </section>
 
-        {diy ? (
-          <section className="book-section" aria-labelledby="bs-paper">
-            <h3 id="bs-paper">
-              <span className="n">2</span> Paper
-            </h3>
+        <section className="book-section" aria-labelledby="bs-paper">
+          <h3 id="bs-paper">
+            <span className="n">2</span> Paper
+          </h3>
+          {!diy ? (
+            <p className="muted small">The lab prints on its own paper: you choose it when you order.</p>
+          ) : (
+            <>
             <p className="muted small">The paper you load in the printer, or ask the copy shop for.</p>
             <div className="paper-size-row" role="radiogroup" aria-label="Paper size">
               {PRINTER_PAPERS.map((p) => {
                 const active = currentPaper?.presetId === p.presetId;
                 return (
-                  <button key={p.presetId} role="radio" aria-checked={active} aria-label={`${p.presetId}, ${dimsCm(p.widthMm, p.heightMm)}`} className={`paper-size-card ${active ? 'active' : ''}`} onClick={() => !active && applyKeepingSize(prod.techniqueId, sheetOf(p), prod.paper)}>
+                  <button key={p.presetId} role="radio" aria-checked={active} aria-label={`${p.presetId}, ${dimsCm(p.widthMm, p.heightMm)}`} className={`paper-size-card ${active ? 'active' : ''}`} onClick={() => (!active || problem) && applyKeepingSize(prod.techniqueId, sheetOf(p), prod.paper)}>
                     <span className="paper-size-art" dangerouslySetInnerHTML={{ __html: paperSvg(p.widthMm, p.heightMm, 0.16) }} />
                     <b>{p.presetId}</b>
                     <small>{dimsCm(p.widthMm, p.heightMm)}</small>
@@ -363,16 +374,54 @@ export function BookStep() {
                 Use this paper
               </button>
             </div>
-            <p className="small paper-type-line">
-              Printed on <b>{prod.paper.name}</b> ({prod.sides === 'double' ? 'both sides' : 'one side'}){simplePaper ? ', chosen for this design' : ''}.{' '}
-              <span className="muted">Change the paper type under Advanced.</span>
-            </p>
-          </section>
-        ) : null}
+            <div className="row wrap paper-type-line">
+              <span className="small">
+                Printed on <b>{prod.paper.name}</b> ({prod.sides === 'double' ? 'both sides' : 'one side'}){simplePaper ? ', chosen for this design' : ''}.
+              </span>
+              <button className="btn sm ghost" aria-expanded={paperOpen} aria-label={paperOpen ? 'Done with the paper type' : 'Change the paper type'} onClick={() => setPaperOpen(!paperOpen)}>
+                {paperOpen ? 'Done' : 'Change'}
+              </button>
+            </div>
+            {paperOpen && (
+              <div className="paper-type">
+                {paperIssue && <p className="warn-text small">{prod.paper.name} {paperIssue}: choose another paper type.</p>}
+                <div className="paper-row" role="radiogroup" aria-label="Paper">
+                  {SIMPLE_PAPERS.map((p) => {
+                    const spec = paperById(p.id)!;
+                    const why = paperProblem(spec, tech);
+                    const active = prod.paper.id === p.id;
+                    return (
+                      <button key={p.id} role="radio" aria-checked={active} disabled={!!why} className={`paper-card ${active ? 'active' : ''}`} title={why ? `This paper ${why}.` : spec.notes} onClick={() => !active && applyKeepingSize(prod.techniqueId, prod.sheet, { ...spec })}>
+                        <span className="swatch" style={{ background: spec.tone }} />
+                        <b>{p.label}</b>
+                        <small>{why ? `Not for this design: ${why}` : p.hint}</small>
+                      </button>
+                    );
+                  })}
+                  {!simplePaper && (
+                    <button role="radio" aria-checked className="paper-card active">
+                      <span className="swatch" style={{ background: prod.paper.tone }} />
+                      <b>{prod.paper.name}</b>
+                      <small>Your own paper, set below</small>
+                    </button>
+                  )}
+                </div>
+                <details className="paper-more">
+                  <summary>
+                    <SlidersHorizontal size={13} /> Weight, thickness, finish and cover paper
+                  </summary>
+                  <PaperDetails />
+                </details>
+              </div>
+            )}
+            </>
+          )}
+        </section>
+
 
         <section className="book-section" aria-labelledby="bs-size">
           <h3 id="bs-size">
-            <span className="n">{n(3)}</span> {diy ? 'Size of your book' : 'Book size'}
+            <span className="n">3</span> {diy ? 'Size of your book' : 'Book size'}
           </h3>
           {diy ? (
             <>
@@ -485,7 +534,7 @@ export function BookStep() {
                         {cards.map((c) => {
                           const active = Math.abs(c.w - f.widthMm) < 0.5 && Math.abs(c.h - f.heightMm) < 0.5;
                           return (
-                            <button key={`${c.w}x${c.h}`} role="radio" aria-checked={active} aria-label={`${dimsCm(c.w, c.h)}, ${c.note}`} className={`chip size-chip ${active ? 'active' : ''}`} onClick={() => !active && apply({ w: c.w, h: c.h })}>
+                            <button key={`${c.w}x${c.h}`} role="radio" aria-checked={active} aria-label={`${dimsCm(c.w, c.h)}, ${c.note}`} className={`chip size-chip ${active ? 'active' : ''}`} onClick={() => (!active || problem) && apply({ w: c.w, h: c.h })}>
                               <b>{dimsCm(c.w, c.h)}</b> <small>{c.note}</small>
                             </button>
                           );
@@ -503,7 +552,7 @@ export function BookStep() {
                 {labSizes.map((p) => {
                   const active = Math.abs(p.widthMm - f.widthMm) < 0.5 && Math.abs(p.heightMm - f.heightMm) < 0.5;
                   return (
-                    <button key={p.id} role="radio" aria-checked={active} aria-label={dimsCm(p.widthMm, p.heightMm)} className={`size-card ${active ? 'active' : ''}`} onClick={() => !active && apply({ w: p.widthMm, h: p.heightMm })}>
+                    <button key={p.id} role="radio" aria-checked={active} aria-label={dimsCm(p.widthMm, p.heightMm)} className={`size-card ${active ? 'active' : ''}`} onClick={() => (!active || problem) && apply({ w: p.widthMm, h: p.heightMm })}>
                       <span className="size-art" dangerouslySetInnerHTML={{ __html: scaleSvg(p.widthMm, p.heightMm, 0.2) }} />
                       <b>{dimsCm(p.widthMm, p.heightMm)}</b>
                       <small>{p.name}</small>
@@ -527,7 +576,7 @@ export function BookStep() {
 
         <section className="book-section" aria-labelledby="bs-pages">
           <h3 id="bs-pages">
-            <span className="n">{n(4)}</span> {diy ? 'Pages and copies' : 'Pages'}
+            <span className="n">4</span> {diy ? 'Pages and copies' : 'Pages'}
           </h3>
           <div className="row pages-row">
             {rules.fixed ? (
@@ -576,47 +625,21 @@ export function BookStep() {
           )}
         </section>
 
-        <details className="book-advanced" open={advancedOpen} onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
-          <summary>
-            <Settings2 size={14} /> Advanced
-          </summary>
-          {diy && (
-            <div className="advanced-block">
-              <h4>Paper type</h4>
-              {paperIssue && <p className="warn-text small">{prod.paper.name} {paperIssue}: choose another paper type.</p>}
-              <div className="paper-row" role="radiogroup" aria-label="Paper">
-                {SIMPLE_PAPERS.map((p) => {
-                  const spec = paperById(p.id)!;
-                  const why = paperProblem(spec, tech);
-                  const active = prod.paper.id === p.id;
-                  return (
-                    <button key={p.id} role="radio" aria-checked={active} disabled={!!why} className={`paper-card ${active ? 'active' : ''}`} title={why ? `This paper ${why}.` : spec.notes} onClick={() => !active && applyKeepingSize(prod.techniqueId, prod.sheet, { ...spec })}>
-                      <span className="swatch" style={{ background: spec.tone }} />
-                      <b>{p.label}</b>
-                      <small>{why ? `Not for this design: ${why}` : p.hint}</small>
-                    </button>
-                  );
-                })}
-                {!simplePaper && (
-                  <button role="radio" aria-checked className="paper-card active" onClick={() => openDialog('production')}>
-                    <span className="swatch" style={{ background: prod.paper.tone }} />
-                    <b>{prod.paper.name}</b>
-                    <small>Chosen in the print settings</small>
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-          <p className="muted small">Every print setting, for experienced makers. These can combine options that do not print well; if they do, a warning appears at the top of this page.</p>
-          <div className="row wrap">
-            <button className="btn" onClick={() => openDialog('production')}>
-              All print settings
-            </button>
-            <button className="btn" onClick={() => openDialog('format')}>
-              Exact size, margins and bleed
-            </button>
-          </div>
-        </details>
+        <section className="book-section" aria-labelledby="bs-print">
+          <h3 id="bs-print">
+            <span className="n">5</span> Printing
+          </h3>
+          <p className="muted small">{diy ? 'How your printer or the copy shop prints it, marks, binding and colour. Every change shows on the right at once.' : 'Colour for the files you send to the lab.'}</p>
+          <PrintSettings onHighlight={setHl} fits={imposed?.fits ?? true} fitScale={imposed?.fitScale ?? 1} />
+        </section>
+
+        <section className="book-section" aria-labelledby="bs-margins">
+          <h3 id="bs-margins">
+            <span className="n">6</span> Margins and bleed
+          </h3>
+          <p className="muted small">The space round and between the photos, and the edge cut off when trimming. Point at a setting to see it on the page on the right.</p>
+          <SizeSettings onHighlight={setHl} />
+        </section>
 
         <div className="step-next">
           <button className="btn primary" onClick={() => navigate(stepPath(project.id, 'layout'))}>
@@ -651,7 +674,7 @@ export function BookStep() {
             </div>
           )}
         </section>
-        <section>
+        <section ref={sheetRef}>
           <h4>How it prints</h4>
           <p className="small">{problem ? problem : describeFit(fit, tech)}</p>
           {plan && sheet && (
@@ -670,22 +693,35 @@ export function BookStep() {
               </div>
               <div className="sheet-pair">
                 <figure>
-                  <div dangerouslySetInnerHTML={{ __html: sideSvg(plan, sheet.front, { width: sheet.back ? 158 : 320, showFoldLines: true, lines: innerLines(plan, sheet.index, false) }) }} />
+                  <div dangerouslySetInnerHTML={{ __html: sideSvg(plan, sheet.front, { width: sheet.back ? 158 : 320, showFoldLines: true, lines: innerLines(plan, sheet.index, false), showPrintable: true, printerMarginMm: prod.printerMarginMm }) }} />
                   <figcaption>Front</figcaption>
                 </figure>
                 {sheet.back && (
                   <figure>
-                    <div dangerouslySetInnerHTML={{ __html: sideSvg(plan, sheet.back, { width: 158, showFoldLines: true, lines: innerLines(plan, sheet.index, true) }) }} />
+                    <div dangerouslySetInnerHTML={{ __html: sideSvg(plan, sheet.back, { width: 158, showFoldLines: true, lines: innerLines(plan, sheet.index, true), showPrintable: true, printerMarginMm: prod.printerMarginMm }) }} />
                     <figcaption>Back</figcaption>
                   </figure>
                 )}
               </div>
-              <p className="faint small">Numbers are book pages. Dashed lines are folds; the small triangle marks the top of each page.</p>
+              <p className="faint small">Numbers are book pages. Dashed lines are folds; the small triangle marks the top of each page; the grey dashed line is as close to the edge as your printer prints.</p>
             </>
           )}
-          {!diy && <p className="faint small">{f.binding === 'spreads' ? `Spreads of ${sizeLabel(2 * f.widthMm, f.heightMm)}` : 'Single pages'} with 3 mm bleed, ready to upload.</p>}
+          {!diy && <p className="faint small">{f.binding === 'spreads' ? `Spreads of ${sizeLabel(2 * f.widthMm, f.heightMm)}` : 'Single pages'} with {f.bleedMm} mm bleed, ready to upload.</p>}
+        </section>
+        <section ref={anatomyRef} className={anatomyHl ? 'lit-section' : ''}>
+          <h4>A page up close</h4>
+          <div
+            className="finished anatomy"
+            dangerouslySetInnerHTML={{
+              __html: pageAnatomySvg({ w: f.widthMm, h: f.heightMm, margin: f.marginMm, gap: f.gapMm, bleed: f.bleedMm, safe: f.safeMm, binding: bindingMm, spine: diy ? 'left' : null, tone: diy ? prod.paper.tone : '#fbfaf7', hl: anatomyHl, maxW: 330, maxH: 300 }),
+            }}
+          />
+          <p className="faint small">
+            Red: the trim{f.bleedMm > 0 ? ', with the bleed beyond it' : ''}. Dashed blue: the safe area. Grey: the margin{bindingMm > 0 ? '; blue: the binding margin on the spine side' : ''}.
+          </p>
         </section>
       </aside>
+      <Splitter label="Preview width" axis="x" grow={-1} panel=".book-preview" container={box} size={previewW} min={280} max={640} onSize={setPreviewW} style={{ right: 'calc(var(--preview-w) - 4px)', top: 0, bottom: 0 }} />
     </div>
   );
 }

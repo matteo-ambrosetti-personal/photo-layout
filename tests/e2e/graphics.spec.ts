@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { pickerMockScript, tiffBase64, writeFixtures } from './fixtures';
-import { goStep, importAndPickAll, openExport } from './steps';
+import { goStep, importAndPickAll, openExport, exportOptions } from './steps';
 import { readExported } from './exported';
 
 /** Where an element sits on the sheet, as fractions of the sheet (bleed included, like the export). */
@@ -23,21 +23,19 @@ test('gradient background, a dashed line, a filled box and a photo border, on sc
   await page.locator('.thumb[data-photo="port.jpg"]').dblclick();
   await expect(page.locator('.canvas-stage .frame img')).toHaveCount(1);
 
-  // Background: a left-to-right gradient from red to blue on both pages, shown without "More tools"
-  await expect(page.getByRole('button', { name: 'Advanced', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  // Background: a left-to-right gradient from red to blue, on both pages when the sheet has two
+  const regionCount = await page.locator('.canvas-stage .region').count();
+  if (regionCount > 1) await page.getByRole('radiogroup', { name: 'Apply background to' }).getByRole('radio', { name: 'Both pages' }).click();
   await page.getByRole('radiogroup', { name: 'Background kind' }).getByRole('radio', { name: 'Gradient' }).click();
   await page.getByLabel('Gradient start colour').fill('#ff0000');
   await page.getByLabel('Gradient end colour').fill('#0000ff');
   await page.getByRole('slider', { name: 'Angle' }).fill('90');
   const regions = page.locator('.canvas-stage .region');
   await expect(regions.first()).toHaveCSS('background-image', /linear-gradient\(90deg, rgb\(255, 0, 0\), rgb\(0, 0, 255\)\)/);
-  if ((await regions.count()) > 1) {
-    await page.getByRole('button', { name: 'Use on both pages' }).click();
-    await expect(regions.nth(1)).toHaveCSS('background-image', /linear-gradient/);
-  }
+  if (regionCount > 1) await expect(regions.nth(1)).toHaveCSS('background-image', /linear-gradient\(90deg, rgb\(255, 0, 0\), rgb\(0, 0, 255\)\)/);
 
   // A thick dashed green line
-  await page.getByRole('button', { name: 'Line', exact: true }).click();
+  await page.getByRole('button', { name: 'Add line', exact: true }).click();
   await expect(page.locator('.canvas-stage svg.shape[data-kind="line"]')).toHaveCount(1);
   await expect(page.locator('.canvas-stage .shape-handle')).toHaveCount(2);
   await page.getByLabel('Line colour').fill('#00ff00');
@@ -56,7 +54,7 @@ test('gradient background, a dashed line, a filled box and a photo border, on sc
   await expect.poll(async () => (await end.boundingBox())!.y).toBeLessThan(e0.y + 5);
 
   // A yellow box with no outline
-  await page.getByRole('button', { name: 'Box', exact: true }).click();
+  await page.getByRole('button', { name: 'Add box', exact: true }).click();
   await page.getByLabel('Fill the box').check();
   await page.getByLabel('Fill colour').fill('#ffff00');
   await page.getByRole('slider', { name: 'Thickness' }).fill('0');
@@ -73,8 +71,8 @@ test('gradient background, a dashed line, a filled box and a photo border, on sc
     frame: await onSheet(page, '.frame-border'),
   };
 
-  await openExport(page);
-  await page.getByRole('dialog').getByText('JPEG per page or spread').click();
+  await openExport(page, 'JPEG per page or spread');
+  await exportOptions(page);
   await page.getByRole('radio', { name: 'Current', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Choose exports folder and export' }).click();
   await expect(page.locator('.toast')).toContainText('Exported 1 file', { timeout: 90_000 });

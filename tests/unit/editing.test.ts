@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { applyTemplate, createProject, duplicateItem, setSpacing } from '../../src/model/ops';
+import { applyTemplate, createProject, duplicateItem, setBackground, setSpacing } from '../../src/model/ops';
 import { makeFormat, presetById } from '../../src/model/formats';
 import { findTemplate } from '../../src/model/templates';
 import { regionBoxMm, regionGapMm, regionMarginMm, PT_TO_MM } from '../../src/model/geometry';
@@ -177,5 +177,34 @@ describe('moving, lining up and copying texts, lines and boxes', () => {
     const l = duplicateItem(p, 1, r.id, 'shape', 'l1');
     expect(r.shapes.map((x) => x.id)).toEqual(['l1', l, 'b1']);
     expect(duplicateItem(p, 1, r.id, 'shape', 'nope')).toBeNull();
+  });
+});
+
+describe('page background for a page, both pages or the whole book', () => {
+  const bg = (p: Project) => p.sheets.map((s) => s.regions.map((r) => r.background));
+  it('this page: only that page changes', () => {
+    const p = album();
+    const r = p.sheets[1].regions[1];
+    setBackground(p, { sheetIndex: 1, regionId: r.id }, 'page', (x) => void (x.background = '#111111'));
+    expect(bg(p).flat().filter((c) => c === '#111111')).toHaveLength(1);
+    expect(r.background).toBe('#111111');
+  });
+
+  it('both pages: the spread takes the page background, gradient included', () => {
+    const p = album();
+    const [a, b] = p.sheets[1].regions;
+    setBackground(p, { sheetIndex: 1, regionId: a.id }, 'sheet', (x) => void (x.fill = { type: 'linear', from: '#ff0000', to: '#0000ff', angle: 90 }));
+    expect(b.fill).toEqual(a.fill);
+    expect(b.fill).not.toBe(a.fill);
+    expect(p.sheets[2].regions.every((r) => !r.fill)).toBe(true);
+  });
+
+  it('whole book: every page of the same kind, not the cover', () => {
+    const p = album();
+    const cover = p.sheets.find((s) => s.kind === 'cover');
+    const coverBg = cover?.regions.map((r) => r.background);
+    setBackground(p, { sheetIndex: 1, regionId: p.sheets[1].regions[0].id }, 'book', (x) => void (x.background = '#ece4d4'));
+    for (const s of p.sheets.filter((x) => x.kind === 'page')) for (const r of s.regions) expect(r.background).toBe('#ece4d4');
+    if (cover) expect(cover.regions.map((r) => r.background)).toEqual(coverBg);
   });
 });

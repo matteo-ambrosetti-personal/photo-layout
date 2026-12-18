@@ -30,6 +30,8 @@ export interface Slot {
   rotation: 0 | 180;
   /** Content shift towards the spine to compensate creep (mm). */
   creepMm: number;
+  /** Sideways content shift on the sheet (mm, positive = right as printed), for one-sheet zines. */
+  nudgeMm?: number;
   /** Edge of the slot (as placed) facing the spine or fold, if any. */
   spine: Edge | null;
   /** Edges where the image may bleed past the trim. */
@@ -338,8 +340,10 @@ const ZINES: Record<'mini-zine-8' | 'zine-16-tslit' | 'zine-16-minibook', { fron
 
 export const ZINE_GRIDS = ZINES;
 
-function zineForm(id: keyof typeof ZINES, real: number, W: number, H: number): Form {
+function zineForm(id: keyof typeof ZINES, real: number, W: number, H: number, shifts: Record<number, number> = {}): Form {
   const z = ZINES[id];
+  // A page printed upside down moves the other way on the sheet to move right as it is read.
+  const nudge = (page: number, rotation: 0 | 180) => (shifts[page] ?? 0) * (rotation === 180 ? -1 : 1);
   const toSlots = (grid: Grid): Slot[] =>
     grid.flatMap((row, r) =>
       row.map(([page, rotation], c) => ({
@@ -351,6 +355,7 @@ function zineForm(id: keyof typeof ZINES, real: number, W: number, H: number): F
         h: H,
         rotation,
         creepMm: 0,
+        nudgeMm: nudge(page, rotation),
         spine: null,
         bleed: edges({ top: r === 0, bottom: r === 1, left: c === 0, right: c === 3 }),
       })),
@@ -399,7 +404,7 @@ function fitScaleFor(fw: number, fh: number, sheetW: number, sheetH: number, mar
 }
 
 function shift(slots: Slot[], dx: number, dy: number, scale: number): Slot[] {
-  return slots.map((s) => ({ ...s, x: dx + s.x * scale, y: dy + s.y * scale, w: s.w * scale, h: s.h * scale, creepMm: s.creepMm * scale }));
+  return slots.map((s) => ({ ...s, x: dx + s.x * scale, y: dy + s.y * scale, w: s.w * scale, h: s.h * scale, creepMm: s.creepMm * scale, nudgeMm: (s.nudgeMm ?? 0) * scale }));
 }
 
 function shiftMarks(marks: Mark[], dx: number, dy: number, scale: number): Mark[] {
@@ -539,7 +544,7 @@ export function impose(input: ImposeInput): ImpositionPlan {
       P = fixed;
       if (real > fixed) warnings.push(`This zine has exactly ${fixed} pages; pages after ${fixed} are not printed.`);
       real = Math.min(real, fixed);
-      forms = [zineForm(t.id as keyof typeof ZINES, real, W, H)];
+      forms = [zineForm(t.id as keyof typeof ZINES, real, W, H, prod.pageShiftMm)];
       doubleSided = !!forms[0].back;
       if (t.sides === 'both' && paperOneSided) warnings.push('This zine needs paper printable on both sides.');
       break;

@@ -89,6 +89,8 @@ export function withTechnique(p: Production, id: Production['techniqueId']): Pro
     bindingMarginMm: null,
     sides: t.sides === 'one' ? 'single' : t.sides === 'both' ? 'double' : p.paper.sides === 'one' ? 'single' : p.sides,
     sheetsPerSignature: t.id === 'signatures' ? recommendedSheetsPerFold(p.paper) : p.sheetsPerSignature,
+    // Page shifts belong to one way of folding: another design starts without them.
+    pageShiftMm: id === p.techniqueId ? p.pageShiftMm : undefined,
   };
 }
 

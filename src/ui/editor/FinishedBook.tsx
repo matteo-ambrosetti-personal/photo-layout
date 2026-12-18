@@ -56,6 +56,8 @@ export function FlipBook({
   height,
   render,
   note = 'Use the arrow keys to turn the pages. Covers and the insides of covers are not shown as pages.',
+  allKeys = false,
+  onAt,
 }: {
   openings: Opening[];
   startAt?: number;
@@ -64,15 +66,23 @@ export function FlipBook({
   height: number;
   render: (face: Face, widthPx: number) => React.ReactNode;
   note?: string;
+  /** Space, Page Up/Down, Home and End turn the pages too (the full-screen preview). */
+  allKeys?: boolean;
+  /** Told the opening shown after each turn. */
+  onAt?(i: number): void;
 }) {
-  const [at, setAt] = useState(startAt);
+  const [at, setAtState] = useState(startAt);
+  const setAt = (n: number) => {
+    setAtState(n);
+    onAt?.(n);
+  };
   const [turn, setTurn] = useState<null | { to: number; dir: 1 | -1 }>(null);
   const timer = useRef<number>(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const i = Math.min(at, openings.length - 1);
 
   const go = (to: number) => {
-    if (to < 0 || to >= openings.length || turn) return;
+    if (to < 0 || to >= openings.length || to === i || turn) return;
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduce) return setAt(to);
     setTurn({ to, dir: to > i ? 1 : -1 });
@@ -85,8 +95,15 @@ export function FlipBook({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest('input, textarea, select')) return;
-      if (e.key === 'ArrowRight') go(i + 1);
-      else if (e.key === 'ArrowLeft') go(i - 1);
+      // The full-screen preview has the keys while it is open.
+      if (!allKeys && useUI.getState().preview) return;
+      const last = openings.length - 1;
+      if (e.key === 'ArrowRight' || (allKeys && (e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)))) go(i + 1);
+      else if (e.key === 'ArrowLeft' || (allKeys && (e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)))) go(i - 1);
+      else if (allKeys && e.key === 'Home') go(0);
+      else if (allKeys && e.key === 'End') go(last);
+      else return;
+      if (allKeys) e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

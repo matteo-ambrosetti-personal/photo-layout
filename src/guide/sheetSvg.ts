@@ -40,8 +40,10 @@ function slotSvg(s: Slot, opts: SvgOptions, scale: number): string {
   if (s.kind === 'glue-tab') return `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="url(#glue)" stroke="#c98a00" stroke-width="${0.4}"/><text x="${cx}" y="${cy}" font-size="${Math.min(6, s.w * 0.4)}" text-anchor="middle" dominant-baseline="middle" fill="#8a5d00" transform="rotate(-90 ${cx} ${cy})">glue</text>`;
   if (s.kind === 'spine') return `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="#e9e4d8" stroke="#999" stroke-width="0.3"/>`;
   const thumb = s.page !== null ? opts.thumbs?.[s.page] : undefined;
-  let out = `<g${rot}>`;
-  out += `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${s.page === null ? '#ececec' : '#fbfaf7'}" stroke="#b9b5ac" stroke-width="0.3"/>`;
+  const nudge = s.nudgeMm ?? 0;
+  let out = `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${s.page === null ? '#ececec' : '#fbfaf7'}" stroke="#b9b5ac" stroke-width="0.3"/>`;
+  // a zine page moved sideways (page shift) draws its content moved
+  out += `<g${nudge ? ` transform="translate(${nudge} 0)"` : ''}><g${rot}>`;
   if (thumb) out += `<image href="${esc(thumb)}" x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" preserveAspectRatio="xMidYMid slice" opacity="0.92"/>`;
   const label = s.page === null ? 'blank' : String(s.page);
   out += `<text x="${cx}" y="${cy}" font-size="${s.page === null ? fs * 0.45 : fs}" font-family="Inter, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="${thumb ? '#fff' : '#6d685e'}" ${thumb ? 'stroke="#000" stroke-opacity="0.55" stroke-width="' + fs * 0.04 + '"' : ''}>${label}</text>`;
@@ -53,7 +55,7 @@ function slotSvg(s: Slot, opts: SvgOptions, scale: number): string {
   }
   // "top" arrow so upside-down panels are obvious
   out += `<path d="M ${cx} ${s.y + s.h * 0.1} l ${-s.w * 0.05} ${s.h * 0.06} h ${s.w * 0.1} z" fill="${thumb ? '#fff' : '#a29d92'}"/>`;
-  out += `</g>`;
+  out += `</g></g>`;
   if (s.page !== null && opts.highlight?.includes(s.page)) {
     const t = Math.max(0.8, 2.2 / scale);
     out += `<rect x="${s.x + t / 2}" y="${s.y + t / 2}" width="${s.w - t}" height="${s.h - t}" fill="#e7a83c" fill-opacity="0.18" stroke="#e7a83c" stroke-width="${t}"/>`;

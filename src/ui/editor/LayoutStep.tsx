@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { DndContext, DragOverlay, PointerSensor, KeyboardSensor, pointerWithin, closestCenter, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { useProjectStore } from '../../store/projectStore';
@@ -8,6 +8,8 @@ import { PhotoTray } from './PhotoTray';
 import { CanvasArea } from './CanvasArea';
 import { Inspector } from './Inspector';
 import { PageStrip } from './PageStrip';
+import { FullPreview } from './FullPreview';
+import { Splitter, usePanelSize } from '../components/Splitter';
 import { dropPhotosOnRegion, findFrame, moveSheet, swapFrames, type FrameAddress } from '../../model/ops';
 import { newPlacement } from '../../model/geometry';
 import { bookPages, isUnprinted } from '../../model/bookPages';
@@ -37,6 +39,13 @@ const collision: CollisionDetection = (args) => {
 export function LayoutStep() {
   const [active, setActive] = useState<DragData | null>(null);
   const trayMode = useUI((s) => s.trayMode);
+  const box = useRef<HTMLDivElement>(null);
+  const [trayW, setTrayW] = usePanelSize('trayW', 180, 480);
+  const [trayH, setTrayH] = usePanelSize('trayH', 100, 360);
+  const [inspW, setInspW] = usePanelSize('inspectorW', 240, 520);
+  const [stripH, setStripH] = usePanelSize('stripH', 90, 260);
+  const px = (v: number | null) => (v === null ? undefined : `${v}px`);
+  const sizes = { '--tray-w': px(trayW), '--traystrip-h': px(trayH), '--insp-w': px(inspW), '--strip-h': px(stripH) } as CSSProperties;
 
   useShortcuts();
 
@@ -101,13 +110,21 @@ export function LayoutStep() {
 
   return (
     <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActive(null)} autoScroll={false}>
-      <div className={`editor ${trayMode === 'strip' ? 'tray-strip' : ''}`}>
+      <div ref={box} className={`editor ${trayMode === 'strip' ? 'tray-strip' : ''}`} style={sizes}>
         <PhotoTray />
         <CanvasArea />
         <Inspector />
         <PageStrip />
+        {trayMode === 'strip' ? (
+          <Splitter label="Photo strip height" axis="y" grow={-1} panel=".tray" container={box} size={trayH} min={100} max={360} onSize={setTrayH} style={{ left: 0, right: 'var(--insp-w)', bottom: 'calc(var(--strip-h) + var(--traystrip-h) - 4px)' }} />
+        ) : (
+          <Splitter label="Photo tray width" axis="x" grow={1} panel=".tray" container={box} size={trayW} min={180} max={480} onSize={setTrayW} style={{ left: 'calc(var(--tray-w) - 4px)', top: 0, bottom: 'var(--strip-h)' }} />
+        )}
+        <Splitter label="Inspector width" axis="x" grow={-1} panel=".inspector" container={box} size={inspW} min={240} max={520} onSize={setInspW} style={{ right: 'calc(var(--insp-w) - 4px)', top: 0, bottom: 'var(--strip-h)' }} />
+        <Splitter label="Page strip height" axis="y" grow={-1} panel=".strip" container={box} size={stripH} min={90} max={260} onSize={setStripH} style={{ left: 0, right: 0, bottom: 'calc(var(--strip-h) - 4px)' }} />
       </div>
       <DragOverlay dropAnimation={null}>{active && active.type !== 'sheet' ? <DragPreview data={active} /> : null}</DragOverlay>
+      <FullPreview />
     </DndContext>
   );
 }

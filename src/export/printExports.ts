@@ -21,7 +21,7 @@ import { loadCmykSetup } from './cmyk/profiles';
  */
 
 export interface PrintExportOptions {
-  kind: 'imposed' | 'pages' | 'dummy' | 'templates';
+  kind: 'imposed' | 'pages' | 'dummy' | 'templates' | 'shift-test';
   dpi: number;
   quality: number;
   folder: FileSystemDirectoryHandle | null;
@@ -196,6 +196,8 @@ async function composeSide(plan: ImpositionPlan, side: Side, label: string | nul
       if (s.spine === 'top') py -= shift;
       if (s.spine === 'bottom') py += shift;
     }
+    // one-sheet zines: the page moved sideways so it sits in the middle once folded
+    px += s.nudgeMm ?? 0;
     const pw = s.w + 2 * b;
     const ph = s.h + 2 * b;
     // visible: trim plus bleed only where allowed (never across a fold)
@@ -232,7 +234,8 @@ export async function runPrintExport(project: Project, photos: Record<string, Ph
   const t = technique(prod.techniqueId);
   const out = await openOutput(`${base}-print`, { folder: opts.folder, album: project.name, kind: opts.kind });
   const files: string[] = [];
-  const pdfOpts = await pdfOptions(project);
+  // Printed sheets, dummies and test sheets only work at 100 %: ask viewers not to scale them.
+  const pdfOpts = { ...(await pdfOptions(project)), actualSize: opts.kind !== 'pages' };
   const cmyk = prod.colour.mode === 'cmyk' && prod.colour.profileId ? { profileId: prod.colour.profileId, intent: prod.colour.intent, profile: (await loadCmykSetup(prod.colour.profileId)).profile } : null;
 
   const writePdf = async (name: string, fill: (w: PdfWriter) => Promise<void>) => {
@@ -250,6 +253,14 @@ export async function runPrintExport(project: Project, photos: Record<string, Ph
 
   if (opts.kind === 'templates') {
     await writePdf(`${base}-templates.pdf`, (w) => writeTemplates(w, project));
+    if (t.structure === 'zine-grid') await writePdf(`${base}-page-shift-test.pdf`, (w) => writeShiftTest(w, planFor(project)));
+    await out.finish();
+    return { files, folder: out.folderName };
+  }
+
+  if (opts.kind === 'shift-test') {
+    if (t.structure !== 'zine-grid') throw new Error('The page shift test is for one-sheet zines.');
+    await writePdf(`${base}-page-shift-test.pdf`, (w) => writeShiftTest(w, planFor(project)));
     await out.finish();
     return { files, folder: out.folderName };
   }
@@ -511,4 +522,93 @@ async function writeTemplates(w: PdfWriter, project: Project): Promise<void> {
     lines: points.flatMap(([x, y]) => cross(SW - x, y, false)),
     masks: [maskAt('Duplex alignment test: BACK', inset, SH / 2 + 16, 3, SH)],
   });
+}
+
+// ------------------------------------------------------------ page shift test (one-sheet zines)
+
+/** Inset of the test frame from each page edge (mm). */
+export const SHIFT_TEST_INSET = 8;
+
+/**
+ * The zine's sheet with, on every page, a frame 8 mm inside the edges and 1 mm rulers from the
+ * frame out to the left and right edges (longer every 5 mm). Folded, each page shows how many
+ * millimetres of ruler are left on each side: the app turns those into page shifts. Pages
+ * keep the shifts already set, so a second test measures what is left.
+ */
+export async function writeShiftTest(w: PdfWriter, plan: ImpositionPlan): Promise<void> {
+  const SH = plan.sheetH;
+  for (const sheet of plan.sheets.slice(0, 1))
+    for (const side of [sheet.front, sheet.back]) {
+      if (!side) continue;
+      await w.addComposed({ mediaW: plan.sheetW * PT, mediaH: SH * PT, images: [], lines: [...shiftTestLines(side, SH), ...side.marks.map((m) => toPdfLine(m, SH))] });
+    }
+}
+
+export function shiftTestLines(side: Side, sheetH: number): PdfLine[] {
+  const out: PdfLine[] = [];
+  for (const s of side.slots) {
+    if (s.kind !== 'page' || s.page === null) continue;
+    // page coordinates as read (u from the left, v from the top) to sheet coordinates
+    const nudge = s.nudgeMm ?? 0;
+    const at = (u: number, v: number): [number, number] => (s.rotation === 180 ? [s.x + s.w - u + nudge, s.y + s.h - v] : [s.x + u + nudge, s.y + v]);
+    const seg = (u1: number, v1: number, u2: number, v2: number, width = 0.2, grey?: number) => {
+      const [x1, y1] = at(u1, v1);
+      const [x2, y2] = at(u2, v2);
+      out.push({ x1: x1 * PT, y1: (sheetH - y1) * PT, x2: x2 * PT, y2: (sheetH - y2) * PT, width, grey });
+    };
+    const inset = Math.min(SHIFT_TEST_INSET, s.w * 0.2, s.h * 0.2);
+    const W = s.w;
+    const H = s.h;
+    seg(inset, inset, W - inset, inset, 0.35);
+    seg(W - inset, inset, W - inset, H - inset, 0.35);
+    seg(W - inset, H - inset, inset, H - inset, 0.35);
+    seg(inset, H - inset, inset, inset, 0.35);
+    // rulers at two heights, so a skewed fold shows too
+    for (const v of [H * 0.3, H * 0.7]) {
+      seg(0, v, inset, v, 0.15, 0.5);
+      seg(W - inset, v, W, v, 0.15, 0.5);
+      for (let d = 1; d <= Math.floor(inset + 1e-6); d++) {
+        const len = d % 5 === 0 ? 3 : 1.6;
+        seg(inset - d, v - len / 2, inset - d, v + len / 2, 0.2);
+        seg(W - inset + d, v - len / 2, W - inset + d, v + len / 2, 0.2);
+      }
+    }
+    // the page number, drawn with strokes so it turns with the page
+    const size = Math.min(W, H) * 0.22;
+    out.push(...digitStrokes(String(s.page), W / 2, H / 2, size).map(([u1, v1, u2, v2]) => {
+      const [x1, y1] = at(u1, v1);
+      const [x2, y2] = at(u2, v2);
+      return { x1: x1 * PT, y1: (sheetH - y1) * PT, x2: x2 * PT, y2: (sheetH - y2) * PT, width: Math.max(0.6, size * 0.06) };
+    }));
+    // a small arrow pointing up, above the number
+    seg(W / 2, H / 2 - size * 0.95, W / 2 - size * 0.12, H / 2 - size * 0.8, 0.3);
+    seg(W / 2, H / 2 - size * 0.95, W / 2 + size * 0.12, H / 2 - size * 0.8, 0.3);
+  }
+  return out;
+}
+
+/** Seven-segment strokes for a number centred at (cx, cy), `h` tall: [u1, v1, u2, v2] each. */
+export function digitStrokes(text: string, cx: number, cy: number, h: number): [number, number, number, number][] {
+  const SEG: Record<string, string> = { '0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg' };
+  const w = h * 0.5;
+  const gap = h * 0.25;
+  const total = text.length * w + (text.length - 1) * gap;
+  const out: [number, number, number, number][] = [];
+  [...text].forEach((ch, i) => {
+    const x = cx - total / 2 + i * (w + gap);
+    const top = cy - h / 2;
+    const mid = cy;
+    const bot = cy + h / 2;
+    const segs: Record<string, [number, number, number, number]> = {
+      a: [x, top, x + w, top],
+      b: [x + w, top, x + w, mid],
+      c: [x + w, mid, x + w, bot],
+      d: [x, bot, x + w, bot],
+      e: [x, mid, x, bot],
+      f: [x, top, x, mid],
+      g: [x, mid, x + w, mid],
+    };
+    for (const k of SEG[ch] ?? '') out.push(segs[k]);
+  });
+  return out;
 }

@@ -94,6 +94,23 @@ export async function* walkPhotos(dir: FileSystemDirectoryHandle, opts: { recurs
   }
 }
 
+/** One level of a linked folder: its subfolders and its photos, for the folder browser. */
+export async function listFolder(root: FileSystemDirectoryHandle, path: string): Promise<{ dirs: string[]; files: FoundFile[] }> {
+  let dir = root;
+  for (const part of path.split('/').filter(Boolean)) dir = await dir.getDirectoryHandle(part);
+  const dirs: string[] = [];
+  for await (const entry of dir.values()) if (entry.kind === 'directory' && !entry.name.startsWith('.')) dirs.push(entry.name);
+  dirs.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const files: FoundFile[] = [];
+  for await (const f of walkPhotos(dir, { recursive: false }, path)) files.push(f);
+  return { dirs, files };
+}
+
+/** Forgets a linked folder in this browser (the folder itself is not touched). */
+export async function forgetFolder(id: string): Promise<void> {
+  await db.folders.delete(id);
+}
+
 export async function resolveFile(root: FileSystemDirectoryHandle, relativePath: string): Promise<FileSystemFileHandle> {
   const parts = relativePath.split('/').filter(Boolean);
   let dir = root;

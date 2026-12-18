@@ -246,6 +246,12 @@ export interface Production {
   accordionTabMm: number;
   /** Paper preview in the editor. */
   preview: boolean;
+  /**
+   * One-sheet zines: how far each page's content moves sideways on the printed sheet (mm,
+   * positive = to the right as the page is read), so the picture sits in the middle of the
+   * folded page. Keyed by book page number. Missing before 0.6.
+   */
+  pageShiftMm?: Record<number, number>;
 }
 
 export type PhotoKind = 'jpeg' | 'png' | 'webp' | 'avif' | 'tiff' | 'heic' | 'raw';
@@ -272,6 +278,8 @@ export interface Photo {
   projectId: Id;
   fileName: string;
   stem: string;
+  /** Content fingerprint of the file it was imported from (low-res copies included). Missing before 0.6. */
+  fingerprint?: string;
   /** Original file (null when only low-res copies were imported). */
   original: FileRef | null;
   /** Developed TIFF/JPEG linked to a RAW (or replacing any original). */

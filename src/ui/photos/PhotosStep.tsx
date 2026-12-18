@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, GalleryHorizontal, Grid3x3, ImagePlus, Plus, Search, Trash2, X } from 'lucide-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Check, ChevronLeft, ChevronRight, Copy, FolderOpen, GalleryHorizontal, Grid3x3, ImagePlus, Plus, Search, Trash2, X } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
 import { isPicked, photoUsage, removePhotoEverywhere } from '../../model/ops';
@@ -8,6 +8,9 @@ import { ProgressBar, Seg, usePhotoUrl } from '../components/common';
 import { handleNativeDrop, useImportJob } from '../dialogs/importActions';
 import { navigate } from '../App';
 import { stepPath } from '../project/steps';
+import { useSeen } from '../components/useSeen';
+import { findDuplicates } from '../../files/dedupe';
+import { Splitter, usePanelSize } from '../components/Splitter';
 
 type Order = (a: Photo, b: Photo) => number;
 const ORDER: Record<'date' | 'name' | 'imported', Order> = {
@@ -50,10 +53,15 @@ export async function setPicked(ids: Id[], on: boolean): Promise<void> {
 }
 
 export function PhotosStep() {
+  const body = useRef<HTMLDivElement>(null);
+  const [loupeW, setLoupeW] = usePanelSize('loupeW', 240, 640);
   const project = useProjectStore((s) => s.project)!;
   const photos = useProjectStore((s) => s.photos);
   const linkStatus = useProjectStore((s) => s.linkStatus);
-  const { photosView, photosFilter, photosSize, photoFocus, traySort, setPhotosView, setPhotosFilter, setPhotosSize, setPhotoFocus, setTraySort, openDialog, notify } = useUI();
+  const { photosView, photosFilter, photosSize, photoFocus, traySort, setPhotosView, setPhotosFilter, setPhotosSize, setPhotoFocus, setTraySort, openDialog, openFolders, notify } = useUI();
+  /** Photos ticked with Cmd-click or Shift-click, for removing or using several at once. */
+  const [sel, setSel] = useState<Set<Id>>(() => new Set());
+  const anchor = useRef<Id | null>(null);
   const job = useImportJob();
   const [search, setSearch] = useState('');
   const [nativeOver, setNativeOver] = useState(false);
@@ -62,6 +70,8 @@ export function PhotosStep() {
 
   const usage = useMemo(() => photoUsage(project), [project]);
   const all = useMemo(() => Object.values(photos).sort(ORDER[traySort]), [photos, traySort]);
+  const dupGroups = useMemo(() => findDuplicates(all), [all]);
+  const dupExtra = dupGroups.reduce((n, g) => n + g.length - 1, 0);
   const pickedCount = useMemo(() => all.filter((p) => isPicked(p, usage)).length, [all, usage]);
   const list = useMemo(() => {
     let l = all;
@@ -96,11 +106,76 @@ export function PhotosStep() {
     [setPhotoFocus, setPhotosView],
   );
 
+  // Only photos still shown stay selected (a filter or a search can hide some).
+  const shownSet = useMemo(() => new Set(list.map((p) => p.id)), [list]);
+  const selected = useMemo(() => [...sel].filter((id) => shownSet.has(id)), [sel, shownSet]);
+
+  /** Click focuses; Cmd-click adds or takes away; Shift-click selects the run from the last click. */
+  const clickCell = useCallback(
+    (id: Id, e: React.MouseEvent) => {
+      if (e.metaKey || e.ctrlKey) {
+        setSel((cur) => {
+          const next = new Set(cur);
+          // The photo in focus counts as part of a selection that starts with Cmd-click.
+          if (!next.size && focusId && focusId !== id) next.add(focusId);
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          return next;
+        });
+        anchor.current = id;
+      } else if (e.shiftKey) {
+        const from = list.findIndex((p) => p.id === (anchor.current ?? focusId));
+        const to = list.findIndex((p) => p.id === id);
+        if (from >= 0 && to >= 0) setSel(new Set(list.slice(Math.min(from, to), Math.max(from, to) + 1).map((p) => p.id)));
+      } else {
+        setSel(new Set());
+        anchor.current = id;
+      }
+      setPhotoFocus(id);
+    },
+    [list, focusId, setPhotoFocus],
+  );
+
+  const removeMany = useCallback(async (ids: Id[]) => {
+    if (!ids.length) return;
+    const st = useProjectStore.getState();
+    const used = photoUsage(st.project!);
+    if (ids.length === 1) {
+      const p = st.photos[ids[0]];
+      const n = used.get(p.id) ?? 0;
+      if (!confirm(`Remove ${p.fileName} from this album${n ? ` (it is on ${n} page${n > 1 ? 's' : ''} and will be taken off)` : ''}? The original on your drive is not touched.`)) return;
+    } else {
+      const onPages = ids.filter((id) => used.has(id)).length;
+      if (!confirm(`Remove ${ids.length} photos from this album${onPages ? ` (${onPages} of them are on pages and will be taken off)` : ''}? The originals on your drive are not touched.`)) return;
+    }
+    st.update((d) => {
+      for (const id of ids) removePhotoEverywhere(d, id);
+    });
+    await st.removePhotos(ids);
+    setSel(new Set());
+  }, []);
+
   // Arrow keys move, U uses or removes, Enter opens the large view, Esc goes back to the grid.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest('input, textarea, select, [contenteditable]') || useUI.getState().dialog || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (t.closest('input, textarea, select, [contenteditable]') || useUI.getState().dialog) return;
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'a' || e.key === 'A')) {
+        e.preventDefault();
+        setSel(new Set(list.map((p) => p.id)));
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        void removeMany(selected.length ? selected : focusId ? [focusId] : []);
+        return;
+      }
+      if (e.key === 'Escape' && selected.length) {
+        e.preventDefault();
+        setSel(new Set());
+        return;
+      }
       const cols = photosView === 'grid' && gridRef.current ? getComputedStyle(gridRef.current).gridTemplateColumns.split(' ').length : 1;
       const k = e.key;
       if (k === 'ArrowRight') move(1);
@@ -117,7 +192,7 @@ export function PhotosStep() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [move, toggle, focusId, photosView, list.length, setPhotosView]);
+  }, [move, toggle, focusId, photosView, list, setPhotosView, removeMany, selected]);
 
   // Keep the photo in focus visible in the grid or strip.
   useEffect(() => {
@@ -130,12 +205,8 @@ export function PhotosStep() {
   const shownPicked = list.filter((p) => isPicked(p, usage)).length;
   const total = all.length;
 
-  const remove = async (p: Photo) => {
-    const n = usage.get(p.id) ?? 0;
-    if (!confirm(`Remove ${p.fileName} from this album${n ? ` (it is on ${n} page${n > 1 ? 's' : ''} and will be taken off)` : ''}? The original on your drive is not touched.`)) return;
-    useProjectStore.getState().update((d) => removePhotoEverywhere(d, p.id));
-    await useProjectStore.getState().removePhotos([p.id]);
-  };
+  const remove = (p: Photo) => void removeMany([p.id]);
+  const removeId = useCallback((id: Id) => void removeMany([id]), [removeMany]);
 
   const dropProps = {
     onDragOver: (e: React.DragEvent) => {
@@ -159,6 +230,9 @@ export function PhotosStep() {
       <div className="photos-head">
         <button className="btn primary" onClick={() => openDialog('import')}>
           <ImagePlus size={15} /> Add photos
+        </button>
+        <button className="btn" onClick={() => openFolders()} title="Your linked folders: open one to see its photos and import the ones you want">
+          <FolderOpen size={15} /> Folders
         </button>
         {total > 0 && (
           <>
@@ -196,7 +270,7 @@ export function PhotosStep() {
               )}
             </div>
             {photosView === 'grid' && (
-              <label className="size-slider" title="Thumbnail size">
+              <label className="thumb-size" title="Thumbnail size">
                 <Grid3x3 size={12} className="faint" />
                 <input type="range" min={90} max={320} step={10} value={photosSize} onChange={(e) => setPhotosSize(Number(e.target.value))} aria-label="Thumbnail size" />
               </label>
@@ -212,6 +286,20 @@ export function PhotosStep() {
         )}
       </div>
 
+      <div className="photos-notes">
+        {dupExtra > 0 && (
+          <div className="banner warn dup-banner" role="status">
+            <Copy size={15} />
+            <span className="grow">
+              {dupExtra} photo{dupExtra === 1 ? ' is' : 's are'} in the album twice (the same file imported more than once).
+            </span>
+            <button className="btn sm" onClick={() => openDialog('duplicates')}>
+              Review and remove extra copies
+            </button>
+        </div>
+      )}
+      </div>
+
       {total === 0 ? (
         <div className="photos-empty">
           <div className="drop-target">
@@ -225,10 +313,10 @@ export function PhotosStep() {
           </div>
         </div>
       ) : photosView === 'grid' ? (
-        <div className="photos-body grid">
+        <div ref={body} className="photos-body grid" style={loupeW === null ? undefined : ({ '--loupe-w': `${loupeW}px` } as CSSProperties)}>
           <div className="photos-grid" ref={gridRef} aria-label="Photos">
             {list.map((p) => (
-              <PhotoCell key={p.id} photo={p} picked={isPicked(p, usage)} uses={usage.get(p.id) ?? 0} focused={p.id === focusId} status={linkStatus[p.id]} onFocus={setPhotoFocus} onToggle={toggle} onOpen={open} />
+              <PhotoCell key={p.id} photo={p} picked={isPicked(p, usage)} uses={usage.get(p.id) ?? 0} focused={p.id === focusId} selected={sel.has(p.id)} status={linkStatus[p.id]} onSelect={clickCell} onToggle={toggle} onOpen={open} onRemove={removeId} />
             ))}
             {!list.length && <div className="muted photos-none">{photosFilter === 'picked' ? 'No photos picked yet. Press U or click + on a photo to use it.' : 'No photos match.'}</div>}
           </div>
@@ -237,6 +325,7 @@ export function PhotosStep() {
           ) : (
             <aside className="loupe" />
           )}
+          <Splitter label="Preview width" axis="x" grow={-1} panel=".loupe" container={body} size={loupeW} min={240} max={640} onSize={setLoupeW} style={{ right: 'calc(var(--loupe-w) - 4px)', top: 0, bottom: 0 }} />
         </div>
       ) : (
         <div className="photos-body film">
@@ -247,7 +336,7 @@ export function PhotosStep() {
           )}
           <div className="film-strip" aria-label="Photos">
             {list.map((p) => (
-              <PhotoCell key={p.id} photo={p} picked={isPicked(p, usage)} uses={usage.get(p.id) ?? 0} focused={p.id === focusId} status={linkStatus[p.id]} onFocus={setPhotoFocus} onToggle={toggle} onOpen={setPhotoFocus} />
+              <PhotoCell key={p.id} photo={p} picked={isPicked(p, usage)} uses={usage.get(p.id) ?? 0} focused={p.id === focusId} selected={sel.has(p.id)} status={linkStatus[p.id]} onSelect={clickCell} onToggle={toggle} onOpen={setPhotoFocus} onRemove={removeId} />
             ))}
           </div>
         </div>
@@ -271,6 +360,23 @@ export function PhotosStep() {
             </div>
             <ProgressBar value={job.progress ? job.progress.done / Math.max(1, job.progress.total) : 0} />
           </div>
+        ) : selected.length > 0 ? (
+          // Photos selected with Cmd-click or Shift-click: what can be done with all of them.
+          <div className="row selection-bar" role="toolbar" aria-label="Selected photos">
+            <strong>{selected.length} selected</strong>
+            <button className="btn sm" onClick={() => void setPicked(selected, true)}>
+              <Plus size={13} /> Use in the book
+            </button>
+            <button className="btn sm" onClick={() => void setPicked(selected, false)}>
+              <X size={13} /> Take out of the book
+            </button>
+            <button className="btn sm danger" onClick={() => void removeMany(selected)}>
+              <Trash2 size={13} /> Remove from album
+            </button>
+            <button className="btn sm ghost" onClick={() => setSel(new Set())} title="Esc">
+              Clear selection
+            </button>
+          </div>
         ) : (
           <span>
             <strong>{pickedCount}</strong> picked for the book <span className="muted">of {total} photos</span>
@@ -278,7 +384,15 @@ export function PhotosStep() {
         )}
         {total > 0 && (
           <span className="faint small hide-sm">
-            <kbd>←</kbd> <kbd>→</kbd> move · <kbd>U</kbd> use or remove · <kbd>Enter</kbd> large view
+            {selected.length > 0 ? (
+              <>
+                <kbd>Delete</kbd> removes · <kbd>Esc</kbd> clears
+              </>
+            ) : (
+              <>
+                <kbd>←</kbd> <kbd>→</kbd> move · <kbd>U</kbd> use or remove · <kbd>Enter</kbd> large view · <kbd>Cmd</kbd>/<kbd>Shift</kbd>-click selects several
+              </>
+            )}
           </span>
         )}
         <div className="spacer" />
@@ -290,34 +404,6 @@ export function PhotosStep() {
   );
 }
 
-/* Load thumbnails only once a cell comes near the screen: albums can hold thousands of photos. */
-const seenCallbacks = new WeakMap<Element, () => void>();
-let seenObserver: IntersectionObserver | null = null;
-function useSeen(ref: React.RefObject<HTMLElement | null>): boolean {
-  const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined');
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || seen) return;
-    seenObserver ??= new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) if (e.isIntersecting) seenCallbacks.get(e.target)?.();
-      },
-      { rootMargin: '300px' },
-    );
-    const obs = seenObserver;
-    seenCallbacks.set(el, () => {
-      obs.unobserve(el);
-      setSeen(true);
-    });
-    obs.observe(el);
-    return () => {
-      obs.unobserve(el);
-      seenCallbacks.delete(el);
-    };
-  }, [ref, seen]);
-  return seen;
-}
-
 function problemOf(photo: Photo, status?: LinkStatus): string | null {
   if (photo.printSource === 'proxy-only') return 'Only a low-res copy: link the original before printing';
   if (status === 'missing') return 'Original missing';
@@ -326,14 +412,45 @@ function problemOf(photo: Photo, status?: LinkStatus): string | null {
   return null;
 }
 
-const PhotoCell = memo(function PhotoCell({ photo, picked, uses, focused, status, onFocus, onToggle, onOpen }: { photo: Photo; picked: boolean; uses: number; focused: boolean; status?: LinkStatus; onFocus(id: Id): void; onToggle(id: Id): void; onOpen(id: Id): void }) {
+const PhotoCell = memo(function PhotoCell({
+  photo,
+  picked,
+  uses,
+  focused,
+  selected,
+  status,
+  onSelect,
+  onToggle,
+  onOpen,
+  onRemove,
+}: {
+  photo: Photo;
+  picked: boolean;
+  uses: number;
+  focused: boolean;
+  selected: boolean;
+  status?: LinkStatus;
+  onSelect(id: Id, e: React.MouseEvent): void;
+  onToggle(id: Id): void;
+  onOpen(id: Id): void;
+  onRemove(id: Id): void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const seen = useSeen(ref);
   const version = useProjectStore((s) => s.blobVersion[photo.id] ?? 0);
   const url = usePhotoUrl(seen ? photo.id : null, 'thumb', version);
   const problem = problemOf(photo, status);
   return (
-    <div ref={ref} className={`pcell ${picked ? 'picked' : ''} ${focused ? 'focused' : ''}`} data-id={photo.id} data-photo={photo.fileName} title={photo.fileName} onClick={() => onFocus(photo.id)} onDoubleClick={() => onOpen(photo.id)}>
+    <div
+      ref={ref}
+      className={`pcell ${picked ? 'picked' : ''} ${focused ? 'focused' : ''} ${selected ? 'selected' : ''}`}
+      data-id={photo.id}
+      data-photo={photo.fileName}
+      aria-selected={selected}
+      title={photo.fileName}
+      onClick={(e) => onSelect(photo.id, e)}
+      onDoubleClick={() => onOpen(photo.id)}
+    >
       {url && <img src={url} alt={photo.fileName} draggable={false} />}
       <button
         className="pick"
@@ -342,12 +459,23 @@ const PhotoCell = memo(function PhotoCell({ photo, picked, uses, focused, status
         title={picked ? 'In the book: click to remove (U)' : 'Use in the book (U)'}
         onClick={(e) => {
           e.stopPropagation();
-          onFocus(photo.id);
           onToggle(photo.id);
         }}
         onDoubleClick={(e) => e.stopPropagation()}
       >
         {picked ? <Check size={14} strokeWidth={3} /> : <Plus size={14} strokeWidth={2.5} />}
+      </button>
+      <button
+        className="del"
+        aria-label={`Remove ${photo.fileName} from the album`}
+        title="Remove from the album (Delete)"
+        onClick={(e) => {
+          e.stopPropagation();
+          onRemove(photo.id);
+        }}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <Trash2 size={13} />
       </button>
       {uses > 0 && (
         <span className="uses" title={`On ${uses} page${uses > 1 ? 's' : ''}`}>
@@ -397,7 +525,12 @@ function Loupe({ photo, picked, uses, status, index, count, onMove, onToggle, on
           <ChevronRight size={15} />
         </button>
       </div>
-      <UseToggle picked={picked} onClick={() => onToggle(photo.id)} />
+      <div className="row loupe-actions">
+        <UseToggle picked={picked} onClick={() => onToggle(photo.id)} />
+        <button className="btn icon danger" aria-label="Remove from album" title="Remove from the album (Delete)" onClick={() => onRemove(photo)}>
+          <Trash2 size={15} />
+        </button>
+      </div>
       <dl className="facts">
         <dt>File</dt>
         <dd className="ellipsis" title={photo.fileName}>
@@ -433,9 +566,6 @@ function Loupe({ photo, picked, uses, status, index, count, onMove, onToggle, on
         )}
       </dl>
       {problem && <p className="small warn-text">{problem}</p>}
-      <button className="btn sm ghost danger loupe-remove" onClick={() => onRemove(photo)}>
-        <Trash2 size={13} /> Remove from album
-      </button>
     </aside>
   );
 }
