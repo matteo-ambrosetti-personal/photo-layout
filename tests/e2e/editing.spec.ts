@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { pickerMockScript, tiffBase64, writeFixtures } from './fixtures';
-import { goStep, importAndPickAll, openExport } from './steps';
+import { goStep, importAndPickAll, openExport, exportOptions } from './steps';
 import { readExported } from './exported';
 
 async function newAlbumOnLayout(page: Page) {
@@ -65,8 +65,8 @@ test('a text is sized and centred from the panel, prints where it shows, and mov
   // text printed at the top of its box would sit 25 mm higher).
   const sheet = (await page.locator('.canvas-stage .sheet').boundingBox())!;
   const want = { x: (region.x + region.width / 2 - sheet.x) / sheet.width, y: (region.y + region.height / 2 - sheet.y) / sheet.height };
-  await openExport(page);
-  await page.getByRole('dialog').getByText('JPEG per page or spread').click();
+  await openExport(page, 'JPEG per page or spread');
+  await exportOptions(page);
   await page.getByRole('radio', { name: 'Current', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Choose exports folder and export' }).click();
   await expect(page.locator('.toast')).toContainText('Exported 1 file', { timeout: 90_000 });

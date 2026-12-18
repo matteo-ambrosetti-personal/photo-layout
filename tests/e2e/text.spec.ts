@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { pickerMockScript, tiffBase64, writeFixtures } from './fixtures';
-import { goStep, importAndPickAll, openExport } from './steps';
+import { goStep, importAndPickAll, openExport, exportOptions } from './steps';
 import { readExported } from './exported';
 
 test('double-click adds text, the font picker finds Bebas Neue, and the export uses it', async ({ page, context }) => {
@@ -71,8 +71,8 @@ test('double-click adds text, the font picker finds Bebas Neue, and the export u
   });
   expect(Math.abs(onScreen.ratio - 1)).toBeGreaterThan(0.15);
 
-  await openExport(page);
-  await page.getByRole('dialog').getByText('JPEG per page or spread').click();
+  await openExport(page, 'JPEG per page or spread');
+  await exportOptions(page);
   await page.getByRole('radio', { name: 'Current', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Choose exports folder and export' }).click();
   await expect(page.locator('.toast')).toContainText('Exported 1 file', { timeout: 90_000 });

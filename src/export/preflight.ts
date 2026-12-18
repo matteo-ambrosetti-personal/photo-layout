@@ -122,7 +122,7 @@ export function bindingIssues(project: Project): Issue[] {
   if (plan.blanksAdded) out.push({ severity: 'info', message: `${t.name} needs a multiple of ${t.pageMultiple} pages: ${plan.blanksAdded} blank page(s) will be added at the end.` });
   if (t.fixedPages && map.pages.length < t.fixedPages) out.push({ severity: 'info', message: `${t.name}: ${t.fixedPages - map.pages.length} page(s) of the ${t.fixedPages} are still empty.` });
   if (prod.paper.finish === 'gloss' && (t.id === 'glue' || t.id === 'drum-leaf' || t.id === 'back-to-back')) out.push({ severity: 'warning', message: `Glue holds poorly on glossy paper: test a sample, or choose a matte paper for ${t.name}.` });
-  if (prod.paper.sides === 'one' && prod.sides === 'double') out.push({ severity: 'error', message: `${prod.paper.name} cannot be printed on both sides. Choose one-sided printing in Print & bind.` });
-  if (prod.colour.mode === 'cmyk' && !prod.colour.profileId) out.push({ severity: 'error', message: 'CMYK output needs the printer\'s ICC profile (Print & bind > Colour).' });
+  if (prod.paper.sides === 'one' && prod.sides === 'double') out.push({ severity: 'error', message: `${prod.paper.name} cannot be printed on both sides. Choose one-sided printing in Book > Printing.` });
+  if (prod.colour.mode === 'cmyk' && !prod.colour.profileId) out.push({ severity: 'error', message: 'CMYK output needs the printer\'s ICC profile (Book > Printing > Colour).' });
   return out;
 }

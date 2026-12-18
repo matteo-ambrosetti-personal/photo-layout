@@ -54,6 +54,8 @@ interface UIState {
   /** The file the export dialog opens on (set by the Print step's cards). */
   exportKind: ExportKind | 'archive' | null;
   openExport(kind: ExportKind | 'archive'): void;
+  /** Opens the album check; with a kind, it was opened by that export and offers "Export anyway". */
+  openChecks(kind?: ExportKind | 'archive'): void;
   /** The linked folder the folder browser opens in (null: the list of folders). */
   folderToOpen: Id | null;
   openFolders(folderId?: Id | null): void;
@@ -149,6 +151,7 @@ export const useUI = create<UIState>((set) => ({
   setTraySearch: (s) => set({ traySearch: s }),
   openDialog: (d) => set({ dialog: d, exportKind: null }),
   openExport: (kind) => set({ dialog: 'export', exportKind: kind }),
+  openChecks: (kind) => set({ dialog: 'preflight', exportKind: kind ?? null }),
   openFolders: (folderId = null) => set({ dialog: 'folders', folderToOpen: folderId }),
   notify: (text, tone = 'info') => set({ toast: { id: ++toastId, text, tone } }),
   reset: () => set({ sheetIndex: 0, selection: { type: 'none' }, cropFrameId: null, layoutEdit: false, layoutView: 'design', preview: false, traySelection: [], dialog: null, photoFocus: null, photosFilter: 'all', trayFilter: 'picked' }),

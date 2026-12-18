@@ -12,6 +12,7 @@ import { FolderBrowser } from './FolderBrowser';
 
 export function Dialogs() {
   const dialog = useUI((s) => s.dialog);
+  const exportKind = useUI((s) => s.exportKind);
   const close = () => useUI.getState().openDialog(null);
   switch (dialog) {
     case 'import':
@@ -23,7 +24,7 @@ export function Dialogs() {
     case 'saveLayout':
       return <SaveLayoutDialog onClose={close} />;
     case 'preflight':
-      return <PreflightDialog onClose={close} onExport={() => useUI.getState().openDialog('export')} />;
+      return <PreflightDialog onClose={close} exportKind={exportKind} />;
     case 'export':
       return <ExportDialog onClose={close} />;
     case 'autofill':

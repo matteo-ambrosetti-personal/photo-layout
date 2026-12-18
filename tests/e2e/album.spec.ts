@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PDFDocument, PDFName, PDFArray, PDFNumber } from 'pdf-lib';
 import { pickerMockScript, tiffBase64, writeFixtures } from './fixtures';
-import { goStep, importAndPickAll, openExport } from './steps';
+import { goStep, importAndPickAll, openExport, exportOptions } from './steps';
 import { exportFolders, readExported, readLatestExport } from './exported';
 
 async function dragTo(page: Page, src: Locator, dst: Locator) {
@@ -85,8 +85,8 @@ test('drag, crop, B&W and export high-res JPEG + PDF', async ({ page }) => {
   await expect(frames.nth(1).locator('img')).toHaveCSS('filter', 'grayscale(1)');
 
   // JPEG of the current spread
-  await openExport(page);
-  await page.getByRole('dialog').getByText('JPEG per page or spread').click();
+  await openExport(page, 'JPEG per page or spread');
+  await exportOptions(page);
   await page.getByRole('radio', { name: 'Current', exact: true }).click();
   // The first export asks for the exports folder, after saying how to make one.
   await expect(page.getByRole('dialog').getByText('Chrome cannot save straight into Desktop')).toBeVisible();
@@ -126,12 +126,13 @@ test('drag, crop, B&W and export high-res JPEG + PDF', async ({ page }) => {
   // Print PDF of the first two spreads
   await page.locator('.toast').click();
   await expect(page.locator('.toast')).toHaveCount(0);
-  await openExport(page);
-  await page.getByRole('radio', { name: 'Spreads PDF', exact: true }).check();
+  await openExport(page, 'Spreads PDF');
+  await exportOptions(page);
   await page.getByRole('radio', { name: 'Range', exact: true }).click();
   await page.getByLabel(/Sheets/).fill('1-2');
   // The folder is remembered: no question this time, and the export gets a folder of its own.
-  await expect(page.getByRole('dialog').getByText(/Exports go to export/)).toBeVisible();
+  await expect(page.getByRole('dialog').getByText(/In a new folder inside export/)).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('list', { name: 'Files' })).toHaveText('My album.pdf');
   await page.getByRole('dialog').getByRole('button', { name: 'Export', exact: true }).click();
   expect(await waitForExportToast(page)).toContain('Exported 1 file');
   expect(await exportFolders(page)).toEqual([expect.stringMatching(/ - JPEG - /), expect.stringMatching(/^My album - Spreads PDF - /)]);

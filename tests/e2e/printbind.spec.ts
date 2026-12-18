@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber } from 'pdf-lib';
 import { pickerMockScript, tiffBase64, writeFixtures } from './fixtures';
 import { chooseBook, goStep, importAndPickAll, openExport } from './steps';
-import { clickExport, readExported } from './exported';
+import { clickExport, readExported, readLatestExport } from './exported';
 
 const hasPdftoppm = (() => {
   try {
@@ -19,12 +19,14 @@ const hasPdftoppm = (() => {
 
 async function exportKind(page: Page, title: string) {
   if (await page.locator('.toast').count()) await page.locator('.toast').click();
-  await openExport(page);
-  await page.getByRole('radio', { name: title, exact: true }).check();
+  await openExport(page, title);
+  // The dialog says which files it makes: they are the ones written.
+  const listed = await page.getByRole('dialog').getByRole('list', { name: 'Files' }).locator('li').allTextContents();
   await clickExport(page);
   await expect(page.locator('.toast')).toContainText(/Exported|stopped|cannot/, { timeout: 90_000 });
   const msg = await page.locator('.toast').textContent();
   expect(msg).toContain('Exported');
+  expect(Object.keys(await readLatestExport(page)).sort()).toEqual(listed.sort());
 }
 
 /** Average RGB of a small square in a PPM rendered by pdftoppm. */
@@ -75,7 +77,9 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
   await page.getByRole('radio', { name: 'First page' }).click();
   await page.getByRole('button', { name: /Place 4 photo/ }).click();
 
-  // Printed sheets
+  // Printed sheets: the button says how to print them, as the instructions do
+  await goStep(page, 'Print & make');
+  await expect(page.locator('.export-card').first()).toContainText('flipping on the short edge');
   await exportKind(page, 'Printed sheets PDF');
   const sheets = await readExported(page, 'My album-sheets.pdf');
   // Printed sheets ask the print dialog for actual size, never "fit to page"
@@ -124,7 +128,7 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
   // Folding dummy and templates
   await exportKind(page, 'Folding dummy');
   expect((await PDFDocument.load(await readExported(page, 'My album-dummy.pdf'))).getPageCount()).toBe(4);
-  await exportKind(page, 'Templates and duplex test');
+  await exportKind(page, 'Test sheets');
   expect((await PDFDocument.load(await readExported(page, 'My album-templates.pdf'))).getPageCount()).toBe(3);
 });
 

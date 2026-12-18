@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { pickerMockScript, tiffBase64, writeFixtures } from './fixtures';
-import { goStep, importAndPickAll, openExport } from './steps';
+import { goStep, importAndPickAll, openExport, exportOptions } from './steps';
 import { readExported } from './exported';
 
 /** Where an element sits on the sheet, as fractions of the sheet (bleed included, like the export). */
@@ -71,8 +71,8 @@ test('gradient background, a dashed line, a filled box and a photo border, on sc
     frame: await onSheet(page, '.frame-border'),
   };
 
-  await openExport(page);
-  await page.getByRole('dialog').getByText('JPEG per page or spread').click();
+  await openExport(page, 'JPEG per page or spread');
+  await exportOptions(page);
   await page.getByRole('radio', { name: 'Current', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Choose exports folder and export' }).click();
   await expect(page.locator('.toast')).toContainText('Exported 1 file', { timeout: 90_000 });

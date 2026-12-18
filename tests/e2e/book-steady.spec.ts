@@ -103,7 +103,7 @@ test('zine page shift: estimate, adjust by hand, see it on the sheet, print the 
   // The test sheet: one A4 page at actual size
   await details.getByText('Measure with a test sheet').click();
   await details.getByRole('button', { name: 'Export the test sheet' }).click();
-  await expect(page.getByRole('radio', { name: 'Page shift test sheet', exact: true })).toBeChecked();
+  await expect(page.getByRole('dialog', { name: 'Export: Page shift test sheet' }).getByRole('list', { name: 'Files' })).toHaveText('My album-page-shift-test.pdf');
   await clickExport(page);
   await expect(page.locator('.toast')).toContainText('Exported', { timeout: 60_000 });
   const pdf = await readExported(page, 'My album-page-shift-test.pdf');

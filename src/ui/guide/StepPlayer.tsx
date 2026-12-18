@@ -1,21 +1,24 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from 'lucide-react';
 import type { ImpositionPlan } from '../../export/imposition';
 import type { GuideStep } from '../../guide/steps';
 import { animSvg, buildAnim } from '../../guide/anim2d/scenes';
 import { defs, SYMBOLS, symbolIcon, VH, VW } from '../../guide/anim2d/draw';
 
-const HOLD_MS = 1600;
-
 /**
  * The making steps as 2D animations: a numbered list, the moving picture with
  * its symbols explained, the instruction, and what you should have after it.
+ * Nothing moves on its own: each step shows the frame that explains it best,
+ * Play runs the animation once from the start and stops at the end, and the
+ * slider moves it by hand.
  */
 export function StepPlayer({ steps, plan, thumbs, compact = false }: { steps: GuideStep[]; plan: ImpositionPlan; thumbs?: Record<number, string>; compact?: boolean }) {
   const pfx = `a${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const [i, setI] = useState(0);
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(false);
   const [t, setT] = useState(0);
+  /** Still resting on the step's picture: Play starts from the beginning. */
+  const [fresh, setFresh] = useState(true);
   const stage = useRef<SVGGElement>(null);
   const step = steps[Math.min(i, steps.length - 1)];
   const kit = useMemo(() => ({ pfx, thumbs }), [pfx, thumbs]);
@@ -23,40 +26,62 @@ export function StepPlayer({ steps, plan, thumbs, compact = false }: { steps: Gu
   const reduce = useMemo(() => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, []);
   const shared = useMemo(() => defs(kit), [kit]);
 
-  // play: t runs 0..1 over the animation, holds the end for a moment, then starts again
+  // Play: t runs from where it is to 1 over the animation, once, then stops at the end.
   useEffect(() => {
-    if (!anim) return;
+    if (!anim || !playing) return;
     if (reduce) {
-      setT(anim.still);
+      setT(1);
+      setPlaying(false);
       return;
     }
-    if (!playing) return;
     let raf = 0;
     const begin = performance.now() - t * anim.duration;
     const tick = (now: number) => {
-      const e = (now - begin) % (anim.duration + HOLD_MS);
-      setT(Math.min(1, e / anim.duration));
-      raf = requestAnimationFrame(tick);
+      const k = Math.min(1, (now - begin) / anim.duration);
+      setT(k);
+      if (k >= 1) setPlaying(false);
+      else raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anim, playing, reduce]);
 
+  // A new step rests on its picture until Play (new page pictures arriving do not reset it).
+  const still = useRef(0);
+  still.current = anim?.still ?? 0;
+  useEffect(() => {
+    setT(still.current);
+    setFresh(true);
+    setPlaying(false);
+  }, [i, step?.id]);
+
   useEffect(() => {
     if (stage.current && anim) stage.current.innerHTML = anim.frame(t);
   }, [anim, t]);
 
-  const go = (k: number) => {
-    setI(Math.max(0, Math.min(steps.length - 1, k)));
-    setT(0);
+  const go = (k: number) => setI(Math.max(0, Math.min(steps.length - 1, k)));
+  const ended = t >= 1 && !fresh;
+  const play = () => {
+    if (playing) return setPlaying(false);
+    if (fresh || t >= 1) setT(0);
+    setFresh(false);
+    setPlaying(true);
   };
 
   const check = useMemo(() => (step?.check ? animSvg(step.scene, plan, { pfx: `${pfx}c`, thumbs }, 1) : ''), [step, plan, pfx, thumbs]);
   if (!step || !anim) return null;
 
   return (
-    <div className={`guide-steps ${compact ? 'compact' : ''}`} onKeyDown={(e) => (e.key === 'ArrowRight' ? go(i + 1) : e.key === 'ArrowLeft' ? go(i - 1) : undefined)}>
+    <div
+      className={`guide-steps ${compact ? 'compact' : ''}`}
+      onKeyDown={(e) => {
+        // On the slider the arrows move the animation; elsewhere they move between steps.
+        if (e.target instanceof HTMLInputElement) return;
+        if (e.key === 'ArrowRight') go(i + 1);
+        else if (e.key === 'ArrowLeft') go(i - 1);
+      }}
+    >
       <ol className="step-list" aria-label="Steps">
         {steps.map((s, k) => (
           <li key={s.id}>
@@ -81,8 +106,8 @@ export function StepPlayer({ steps, plan, thumbs, compact = false }: { steps: Gu
           <button className="btn icon sm" aria-label="Previous step" disabled={i === 0} onClick={() => go(i - 1)}>
             <ChevronLeft size={15} />
           </button>
-          <button className="btn icon sm" aria-label={playing ? 'Pause' : 'Play'} onClick={() => setPlaying(!playing)} disabled={reduce}>
-            {playing && !reduce ? <Pause size={14} /> : <Play size={14} />}
+          <button className="btn sm step-play" aria-label={playing ? 'Pause' : ended ? 'Replay' : 'Play'} onClick={play}>
+            {playing ? <Pause size={14} /> : ended ? <RotateCcw size={14} /> : <Play size={14} />} {playing ? 'Pause' : ended ? 'Replay' : 'Play'}
           </button>
           <input
             type="range"
@@ -92,6 +117,7 @@ export function StepPlayer({ steps, plan, thumbs, compact = false }: { steps: Gu
             aria-label="Animation position"
             onChange={(e) => {
               setPlaying(false);
+              setFresh(false);
               setT(Number(e.target.value) / 1000);
             }}
           />

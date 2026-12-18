@@ -94,8 +94,35 @@ async function stepTo(page: Page, selector: string, what: 'pages' | 'copies', wa
   await expect(count).toHaveText(new RegExp(`^${want} `));
 }
 
-/** Open the export dialog from the Print & make step. */
-export async function openExport(page: Page) {
+/** The album check pops up on Print & make when something would print wrong: close it. */
+export async function closeChecks(page: Page) {
+  const checks = page.getByRole('dialog', { name: 'Check the album' });
+  if (await checks.count()) {
+    await page.keyboard.press('Escape');
+    await expect(checks).toHaveCount(0);
+  }
+}
+
+/**
+ * Open the export dialog on one file from the Print & make step: a button such as
+ * 'Printed sheets PDF', or one under "Other files" (past "Export anyway" when the check found errors).
+ */
+export async function openExport(page: Page, title: string) {
   await goStep(page, 'Print & make');
-  await page.getByRole('button', { name: 'Proof, layout manifest or backup...' }).click();
+  await closeChecks(page);
+  const button = page.locator('.export-card, .other-file').filter({ has: page.getByText(title, { exact: true }) });
+  if (!(await button.isVisible())) await page.locator('.other-files > summary').click();
+  await button.click();
+  const anyway = page.getByRole('dialog', { name: 'Check the album' }).getByRole('button', { name: 'Export anyway' });
+  const dialog = page.getByRole('dialog', { name: `Export: ${title}` });
+  await expect(anyway.or(dialog)).toBeVisible();
+  if (await anyway.count()) await anyway.click();
+  await expect(dialog).toBeVisible();
+}
+
+/** Open the export dialog's options (range, resolution, bleed), folded away by default. */
+export async function exportOptions(page: Page) {
+  const details = page.getByRole('dialog').locator('details.export-options');
+  if ((await details.getAttribute('open')) === null) await details.locator('> summary').click();
+  await expect(details).toHaveAttribute('open', '');
 }
