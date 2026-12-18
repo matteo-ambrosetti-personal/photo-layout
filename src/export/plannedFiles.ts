@@ -36,7 +36,8 @@ export function plannedFiles(project: Project, kind: ExportKind | 'archive', she
     const first = pages[0] ?? covers[0];
     const nums = first === undefined ? [] : map.pages.filter((p) => p.sheetIndex === first).map((p) => p.number);
     const p3 = (n: number) => String(n).padStart(3, '0');
-    const example = first === undefined ? 'page-001.jpg' : project.sheets[first].kind === 'cover' ? 'cover.jpg' : nums.length === 2 ? `spread-${String(first + 1).padStart(2, '0')}_pages-${p3(nums[0])}-${p3(nums[1])}.jpg` : `page-${p3(nums[0] ?? 1)}.jpg`;
+    const example =
+      first === undefined ? 'page-001.jpg' : project.sheets[first].kind === 'cover' ? 'cover.jpg' : nums.length === 2 ? `spread-${String(first + 1).padStart(2, '0')}_pages-${p3(nums[0])}-${p3(nums[1])}.jpg` : `page-${p3(nums[0] ?? 1)}.jpg`;
     return { files: [], each: { count: sheetIndices.length, example }, zip: base };
   }
   const suffix = kind === 'proof' ? '-proof' : '';

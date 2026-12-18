@@ -8,24 +8,28 @@ It is a static web app: no server, no uploads. Photos, proxies and projects stay
 
 | Need | How it works |
 | --- | --- |
-| Low-res import | Link a folder (or pick files, or drag them from Finder). Each photo gets a 1600 px proxy (about 250 KB) and a thumbnail; Small (1200 px) and Large (2400 px) are available. Originals are only read, never copied or changed. |
+| Low-res import | Link a folder (or pick files, or drag them from Finder). Each photo gets a 1600 px proxy (about 250 KB) and a thumbnail; Small (1200 px) and Large (2400 px) are available for photos imported from then on, and **Remake existing copies** brings older ones to the new size. Originals are only read, never copied or changed. The same file is never added twice: an import recognises it by content and by place, and when older versions left a photo in the album twice, the Photos step says so and offers **Review and remove extra copies** (the copy placed on pages is kept). |
+| Linked folders | Every linked folder stays listed under **Add photos**: **Open** browses it (subfolders too) and shows which photos are already in the album, so you can tick the ones to import; **Import new** adds what is not in the album yet; **Remove link** says first how many photos print from that folder. |
+| Choosing photos | Cmd-click and Shift-click select several photos (Cmd+A selects all shown); the selection bar puts them in the book, takes them out of it or removes them from the album at once (Delete removes them too). Every photo has its own remove button, and the side preview has **Remove from album** next to **Use in the book**. |
 | Album formats | Square, landscape and portrait presets (cm and inches) or a custom size; layflat spreads or single pages; bleed, safe area, margin, gap and export resolution. The format can be changed later and layouts reflow. |
-| Layouts per page | About 40 layouts for 1 to 16 photos, plus panorama layouts across a spread. Drag photos from the tray onto frames, drop several on a page and the layout adapts, drag between frames to swap. "Edit frames" lets you move and resize frames with snapping, and save your own layouts for every album. |
+| Layouts per page | About 40 layouts for 1 to 16 photos, plus panorama layouts across a spread. Drag photos from the tray onto frames, drop several on a page and the layout adapts, drag between frames to swap. **Change frames by hand** (in the page panel) lets you move and resize frames with snapping, and save your own layouts for every album. |
 | Crop and zoom | Double-click a frame (or press Enter): drag to reposition, scroll to zoom. Fill or fit, rotate, mirror. |
 | Export | Spreads PDF and Pages PDF (trim and bleed boxes, sRGB or CMYK), printed sheets ready to fold, JPEG per spread or per page, a small proof PDF, a layout manifest (JSON + CSV) and a `.album` project backup. |
 | Low-res ↔ high-res mapping | Each proxy records the linked folder, relative path, size, date and a content fingerprint of the original. The Links panel checks them, relinks moved files and rebuilds proxies of edited originals. |
-| Colour / B&W | Per photo: colour, B&W, high-contrast B&W, sepia, plus brightness, contrast and saturation. Apply to a page or to the whole album. |
+| Colour / B&W | Per photo: colour, B&W, high-contrast B&W, sepia, plus brightness, contrast and saturation under **Adjust photo**. Apply to a page or to the whole album. |
 | Handmade books | 14 binding techniques, paper library, binding margins, imposition onto printer sheets, folding dummy, hole templates, CMYK output and an animated step-by-step guide. See below. |
 | Text | Add text anywhere: the **Text** button, or double-click an empty frame or a bare part of a page. 20 bundled fonts (serif, sans, display, handwriting, mono), shown in the font list in their own face and searchable; they are self-hosted, so they work offline and print the same everywhere. In Chrome and Edge, **Use fonts on this computer** in the font list adds the fonts installed on your Mac (Chrome asks once); preflight warns when a text uses one of them on a computer where it cannot be read. |
 | Moving and placing | Texts, lines and boxes snap to the page edges, margins and middle, and to each other and the photos (hold Alt to stop snapping). Their panel gives the position and size in mm (lines by their two ends), buttons to line them up with the margins or the middle, **Centre on page**, **Duplicate** (Cmd+D) and, for lines and boxes, **Bring forward** / **Send backward**. With one selected, the arrow keys move it by 1 mm (10 mm with Shift). Text sits at the top, middle or bottom of its box and left, centred or right; **Fit box to text** makes the box just tall enough for its lines. Double-click a text to type in it. |
 | Colours | Every album has its colours: one click on them in every colour field (text, lines, boxes, borders, backgrounds, gradients). **Change colours** offers presets in colour, black and white and metallic tones (flat colours that read as gold, silver, copper or bronze: no printer ink shines), colours taken from the photos on this page, the selected photo or every placed photo (greys for photos placed in black and white), and in Chrome a colour picked anywhere on the screen. Styles turn any set into **Pastel**, **Matte**, **Vivid**, **Deep** or **B&W**. Each colour field's **More colours** adds this page's photo colours, greys and your recent colours. |
 | Margin and gap | Always in the page panel, for **This page**, **Both pages** (or the whole cover) or the **Whole book**. A page with its own values says so and has **Use the book's** to go back. |
-| Backgrounds and graphics | Plain or gradient page backgrounds (linear or radial, with presets) for one page, both pages or the whole book; lines (solid, dashed or dotted) and boxes, outlined and/or filled; a border of any width and colour around photos. All of it is drawn in the exports. |
-| Extras | Print resolution badge on every photo, preflight check before export, guides for bleed, safe area and fold, autofill by capture date, cover with spine, page reordering, undo/redo, autosave, keyboard shortcuts (press `?`). |
+| Backgrounds and graphics | The **Background** button in the Layout toolbar sets a plain or gradient background (linear or radial, with presets) for this page, both pages or the whole book; lines (solid, dashed or dotted) and boxes, outlined and/or filled; a border of any width and colour around photos. All of it is drawn in the exports. |
+| Full-screen preview | **Preview** (or P) shows the finished book full screen, page by page or in spreads; the arrow keys, Space, Page Up and Page Down turn the pages, Home and End jump to the ends, Esc closes. |
+| Panels you can resize | Drag the edge of the photo tray, the side panel, the page strip, the Photos preview or the Book step's drawing to make it wider or narrower (or use the arrow keys on it); double-click resets it. The sizes are remembered. |
+| Extras | Print resolution badge on every photo, an album check that pops up before printing when something would print wrong, guides for bleed, safe area and fold, autofill by capture date, cover with spine, page reordering, undo/redo, autosave, keyboard shortcuts (press `?`). |
 
-## Handmade books: Print & bind
+## Handmade books
 
-Open **Print & bind** from the button next to the album name (or choose "How will it be made?" in the New album dialog). The default, **Photobook lab**, keeps the classic behaviour: you send spreads or pages to a lab that prints and binds. Every other choice is a book you finish yourself.
+The **Book** step says how the album will be made. The default, **Photobook lab**, keeps the classic behaviour: you send spreads or pages to a lab that prints and binds. Every other design is a book you finish yourself. The step is one page with the same sections for every design (Design, Paper, Size, Pages and copies, Printing, Margins and bleed), and the drawing on the right shows each change as you make it.
 
 **Techniques** (each with page multiple, paper advice, tools, whether it lies flat, and sources):
 
@@ -45,30 +49,36 @@ Open **Print & bind** from the button next to the album name (or choose "How wil
 - The binding margin is added on the inner edge of each page (wider for stab, screw post, coil and glue), and layouts reflow. The editor hatches the binding zone and greys out inside covers that are not printed.
 - Page numbering follows real books (page 1 is a right-hand page) for handmade techniques.
 - Pages are imposed on the printer's sheet: nested folios with creep compensation, n-up single leaves with optional cut and stack, pairs for Japanese fold, one spread per sheet for drum leaf, strips with glue tabs for accordions, the fixed grids of the one-sheet zines.
-- If the page does not fit the sheet with printer margins and marks, the dialog offers the largest page that fits or a print scale.
+- If the page does not fit the sheet with printer margins and marks, the Book step offers the largest page that fits or a print scale (keep 100 % when you can: a sheet shrunk to fit folds off-centre).
 - Marks: crop, fold, cut, slit, holes, glue areas, and a label on every sheet.
 
-**Exports for any printer** (Export dialog):
-- *Copy shop or my printer*: **Printed sheets PDF** (print at 100 %, as is; separate fronts and backs files for manual duplex), **Folding dummy** (the same imposition with big page numbers, to fold on plain paper first), **Templates and duplex test** (punching or sewing template and a front/back alignment test). A `PRINT-INSTRUCTIONS.txt` (sheet size, paper, sides, flip edge, quantity) and an offline `assembly-guide.html` are written next to the PDFs.
-- *Online printer or photobook lab*: **Pages PDF** (one page per PDF page with bleed, they impose it) and **Spreads PDF**.
+**Zine page shift**: a one-sheet zine is folded several times, and the folds take up a little paper, so the pictures can sit off-centre once it is folded. In the Book step's Printing section (and in Layout's print sheet view) each page can be moved left or right by tenths of a millimetre. **Estimate from the paper** guesses the shift from the paper thickness and how many layers each fold wraps; **Measure with a test sheet** prints a sheet with a frame and millimetre rulers on every page, and the rulers you can see after folding give each page's shift. The printed sheets ask the print dialog for actual size (100 %).
+
+**Print & make** (the last step) shows the files for your book first:
+- *A book you make*: **Printed sheets PDF** (print at actual size; separate fronts and backs files for manual duplex), **Folding dummy** (the same sheets with big page numbers, to fold on plain paper first) and **Test sheets** (a front/back alignment test, the punching or hole template when the binding has one, and the page shift test for one-sheet zines). A `PRINT-INSTRUCTIONS.txt` (sheet size, paper, sides, flip edge, quantity) and an offline `assembly-guide.html` are written next to the PDFs.
+- *A lab book*: **Spreads PDF** and **JPEG per page or spread**.
+- **Other files** holds the **Pages PDF** (one page per PDF page with bleed, for an online printer that binds for you), the proof, the layout manifest and the project backup.
+
+Under the buttons one line says "Ready to print" or what is left to fix. When something would print wrong, the check pops up as the step opens and again before an export that prints the photos, with **Show** (the page in Layout), **Fix** and **Export anyway**. The export dialog names the files it makes and the folder they go in; range, resolution, quality and bleed are under **Options**.
 
 **Colour**: RGB (sRGB, PDF/X-4 structure) or CMYK. For CMYK, load the printer's ICC profile (ask them for it; FOGRA39 / ISO Coated v2 for most European printers, available from [ECI](https://www.eci.org/en/downloads)) and choose PDF/X-4 or PDF/X-1a. Conversion runs in the browser with LittleCMS. **CMYK proof** in the editor toolbar previews the result on screen.
 
 **Paper preview**: the **Paper** toggle in the editor toolbar simulates tone, finish and texture on screen (never in exports).
 
-**Technique guide**: the dashboard's **Binding techniques** button, or **Step-by-step guide** in Print & bind, opens a guide for every technique, using your own pages when opened from an album:
-- **Steps**: each step animated as a 2D diagram, naming your actual sheets and pages, with play, pause, previous and next.
+**Technique guide**: **How to make it** in Print & make, the dashboard's **Binding techniques** button, or **Open the full guide** opens a guide for every technique, using your own pages when opened from an album:
+- **Steps**: each step drawn as a 2D diagram, naming your actual sheets and pages. Nothing moves on its own: **Play** animates the step once (**Replay** starts it again), and the slider moves it by hand.
 - **Printed sheets**: front and back of each sheet with fold, cut and hole marks.
 - **Finished book**: your pages in reading order, as the bound book shows them.
 
-**Book size on the paper**: in the Book step you choose the design first, then the paper in your printer, then the size of your book with a slider (or exact millimetres, or a quick pick). The book is drawn to scale on the paper, next to an A4 sheet when the paper is not A4, with how much of the sheet's width and height it uses; only sizes that print are on the slider. The paper type (office, silk, photo...) is under Advanced.
+**Book size on the paper**: in the Book step you choose the design first, then the paper in your printer, then the size of your book with a slider (or exact millimetres, or a quick pick). The book is drawn to scale on the paper, next to an A4 sheet when the paper is not A4, with how much of the sheet's width and height it uses; only sizes that print are on the slider. The paper type (office, silk, photo...) opens with **Change** in the Paper section.
 
 **Copies on one sheet**: when the paper holds the design more than once (two mini zines on A3, for example), **Fill the sheet** prints that many copies on each sheet, and the guide adds the cut that separates them.
 
 ### Before printing a whole book
 
 - Print the **folding dummy** on plain paper and fold it: page order mistakes show up immediately. This matters most for the one-sheet zines, whose grids come from published templates ([T-slit zine](https://creativemarket.com/blog/how-to-design-indie-art-zine), [NYU minibook](https://cs.nyu.edu/~yap/kids/minibook)).
-- For manual duplex printing, print the **duplex test**, hold it against the light, and enter the measured offset in Print & bind > Printing.
+- For a one-sheet zine, print the **page shift test** from Test sheets, fold it, and enter what the rulers show in Book > Printing > Page shift.
+- For manual duplex printing, print the **duplex test**, hold it against the light, and enter the measured offset in Book > Printing.
 - PDF/X files are structured to the standard but not certified by a commercial preflight tool; ask the printer for a proof when colour matters.
 
 ## Browser
@@ -83,12 +93,12 @@ Safari and Firefox can open the app and import low-res copies, but they cannot k
 2. **Add photos**: "Link a folder and import its photos" and choose the album folder on the SSD. Subfolders are included.
 3. **Lay out**: pick layouts in the right panel, drag photos into frames, double-click to crop. Use Autofill to rough out many pages at once.
 4. **RAW files**: browsers cannot develop RAW, so RAW photos start with the camera's embedded JPEG preview. Export your edited TIFF/JPEG files from Lightroom or Capture One, then in **Links > Link developed versions** pick that folder. Files are matched by name (`IMG_1234.CR3` ↔ `IMG_1234.tif` or `IMG_1234-Edit.tif`), the proxy is rebuilt from the developed file and exports use it.
-5. **Preflight**: checks links, print resolution, RAW previews, colour profiles, text outside the safe area and photos crossing the fold.
-6. **Export**: connect the SSD and choose Spreads PDF, Pages PDF, Printed sheets PDF or JPEG. The first time, choose an exports folder: Chrome does not allow saving straight into Desktop, Documents or Downloads, so make a folder inside one of them (for example `Album exports`). The app remembers it, and each export goes into its own subfolder named after the album, the export and the date.
+5. **Check**: Print & make checks links, print resolution, RAW previews, colour profiles, text outside the safe area and photos crossing the fold, and pops up only when something would print wrong.
+6. **Export**: connect the SSD and click the file you need (Printed sheets PDF, Spreads PDF, JPEG, or Pages PDF under Other files). The first time, choose an exports folder: Chrome does not allow saving straight into Desktop, Documents or Downloads, so make a folder inside one of them (for example `Album exports`). The app remembers it, and each export goes into its own subfolder named after the album, the export and the date.
 
 ### Good to know
 
-- **Colour**: exports are sRGB with an embedded sRGB profile by default, which is what most photo labs expect (switch to CMYK in Print & bind > Colour when a printer asks for it). TIFF masters in Adobe RGB or ProPhoto are flagged in preflight; export them in sRGB for accurate colour.
+- **Colour**: exports are sRGB with an embedded sRGB profile by default, which is what most photo labs expect (switch to CMYK in Book > Printing > Colour when a printer asks for it). TIFF masters in Adobe RGB or ProPhoto are flagged in preflight; export them in sRGB for accurate colour.
 - **If the SSD is renamed or photos are moved**: Links > Check links shows them as missing; Links > Relink missing and choose the new folder. Files are found by path first, then by name and fingerprint.
 - **Edited an original after import**: Links shows it as "changed since import"; Refresh changed rebuilds its proxy.
 - **Backups**: the dashboard's download button saves a `.album` file (layout, mapping, proxies). Import it on another Mac and relink the SSD folder once.
