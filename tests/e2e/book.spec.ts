@@ -29,8 +29,12 @@ test('book step asks for the design, then the paper, then a size that fits it', 
   await expect(readout).toContainText('Paper: A4, 21 × 29.7 cm');
   await expect(readout).toContainText('Uses 100% of the width and 100% of the height of the A4 sheet');
   await expect(page.locator('.paper-view svg')).toBeVisible();
-  // The paper type waits under Advanced
+  // The paper type waits behind Change, in place
   await expect(page.locator('.paper-type-line')).toContainText('Printed on');
+  await expect(page.getByRole('radiogroup', { name: 'Paper', exact: true })).toBeHidden();
+  await page.getByRole('button', { name: 'Change the paper type' }).click();
+  await expect(page.getByRole('radiogroup', { name: 'Paper', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Done with the paper type' }).click();
   await expect(page.getByRole('radiogroup', { name: 'Paper', exact: true })).toBeHidden();
   // The slider makes the book smaller; each step is applied when it is let go
   const slider = page.getByRole('slider', { name: 'Book size' });
@@ -106,16 +110,11 @@ test('a book set beyond the guided options shows a warning and a way back', asyn
   await page.getByRole('button', { name: 'Create album' }).click();
   await chooseBook(page, { kind: 'Zine from one sheet', paperSize: 'A4', size: '7.4 × 10.5 cm' });
   await expect(page.locator('.banner.warn')).toHaveCount(0);
-  // Advanced: an exact size that no zine on A4 can hold
-  await page.locator('details.book-advanced summary').click();
-  await page.getByRole('button', { name: 'Exact size, margins and bleed' }).click();
-  const dialog = page.locator('.dialog');
-  await dialog.getByLabel(/Page width/).fill('297');
-  await dialog.getByLabel(/Page width/).blur();
-  await dialog.getByLabel(/Page height/).fill('210');
-  await dialog.getByLabel(/Page height/).blur();
-  await dialog.locator('footer').getByRole('button', { name: 'Apply' }).click();
-  await expect(page.locator('.banner.warn')).toContainText(/do not fit on A4/);
+  // Printing: a print scale that no zine on A4 can hold
+  const scale = page.getByLabel('Print scale');
+  await scale.fill('150');
+  await scale.blur();
+  await expect(page.locator('.banner.warn')).toContainText(/do not fit on A4 printed at 150 %/);
   // Choosing a size from the step clears it
   await page.getByRole('radiogroup', { name: 'Page orientation' }).getByRole('radio', { name: 'Portrait' }).click();
   await page.getByRole('radiogroup', { name: 'Page size' }).getByRole('radio', { name: /^7.4 × 10.5 cm,/ }).click();

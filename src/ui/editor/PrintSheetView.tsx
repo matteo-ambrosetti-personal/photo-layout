@@ -10,6 +10,7 @@ import { locatePage, planFor } from '../../export/printExports';
 import type { ImpositionPlan, Side } from '../../export/imposition';
 import { innerLines, legendSvg, marksSvg } from '../../guide/sheetSvg';
 import type { Photo, Project } from '../../model/types';
+import { PageShiftPanel } from '../book/PageShift';
 import { FaceView } from './PageView';
 import { SheetView } from './SheetView';
 
@@ -74,7 +75,20 @@ function DiySheet({ project, photos, sheetIndex, width, height }: { project: Pro
       </div>
       <div className="psv-legend" dangerouslySetInnerHTML={{ __html: legendSvg(kinds) }} />
       <p className="faint small psv-note">Big numbers are book pages; the page you are editing is outlined. Click a page to edit it.</p>
+      {t.structure === 'zine-grid' && <ShiftDetails moved={Object.keys(project.production.pageShiftMm ?? {}).length} />}
     </div>
+  );
+}
+
+/** One-sheet zines: the page shift, folded away under the sheet until wanted. */
+function ShiftDetails({ moved }: { moved: number }) {
+  return (
+    <details className="psv-shift panel">
+      <summary>
+        Page shift <span className="faint small">{moved ? `${moved} ${moved > 1 ? 'pages' : 'page'} moved` : 'for pictures off-centre after folding'}</span>
+      </summary>
+      <PageShiftPanel />
+    </details>
   );
 }
 
@@ -130,10 +144,12 @@ function SideView({
               ...style,
               transform: s.rotation === 180 ? 'rotate(180deg)' : undefined,
             }}
-            title={`Page ${s.page}${s.rotation === 180 ? ' (printed upside down: it turns the right way up when folded)' : ''}`}
+            title={`Page ${s.page}${s.rotation === 180 ? ' (printed upside down: it turns the right way up when folded)' : ''}${s.nudgeMm ? `, moved ${Math.abs(s.nudgeMm)} mm` : ''}`}
             onClick={() => page && edit(page)}
           >
-            {page ? <FaceView project={project} photos={photos} map={map} face={{ kind: 'page', n: s.page }} widthPx={s.w * scale} /> : <div className="page-crop blank" style={{ width: s.w * scale, height: s.h * scale }} />}
+            <div className="psv-nudge" style={s.nudgeMm ? { transform: `translateX(${(s.rotation === 180 ? -1 : 1) * s.nudgeMm * scale}px)` } : undefined}>
+              {page ? <FaceView project={project} photos={photos} map={map} face={{ kind: 'page', n: s.page }} widthPx={s.w * scale} /> : <div className="page-crop blank" style={{ width: s.w * scale, height: s.h * scale }} />}
+            </div>
             <span
               className="psv-num"
               style={{

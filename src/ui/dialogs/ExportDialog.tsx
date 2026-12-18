@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpenCheck, Crosshair, FileImage, FileOutput, FileStack, FileText, FolderOpen, Package, Scissors, Table } from 'lucide-react';
+import { BookOpenCheck, Crosshair, FileImage, FileOutput, FileStack, FileText, FolderOpen, Package, Ruler, Scissors, Table } from 'lucide-react';
 import { isDiy } from '../../model/production';
 import { technique } from '../../model/techniques';
 import { Dialog, NumberField, ProgressBar, Seg } from '../components/common';
@@ -149,6 +149,9 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
         { value: 'imposed', icon: <BookOpenCheck size={18} />, title: 'Printed sheets PDF', text: 'Pages arranged on the printed sheets with crop and fold marks, creep and labels, plus print instructions and an assembly guide. Print at 100 %.' },
         { value: 'dummy', icon: <FileStack size={18} />, title: 'Folding dummy', text: 'The same sheets with big page numbers: print on plain paper, fold and check the order before printing photos.' },
         { value: 'templates', icon: <Crosshair size={18} />, title: 'Templates and duplex test', text: 'Punching or hole template for the binding, and a front/back alignment test for your printer.' },
+        ...(technique(project.production.techniqueId).structure === 'zine-grid'
+          ? [{ value: 'shift-test' as const, icon: <Ruler size={18} />, title: 'Page shift test sheet', text: 'The zine sheet with a frame and millimetre rulers on every page: print at 100 %, fold, and read how far each page is off centre.' }]
+          : []),
       ],
     });
   groups.push({
@@ -167,7 +170,7 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
       { value: 'archive', icon: <Package size={18} />, title: 'Project backup (.album)', text: 'Layout, mapping and proxies in one file, to back up or open on another Mac.' },
     ],
   });
-  const noRange = kind === 'archive' || kind === 'manifest' || kind === 'imposed' || kind === 'pages' || kind === 'dummy' || kind === 'templates';
+  const noRange = kind === 'archive' || kind === 'manifest' || kind === 'imposed' || kind === 'pages' || kind === 'dummy' || kind === 'templates' || kind === 'shift-test';
 
   const printKind = kind === 'pdf' || kind === 'jpeg';
   const hiRes = printKind || kind === 'imposed' || kind === 'pages';

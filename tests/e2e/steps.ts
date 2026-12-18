@@ -17,18 +17,11 @@ export async function importAndPickAll(page: Page, count = 4) {
   await expect(page.locator('.pcell.picked')).toHaveCount(count);
 }
 
-/** Open the Book step's Advanced section, where the paper type and every print setting are. */
-export async function openAdvanced(page: Page) {
-  const advanced = page.locator('details.book-advanced');
-  if (!(await advanced.evaluate((d: HTMLDetailsElement) => d.open))) await advanced.locator('summary').click();
-  await expect(advanced).toHaveAttribute('open', '');
-}
-
-/** Open every print setting (the production dialog) from the Book step's Advanced section. */
-export async function openProduction(page: Page) {
-  await goStep(page, 'Book');
-  await openAdvanced(page);
-  await page.getByRole('button', { name: 'All print settings' }).click();
+/** Open the paper type in the Book step's Paper section (it stays folded until wanted). */
+export async function openPaperType(page: Page) {
+  const change = page.getByRole('button', { name: 'Change the paper type' });
+  if (await change.count()) await change.click();
+  await expect(page.getByRole('radiogroup', { name: 'Paper', exact: true })).toBeVisible();
 }
 
 export interface BookPick {
@@ -38,7 +31,7 @@ export interface BookPick {
   option?: string;
   /** Paper size card, such as 'A4' or 'A3'. */
   paperSize?: string;
-  /** Paper type label (under Advanced), such as 'Office paper'. */
+  /** Paper type label, such as 'Office paper'. */
   paper?: string;
   orientation?: 'Portrait' | 'Landscape' | 'Square';
   /** Quick-pick size, such as '14.8 × 21 cm'. */
@@ -70,7 +63,7 @@ export async function chooseBook(page: Page, b: BookPick) {
     await expect(card).toHaveAttribute('aria-checked', 'true');
   }
   if (b.paper) {
-    await openAdvanced(page);
+    await openPaperType(page);
     const paper = page.getByRole('radiogroup', { name: 'Paper', exact: true }).getByRole('radio', { name: new RegExp(`^${escapeRe(b.paper)}`) });
     await paper.click();
     await expect(paper).toHaveAttribute('aria-checked', 'true');

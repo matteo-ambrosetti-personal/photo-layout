@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber } from 'pdf-lib';
 import { pickerMockScript, tiffBase64, writeFixtures } from './fixtures';
-import { chooseBook, goStep, importAndPickAll, openExport, openProduction } from './steps';
+import { chooseBook, goStep, importAndPickAll, openExport } from './steps';
 import { clickExport, readExported } from './exported';
 
 const hasPdftoppm = (() => {
@@ -78,6 +78,8 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
   // Printed sheets
   await exportKind(page, 'Printed sheets PDF');
   const sheets = await readExported(page, 'My album-sheets.pdf');
+  // Printed sheets ask the print dialog for actual size, never "fit to page"
+  expect(sheets.toString('latin1')).toContain('/ViewerPreferences << /PrintScaling /None >>');
   const doc = await PDFDocument.load(sheets);
   expect(doc.getPageCount()).toBe(4); // 2 sheets × 2 sides
   const p0 = doc.getPage(0);
@@ -110,7 +112,9 @@ test('saddle-stitched booklet: printed sheets, pages, dummy and templates', asyn
 
   // Pages PDF for an online printer
   await exportKind(page, 'Pages PDF');
-  const pages = await PDFDocument.load(await readExported(page, 'My album-pages.pdf'));
+  const pagesPdf = await readExported(page, 'My album-pages.pdf');
+  expect(pagesPdf.toString('latin1')).not.toContain('/PrintScaling');
+  const pages = await PDFDocument.load(pagesPdf);
   expect(pages.getPageCount()).toBe(8);
   const pg = pages.getPage(0);
   expect(Math.round((pg.getWidth() * 25.4) / 72)).toBe(148); // no bleed: the page is never trimmed
@@ -159,12 +163,11 @@ test('CMYK: load a printer profile, soft proof and export a CMYK PDF', async ({ 
   await expect(page.locator('.thumb')).toHaveCount(4);
   // put port.jpg (red top / blue bottom) on page 1
   await page.locator('.thumb[data-photo="port.jpg"]').dblclick();
-  await openProduction(page);
-  await page.getByRole('tab', { name: 'Colour' }).click();
+  // Colour sits in the Book step's Printing section and applies at once
+  await goStep(page, 'Book');
   await page.getByRole('radio', { name: 'CMYK (printer profile)' }).click();
   await page.getByLabel('CMYK profile file').setInputFiles('tests/fixtures/test-cmyk.icc');
   await expect(page.getByText('Album Studio test CMYK (synthetic)', { exact: true })).toBeVisible();
-  await page.locator('.dialog footer').getByRole('button', { name: 'Apply' }).click();
   await goStep(page, 'Layout');
 
   // soft proof swaps the displayed image for a converted one

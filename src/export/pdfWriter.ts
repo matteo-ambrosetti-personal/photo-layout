@@ -76,6 +76,8 @@ export interface PdfOptions {
   pdfx: 'x4' | 'x1a' | null;
   /** Deflate for 1-bit masks (injected so the writer stays dependency free). */
   deflate?: (data: Uint8Array) => Uint8Array;
+  /** Ask PDF viewers to print at actual size, never "fit to page" (printed sheets must not shrink). */
+  actualSize?: boolean;
 }
 
 const enc = new TextEncoder();
@@ -217,6 +219,7 @@ export class PdfWriter {
       catalogExtra = ` /Metadata ${meta} 0 R /OutputIntents [${intent} 0 R]`;
       infoExtra = x1a ? ' /GTS_PDFXVersion (PDF/X-1:2001) /GTS_PDFXConformance (PDF/X-1a:2001)' : ' /GTS_PDFXVersion (PDF/X-4)';
     }
+    if (this.opts.actualSize) catalogExtra += ' /ViewerPreferences << /PrintScaling /None >>';
     await this.obj(1, `<< /Type /Catalog /Pages 2 0 R${catalogExtra} >>`);
     const info = this.next++;
     await this.obj(info, `<< /Title ${pdfText(title)} /Creator (Album Studio) /Producer (Album Studio) /CreationDate (${stamp}) /ModDate (${stamp}) /Trapped /False${infoExtra} >>`);

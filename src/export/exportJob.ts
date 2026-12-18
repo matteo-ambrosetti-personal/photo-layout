@@ -14,7 +14,7 @@ import { bookPages } from '../model/bookPages';
 import { pdfOptions, runPrintExport } from './printExports';
 import { loadCmykSetup } from './cmyk/profiles';
 
-export type ExportKind = 'pdf' | 'jpeg' | 'proof' | 'manifest' | 'imposed' | 'pages' | 'dummy' | 'templates';
+export type ExportKind = 'pdf' | 'jpeg' | 'proof' | 'manifest' | 'imposed' | 'pages' | 'dummy' | 'templates' | 'shift-test';
 
 export interface ExportOptions {
   kind: ExportKind;
@@ -52,6 +52,7 @@ export const EXPORT_LABEL: Record<ExportKind, string> = {
   imposed: 'Printed sheets',
   dummy: 'Folding dummy',
   templates: 'Templates',
+  'shift-test': 'Page shift test',
   pages: 'Pages PDF',
   pdf: 'Spreads PDF',
   jpeg: 'JPEG',
@@ -146,7 +147,7 @@ export async function sourcesFor(sheet: Sheet, photos: Record<string, Photo>, pr
 const PT = 72 / 25.4;
 
 export async function runExport(project: Project, photos: Record<string, Photo>, opts: ExportOptions): Promise<ExportResult> {
-  if (opts.kind === 'imposed' || opts.kind === 'pages' || opts.kind === 'dummy' || opts.kind === 'templates') return runPrintExport(project, photos, { ...opts, kind: opts.kind });
+  if (opts.kind === 'imposed' || opts.kind === 'pages' || opts.kind === 'dummy' || opts.kind === 'templates' || opts.kind === 'shift-test') return runPrintExport(project, photos, { ...opts, kind: opts.kind });
   const base = safeName(project.name);
   if (opts.kind === 'manifest') {
     const out = await openOutput(`${base}-layout`, { folder: opts.folder, album: project.name, kind: 'manifest' });

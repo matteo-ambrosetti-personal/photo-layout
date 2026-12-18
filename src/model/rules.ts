@@ -585,7 +585,7 @@ export function bookProblem(project: Project): string | null {
   const prod = project.production;
   if (prod.techniqueId === 'lab') return null;
   const plan = impose({ pageCount: bookPages(project).pages.length, trimW: project.format.widthMm, trimH: project.format.heightMm, bleed: project.format.bleedMm, prod });
-  if (!plan.fits) return `The pages (${cm(project.format.widthMm)} × ${cm(project.format.heightMm)} cm) do not fit on ${prod.sheet.presetId ?? 'the chosen sheet'} with this technique.`;
+  if (!plan.fits) return `The pages (${cm(project.format.widthMm)} × ${cm(project.format.heightMm)} cm) do not fit on ${prod.sheet.presetId ?? 'the chosen sheet'}${prod.scale !== 1 ? ` printed at ${Math.round(prod.scale * 100)} %` : ''} with this technique.`;
   const p = paperProblem(prod.paper, technique(prod.techniqueId));
   if (p) return `${prod.paper.name} ${p}.`;
   return null;

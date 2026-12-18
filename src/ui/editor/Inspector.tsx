@@ -18,6 +18,8 @@ import { KIND_LABEL } from '../../imaging/kinds';
 import { printRef } from '../../files/linker';
 import { activePages, activeRegion, bookPages, isUnprinted } from '../../model/bookPages';
 import { isDiy } from '../../model/production';
+import { technique } from '../../model/techniques';
+import { PageShiftField } from '../book/PageShift';
 import { locatePage, planFor } from '../../export/printExports';
 import { innerLines, sideSvg } from '../../guide/sheetSvg';
 import { navigate } from '../App';
@@ -89,6 +91,7 @@ function WherePrinted({ sheetIndex, regionId }: { sheetIndex: number; regionId: 
     return side ? sideSvg(plan, side, { width, showFoldLines: true, lines: innerLines(plan, s.sheet, s.back), highlight: s.pages }) : '';
   };
   const open = () => setLayoutView('sheet');
+  const shift = technique(project.production.techniqueId).structure === 'zine-grid' && pages.length > 0 ? <PageShiftField pages={pages} /> : null;
   if (spots.length === 1) {
     const s = spots[0];
     return (
@@ -100,6 +103,7 @@ function WherePrinted({ sheetIndex, regionId }: { sheetIndex: number; regionId: 
           </strong>
         </div>
         <button className="where-art" title="See the printed sheet with your photos" onClick={open} dangerouslySetInnerHTML={{ __html: art(s, 236) }} />
+        {shift}
       </div>
     );
   }
@@ -119,6 +123,7 @@ function WherePrinted({ sheetIndex, regionId }: { sheetIndex: number; regionId: 
           </figure>
         ))}
       </div>
+      {shift}
     </div>
   );
 }
