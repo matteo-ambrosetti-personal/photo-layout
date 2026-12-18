@@ -9,6 +9,8 @@ import { ExportDialog } from './ExportDialog';
 import { AutofillDialog } from './AutofillDialog';
 import { ProductionDialog } from './ProductionDialog';
 import { PaletteDialog } from './PaletteDialog';
+import { DuplicatesDialog } from './DuplicatesDialog';
+import { FolderBrowser } from './FolderBrowser';
 
 export function Dialogs() {
   const dialog = useUI((s) => s.dialog);
@@ -34,6 +36,10 @@ export function Dialogs() {
       return <ProductionDialog onClose={close} />;
     case 'palette':
       return <PaletteDialog onClose={close} />;
+    case 'duplicates':
+      return <DuplicatesDialog onClose={close} />;
+    case 'folders':
+      return <FolderBrowser onClose={close} />;
     default:
       return null;
   }

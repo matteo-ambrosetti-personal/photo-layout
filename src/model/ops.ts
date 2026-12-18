@@ -346,6 +346,13 @@ export function removePhotoEverywhere(project: Project, photoId: Id): void {
   });
 }
 
+/** Points every placement of one photo at another (when extra copies of the same file are merged). */
+export function replacePhotoEverywhere(project: Project, from: Id, to: Id): void {
+  forEachPlacement(project, (p) => {
+    if (p.photoId === from) p.photoId = to;
+  });
+}
+
 /**
  * Adds pages at the end, or removes trailing pages that are empty, until the album has
  * `pages` book pages. Returns how many sheets over the target were kept because they hold photos or text.

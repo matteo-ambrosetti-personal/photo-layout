@@ -13,7 +13,7 @@ export type TraySort = 'date' | 'name' | 'imported';
 /** Layout step: edit pages, see the printed sheet, or leaf through the finished book. */
 export type LayoutView = 'design' | 'sheet' | 'book';
 
-export type DialogName = null | 'import' | 'links' | 'export' | 'preflight' | 'format' | 'autofill' | 'shortcuts' | 'saveLayout' | 'production' | 'palette';
+export type DialogName = null | 'import' | 'links' | 'export' | 'preflight' | 'format' | 'autofill' | 'shortcuts' | 'saveLayout' | 'production' | 'palette' | 'duplicates' | 'folders';
 
 interface UIState {
   sheetIndex: number;
@@ -51,6 +51,9 @@ interface UIState {
   /** The file the export dialog opens on (set by the Print step's cards). */
   exportKind: ExportKind | 'archive' | null;
   openExport(kind: ExportKind | 'archive'): void;
+  /** The linked folder the folder browser opens in (null: the list of folders). */
+  folderToOpen: Id | null;
+  openFolders(folderId?: Id | null): void;
   toast: { id: number; text: string; tone: 'info' | 'error' | 'success' } | null;
   setSheet(i: number): void;
   select(s: Selection): void;
@@ -68,7 +71,7 @@ interface UIState {
 let toastId = 0;
 
 /** Per-browser view preferences; storage can be missing or blocked, so every access is guarded. */
-function readPref<T extends string | number>(key: string, fallback: T, ok: (v: string) => boolean): T {
+export function readPref<T extends string | number>(key: string, fallback: T, ok: (v: string) => boolean): T {
   try {
     const v = localStorage.getItem(`album-studio:${key}`);
     if (v !== null && ok(v)) return (typeof fallback === 'number' ? Number(v) : v) as T;
@@ -77,7 +80,7 @@ function readPref<T extends string | number>(key: string, fallback: T, ok: (v: s
   }
   return fallback;
 }
-function writePref(key: string, v: string | number) {
+export function writePref(key: string, v: string | number) {
   try {
     localStorage.setItem(`album-studio:${key}`, String(v));
   } catch {
@@ -129,6 +132,7 @@ export const useUI = create<UIState>((set) => ({
   traySearch: '',
   dialog: null,
   exportKind: null,
+  folderToOpen: null,
   toast: null,
   setSheet: (i) => set({ sheetIndex: i, selection: { type: 'none' }, cropFrameId: null }),
   select: (s) => set((st) => ({ selection: s, cropFrameId: s.type === 'frame' && s.frameId === st.cropFrameId ? st.cropFrameId : null })),
@@ -140,6 +144,7 @@ export const useUI = create<UIState>((set) => ({
   setTraySearch: (s) => set({ traySearch: s }),
   openDialog: (d) => set({ dialog: d, exportKind: null }),
   openExport: (kind) => set({ dialog: 'export', exportKind: kind }),
+  openFolders: (folderId = null) => set({ dialog: 'folders', folderToOpen: folderId }),
   notify: (text, tone = 'info') => set({ toast: { id: ++toastId, text, tone } }),
   reset: () => set({ sheetIndex: 0, selection: { type: 'none' }, cropFrameId: null, layoutEdit: false, layoutView: 'design', traySelection: [], dialog: null, photoFocus: null, photosFilter: 'all', trayFilter: 'picked' }),
 }));

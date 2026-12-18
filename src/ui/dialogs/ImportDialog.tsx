@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import { FolderPlus, Files, ImageDown, ImagePlus, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FolderOpen, FolderPlus, Files, ImageDown, ImagePlus, RefreshCw, Unlink } from 'lucide-react';
 import { Dialog, ProgressBar, Seg } from '../components/common';
 import { getFolders, pickFiles, supportsFolderAccess, UserCancelled } from '../../files/fsAccess';
-import { importFileHandles, importFolder, importLooseFiles, pickFolderAndImport, useImportJob } from './importActions';
+import { importFileHandles, importFolder, importLooseFiles, pickFolderAndImport, proxiesToRemake, remakeProxies, unlinkFolder, useImportJob } from './importActions';
 import { useUI } from '../../store/uiStore';
 import { useProjectStore } from '../../store/projectStore';
 import type { LinkedFolder } from '../../model/types';
 
 export function ImportDialog({ onClose }: { onClose(): void }) {
   const notify = useUI((s) => s.notify);
+  const openFolders = useUI((s) => s.openFolders);
+  const photos = useProjectStore((s) => s.photos);
   const job = useImportJob();
   const project = useProjectStore((s) => s.project)!;
   const [recursive, setRecursive] = useState(true);
@@ -29,17 +31,19 @@ export function ImportDialog({ onClose }: { onClose(): void }) {
   };
 
   const proxyEdge = project.settings.proxyLongEdge;
+  const sizeName = proxyEdge <= 1200 ? 'Small' : proxyEdge <= 1600 ? 'Standard' : 'Large';
+  const toRemake = useMemo(() => proxiesToRemake(Object.values(photos), proxyEdge), [photos, proxyEdge]);
   return (
     <Dialog title="Add photos" icon={<ImagePlus size={18} />} onClose={onClose} footer={<button className="btn" onClick={onClose}>{job.running ? 'Continue in background' : 'Close'}</button>}>
       <p className="muted" style={{ margin: 0 }}>
-        The app reads your photos where they are (for example on the SSD), keeps a small proxy of each one for layout, and remembers exactly where the original is for printing. Originals are never copied or changed.
+        The app reads your photos where they are (for example on the SSD), keeps a small preview copy of each one for layout, and remembers exactly where the original is for printing. Originals are never copied or changed.
       </p>
       <div className="row wrap">
-        <span className="small muted">Proxy size</span>
+        <span className="small muted">Preview copies for new imports</span>
         <Seg
           value={String(proxyEdge)}
           onChange={(v) => useProjectStore.getState().update((d) => void (d.settings.proxyLongEdge = Number(v)), { history: false })}
-          label="Proxy size"
+          label="Preview copies for new imports"
           options={[
             { value: '1200', label: 'Small', title: '1200 px, about 150 KB each' },
             { value: '1600', label: 'Standard', title: '1600 px, about 250 KB each' },
@@ -49,6 +53,16 @@ export function ImportDialog({ onClose }: { onClose(): void }) {
         <label className="row small" style={{ marginLeft: 'auto' }}>
           <input type="checkbox" checked={recursive} onChange={(e) => setRecursive(e.target.checked)} /> Include subfolders
         </label>
+      </div>
+      <div className="row wrap proxy-note">
+        <span className="faint small grow">
+          Photos imported from now on get {sizeName.toLowerCase()} preview copies ({proxyEdge} px on the long side). Photos already in the album keep theirs. Printing always uses the originals, so this only changes how sharp photos look in the app.
+        </span>
+        {toRemake.length > 0 && (
+          <button className="btn sm" disabled={job.running} onClick={guard(() => remakeProxies(toRemake))} title="Make the preview copies of the photos already in the album again, at this size, from the files on your drive">
+            <RefreshCw size={13} /> Remake existing copies at this size ({toRemake.length})
+          </button>
+        )}
       </div>
 
       <div className="col">
@@ -71,8 +85,21 @@ export function ImportDialog({ onClose }: { onClose(): void }) {
           {folders.map((f) => (
             <div key={f.id} className="row card" style={{ padding: '6px 10px' }}>
               <span className="grow ellipsis">{f.name}</span>
-              <button className="btn sm" disabled={job.running} onClick={guard(() => importFolder(f, recursive))} title="Import photos from this folder that are not in the album yet">
-                <RefreshCw size={13} /> Import new photos
+              <button className="btn sm" onClick={() => openFolders(f.id)} title="See the photos in this folder and choose which ones to import">
+                <FolderOpen size={13} /> Open
+              </button>
+              <button className="btn sm" disabled={job.running} onClick={guard(() => importFolder(f, recursive))} title={`Import the photos from this folder that are not in the album yet, with ${sizeName.toLowerCase()} preview copies (${proxyEdge} px)`}>
+                <RefreshCw size={13} /> Import new ({sizeName.toLowerCase()} previews)
+              </button>
+              <button
+                className="btn sm ghost"
+                aria-label={`Remove the link to ${f.name}`}
+                title="Remove this link (the folder and its photos are not touched)"
+                onClick={guard(async () => {
+                  if (await unlinkFolder(f)) setFolders(await getFolders());
+                })}
+              >
+                <Unlink size={13} /> Remove link
               </button>
             </div>
           ))}
@@ -81,7 +108,10 @@ export function ImportDialog({ onClose }: { onClose(): void }) {
 
       {job.running && (
         <div className="col card">
-          <span className="small">{job.label}</span>
+          <span className="small">
+            {job.label}
+            {job.queued > 0 && <span className="faint"> · {job.queued} more waiting</span>}
+          </span>
           {job.progress && (
             <>
               <ProgressBar value={job.progress.done / Math.max(1, job.progress.total)} />
