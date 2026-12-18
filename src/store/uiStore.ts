@@ -22,9 +22,12 @@ interface UIState {
   layoutEdit: boolean;
   layoutView: LayoutView;
   setLayoutView(v: LayoutView): void;
-  /** Show the advanced tools (frames by hand, text, margins, adjustments). Remembered per browser. */
-  advanced: boolean;
-  setAdvanced(v: boolean): void;
+  /** Where a background change applies. Remembered per browser. */
+  backgroundScope: SpacingScope;
+  setBackgroundScope(v: SpacingScope): void;
+  /** The finished book, full screen. */
+  preview: boolean;
+  setPreview(v: boolean): void;
   /** Where a margin or gap change applies. Remembered per browser. */
   spacingScope: SpacingScope;
   setSpacingScope(v: SpacingScope): void;
@@ -95,11 +98,13 @@ export const useUI = create<UIState>((set) => ({
   layoutEdit: false,
   layoutView: 'design',
   setLayoutView: (v) => set({ layoutView: v, cropFrameId: null, layoutEdit: false }),
-  advanced: readPref<string>('advanced', 'off', (v) => v === 'on' || v === 'off') === 'on',
-  setAdvanced: (v) => {
-    writePref('advanced', v ? 'on' : 'off');
-    set(v ? { advanced: true } : { advanced: false, layoutEdit: false });
+  backgroundScope: readPref<SpacingScope>('backgroundScope', 'page', (v) => v === 'page' || v === 'sheet' || v === 'book'),
+  setBackgroundScope: (v) => {
+    writePref('backgroundScope', v);
+    set({ backgroundScope: v });
   },
+  preview: false,
+  setPreview: (v) => set({ preview: v }),
   spacingScope: readPref<SpacingScope>('spacingScope', 'book', (v) => v === 'page' || v === 'sheet' || v === 'book'),
   setSpacingScope: (v) => {
     writePref('spacingScope', v);
@@ -146,5 +151,5 @@ export const useUI = create<UIState>((set) => ({
   openExport: (kind) => set({ dialog: 'export', exportKind: kind }),
   openFolders: (folderId = null) => set({ dialog: 'folders', folderToOpen: folderId }),
   notify: (text, tone = 'info') => set({ toast: { id: ++toastId, text, tone } }),
-  reset: () => set({ sheetIndex: 0, selection: { type: 'none' }, cropFrameId: null, layoutEdit: false, layoutView: 'design', traySelection: [], dialog: null, photoFocus: null, photosFilter: 'all', trayFilter: 'picked' }),
+  reset: () => set({ sheetIndex: 0, selection: { type: 'none' }, cropFrameId: null, layoutEdit: false, layoutView: 'design', preview: false, traySelection: [], dialog: null, photoFocus: null, photosFilter: 'all', trayFilter: 'picked' }),
 }));

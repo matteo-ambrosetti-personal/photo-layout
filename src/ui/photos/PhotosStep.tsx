@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Check, ChevronLeft, ChevronRight, Copy, FolderOpen, GalleryHorizontal, Grid3x3, ImagePlus, Plus, Search, Trash2, X } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
@@ -10,6 +10,7 @@ import { navigate } from '../App';
 import { stepPath } from '../project/steps';
 import { useSeen } from '../components/useSeen';
 import { findDuplicates } from '../../files/dedupe';
+import { Splitter, usePanelSize } from '../components/Splitter';
 
 type Order = (a: Photo, b: Photo) => number;
 const ORDER: Record<'date' | 'name' | 'imported', Order> = {
@@ -52,6 +53,8 @@ export async function setPicked(ids: Id[], on: boolean): Promise<void> {
 }
 
 export function PhotosStep() {
+  const body = useRef<HTMLDivElement>(null);
+  const [loupeW, setLoupeW] = usePanelSize('loupeW', 240, 640);
   const project = useProjectStore((s) => s.project)!;
   const photos = useProjectStore((s) => s.photos);
   const linkStatus = useProjectStore((s) => s.linkStatus);
@@ -310,7 +313,7 @@ export function PhotosStep() {
           </div>
         </div>
       ) : photosView === 'grid' ? (
-        <div className="photos-body grid">
+        <div ref={body} className="photos-body grid" style={loupeW === null ? undefined : ({ '--loupe-w': `${loupeW}px` } as CSSProperties)}>
           <div className="photos-grid" ref={gridRef} aria-label="Photos">
             {list.map((p) => (
               <PhotoCell key={p.id} photo={p} picked={isPicked(p, usage)} uses={usage.get(p.id) ?? 0} focused={p.id === focusId} selected={sel.has(p.id)} status={linkStatus[p.id]} onSelect={clickCell} onToggle={toggle} onOpen={open} onRemove={removeId} />
@@ -322,6 +325,7 @@ export function PhotosStep() {
           ) : (
             <aside className="loupe" />
           )}
+          <Splitter label="Preview width" axis="x" grow={-1} panel=".loupe" container={body} size={loupeW} min={240} max={640} onSize={setLoupeW} style={{ right: 'calc(var(--loupe-w) - 4px)', top: 0, bottom: 0 }} />
         </div>
       ) : (
         <div className="photos-body film">

@@ -211,7 +211,7 @@ test('layouts, text, autofill, cover, reorder and archive round trip', async ({ 
   await expect(page.locator('.canvas-stage .frame')).toHaveCount(6);
 
   // Add a text box and edit it (always on the toolbar, no advanced tools needed)
-  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await page.getByRole('button', { name: 'Add text', exact: true }).click();
   await page.getByLabel('Text', { exact: true }).fill('Iceland 2026');
   await expect(page.locator('.canvas-stage .textbox')).toContainText('Iceland 2026');
 

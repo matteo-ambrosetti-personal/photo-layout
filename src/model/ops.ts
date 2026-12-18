@@ -142,6 +142,23 @@ export function setSpacing(project: Project, at: { sheetIndex: number; regionId:
   for (const [s, r, i] of touched) reflowRegion(project.format, s, r, customs, layoutCtx(project, i, r, map));
 }
 
+/**
+ * Changes the background of one page with `fn`, then gives the same background to both pages of
+ * the sheet or to every page of the book (every cover side, on the cover), as `scope` says.
+ */
+export function setBackground(project: Project, at: { sheetIndex: number; regionId: Id }, scope: SpacingScope, fn: (r: Region) => void): void {
+  const sheet = project.sheets[at.sheetIndex];
+  const region = sheet?.regions.find((r) => r.id === at.regionId);
+  if (!sheet || !region) return;
+  fn(region);
+  const targets = scope === 'page' ? [] : scope === 'sheet' ? sheet.regions : project.sheets.filter((s) => s.kind === sheet.kind).flatMap((s) => s.regions);
+  for (const r of targets) {
+    if (r === region) continue;
+    r.background = region.background;
+    r.fill = region.fill ? { ...region.fill } : null;
+  }
+}
+
 /** A copy of a text, line or box on the same page, a little lower and to the right; returns its id. */
 export function duplicateItem(project: Project, sheetIndex: number, regionId: Id, kind: 'text' | 'shape', id: Id): Id | null {
   const sheet = project.sheets[sheetIndex];

@@ -27,7 +27,7 @@ test('a text is sized and centred from the panel, prints where it shows, and mov
   page.on('pageerror', (e) => errors.push(e.message));
   await newAlbumOnLayout(page);
 
-  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await page.getByRole('button', { name: 'Add text', exact: true }).click();
   const box = page.locator('.canvas-stage .textbox');
   await expect(box).toHaveCount(1);
   await page.getByLabel('Text', { exact: true }).fill('HOH');
@@ -130,14 +130,14 @@ test('a line is placed by its ends and kept in order with boxes', async ({ page 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await newAlbumOnLayout(page);
-  await page.getByRole('button', { name: 'Line', exact: true }).click();
+  await page.getByRole('button', { name: 'Add line', exact: true }).click();
   await type(page, 'Start X', 20);
   await type(page, 'Start Y', 30);
   await type(page, 'End X', 50);
   await type(page, 'End Y', 70);
   await expect(page.locator('.inspector')).toContainText('Length 50 mm');
   // Bring forward and send backward swap it with a box.
-  await page.getByRole('button', { name: 'Box', exact: true }).click();
+  await page.getByRole('button', { name: 'Add box', exact: true }).click();
   const shapes = page.locator('.canvas-stage svg.shape');
   await expect(shapes).toHaveCount(2);
   await expect(shapes.nth(1)).toHaveAttribute('data-kind', 'box');

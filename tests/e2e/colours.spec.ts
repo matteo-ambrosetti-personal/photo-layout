@@ -33,7 +33,7 @@ test('album colours: a preset, one click on a line, colours from the photos, a s
   await expect(albumList(page).getByRole('listitem').first()).toHaveAttribute('aria-label', '#03045e');
 
   // One click gives a line an album colour; undo takes it back.
-  await page.getByRole('button', { name: 'Line', exact: true }).click();
+  await page.getByRole('button', { name: 'Add line', exact: true }).click();
   const line = page.locator('.canvas-stage svg.shape[data-kind="line"] line').first();
   const before = await line.getAttribute('stroke');
   await field(page, 'Line colour').getByRole('group', { name: 'Album colours' }).getByRole('button', { name: '#0077b6' }).click();

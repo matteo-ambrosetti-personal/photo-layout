@@ -31,13 +31,24 @@ test('layout views: design, printed sheet and finished book for a booklet', asyn
   await expect(page.locator('.where-printed')).toContainText('Page 3 prints on sheet 2 of 2, front');
   await page.getByLabel('Region').selectOption({ label: 'Left page' });
 
-  // Basic tools only until Advanced is on; margin and gap are always there.
-  await expect(page.getByRole('button', { name: 'Edit frames' })).toHaveCount(0);
+  // Margin and gap are always there; frames by hand sit with the page layout, and a bar on the canvas says what to do
   await expect(page.getByRole('slider', { name: 'Margin' })).toBeVisible();
   await expect(page.getByRole('radiogroup', { name: 'Apply margin and gap to' })).toBeVisible();
-  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Edit frames' })).toBeVisible();
-  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  const toolbar = page.locator('.canvas-toolbar');
+  const barBox = await toolbar.boundingBox();
+  const byHand = page.getByRole('button', { name: 'Change frames by hand' });
+  await byHand.click();
+  await expect(byHand).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.canvas-bar')).toContainText('Drag frames to move them');
+  await expect(page.locator('.canvas-bar').getByRole('button', { name: 'Add frame' })).toBeVisible();
+  await page.locator('.canvas-bar').getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('.canvas-bar')).toHaveCount(0);
+  // the toolbar keeps its place and size whatever is switched on
+  await page.getByRole('button', { name: 'Paper', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle guides' }).click();
+  expect(await toolbar.boundingBox()).toEqual(barBox);
+  await page.getByRole('button', { name: 'Paper', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle guides' }).click();
 
   // Print sheet: front and back of sheet 1 with the photos, page 2 outlined where it is
   const views = page.getByRole('radiogroup', { name: 'View' });

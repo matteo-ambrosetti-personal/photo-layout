@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, Minus, Plus, SlidersHorizontal } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { useUI } from '../../store/uiStore';
@@ -43,6 +43,7 @@ import { stepPath } from '../project/steps';
 import { finishedSvg, pageAnatomySvg, paperSvg, paperViewSvg, scaleSvg, type AnatomyPart } from './bookArt';
 import { PaperDetails, PrintSettings, type Part } from './PrintSettings';
 import { SizeSettings } from './SizeSettings';
+import { Splitter, usePanelSize } from '../components/Splitter';
 
 const A4 = sheetOf(PRINTER_PAPERS[0]);
 
@@ -94,6 +95,8 @@ function pieceWord(id: TechniqueId, n: number): string {
  * sheet. Every choice is applied at once and only sizes that print are offered.
  */
 export function BookStep() {
+  const box = useRef<HTMLDivElement>(null);
+  const [previewW, setPreviewW] = usePanelSize('bookPreviewW', 280, 640);
   const project = useProjectStore((s) => s.project)!;
   const customs = useProjectStore((s) => s.customLayouts);
   const notify = useUI((s) => s.notify);
@@ -285,7 +288,7 @@ export function BookStep() {
   );
 
   return (
-    <div className="book-step">
+    <div ref={box} className="book-step" style={previewW === null ? undefined : ({ '--preview-w': `${previewW}px` } as CSSProperties)}>
       <div className="book-choices">
         {problem && (
           <div className="banner warn" role="alert">
@@ -718,6 +721,7 @@ export function BookStep() {
           </p>
         </section>
       </aside>
+      <Splitter label="Preview width" axis="x" grow={-1} panel=".book-preview" container={box} size={previewW} min={280} max={640} onSize={setPreviewW} style={{ right: 'calc(var(--preview-w) - 4px)', top: 0, bottom: 0 }} />
     </div>
   );
 }
