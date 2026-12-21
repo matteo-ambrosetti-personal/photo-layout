@@ -228,3 +228,31 @@ export function withFrame(c: PageContent, index: number, patch: Partial<PhotoFra
 
 /** Puts a photo in a frame, whole and centred. A photo that ran across leaves both pages. */
 export const withPhoto = (c: PageContent, photo: string | null, index = 0): PageContent => ({ ...withFrame(c, index, { ...emptyFrame(photo), fit: c.frames[index]?.fit ?? 'cover' }), across: photo || c.across !== index ? c.across : null });
+
+/** Whether a page is one half of a photo that runs across two. */
+export const inPair = (doc: BookDoc, page: number): boolean => page > 0 && (isCovered(doc, page) || runsAcross(contentOf(doc, page)));
+
+/**
+ * Takes a page out and puts it back at another place; the pages between move up by one. Two pages
+ * under one photo stay facing each other: the others move round them, and moving either of the two
+ * trades the whole opening with the one at the new place.
+ */
+export function movePage(doc: BookDoc, from: number, to: number): BookDoc {
+  if (from === to || Math.min(from, to) < 1 || Math.max(from, to) > doc.count) return doc;
+  const pages = [...doc.pages];
+  if (inPair(doc, from)) {
+    const opening = (p: number) => spreadsOf(doc.count).find((s) => s.includes(p))!;
+    const [a, b] = [opening(from), opening(to)];
+    if (a[1] === b[1]) return doc;
+    for (const k of [0, 1]) [pages[a[k] - 1], pages[b[k] - 1]] = [doc.pages[b[k] - 1], doc.pages[a[k] - 1]];
+    return { ...doc, pages };
+  }
+  const free = Array.from({ length: doc.count }, (_, i) => i + 1).filter((p) => !inPair(doc, p));
+  // Dropped on a pair: as near to it as there is a place on the way.
+  const places = free.filter((p) => (to > from ? p <= to : p >= to));
+  const end = to > from ? places[places.length - 1] : places[0];
+  const order = free.filter((p) => p !== from);
+  order.splice(free.indexOf(end), 0, from);
+  free.forEach((p, i) => (pages[p - 1] = doc.pages[order[i] - 1]));
+  return end === from ? doc : { ...doc, pages };
+}

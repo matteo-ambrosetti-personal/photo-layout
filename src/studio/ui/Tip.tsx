@@ -23,7 +23,7 @@ export function Tips() {
       setShown(null);
     };
     const show = (e: Event) => {
-      if (e instanceof PointerEvent && e.pointerType === 'touch') return;
+      if (e instanceof PointerEvent && (e.pointerType === 'touch' || e.buttons)) return;
       const el = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-tip]') : null;
       if (el === on) return;
       hide();

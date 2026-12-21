@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { zine } from '../../books/zine/kind';
-import { contentOf, emptyPage, fillEmpty, fitPages, isCovered, newDoc, ownerOf, PAPERS, planOf, sheetSize, spreadsOf, upgrade, usedPhotos, withPhoto } from '../../src/studio/book';
+import { contentOf, emptyPage, fillEmpty, fitPages, isCovered, movePage, newDoc, ownerOf, PAPERS, planOf, sheetSize, spreadsOf, upgrade, usedPhotos, withPhoto } from '../../src/studio/book';
 import { COVER_STYLES } from '../../src/studio/coverArt';
 import { COUNTS, framesIn, gapsIn, hasGaps, LAYOUTS, placesIn } from '../../src/studio/layouts';
 import { pageArt } from '../../src/studio/pageArt';
@@ -268,6 +268,32 @@ describe('page art', () => {
     expect(at({ place: 'over' }).photos[0].clip).toEqual(plain);
     expect(at({ place: 'over', align: 'right' }).texts[0]).toMatchObject({ align: 'right', color: '#ffffff' });
     expect(at({ background: '#111111' }).texts[0].color).toBe('#ffffff');
+  });
+});
+
+describe('moving pages', () => {
+  const book = () => {
+    const doc = docWith('mini-8');
+    doc.pages = doc.pages.map((_, i) => withPhoto(emptyPage({ text: `t${i + 1}` }), String(i + 1)));
+    return doc;
+  };
+  const order = (d: BookDoc) => d.pages.map((p) => photosOf(p)[0]).join('');
+
+  it('puts the page at its new place, with its words, and the others close up', () => {
+    expect(order(movePage(book(), 2, 5))).toBe('13452678');
+    expect(order(movePage(book(), 7, 3))).toBe('12734568');
+    expect(order(movePage(book(), 1, 8))).toBe('23456781');
+    expect(movePage(book(), 2, 5).pages[4].text).toBe('t2');
+    expect(order(movePage(book(), 3, 9))).toBe('12345678');
+  });
+
+  it('keeps the two pages under one photo together', () => {
+    const doc = book();
+    doc.pages[3] = { ...doc.pages[3], across: 0 };
+    // The others move round them.
+    expect(order(movePage(doc, 2, 7))).toBe('13645728');
+    // Taking hold of either one trades the whole opening.
+    expect(order(movePage(doc, 5, 2))).toBe('14523678');
   });
 });
 

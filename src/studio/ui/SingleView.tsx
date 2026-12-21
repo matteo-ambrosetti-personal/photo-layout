@@ -1,11 +1,12 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useEffect, useId, useRef, type CSSProperties, type PointerEvent } from 'react';
-import { contentOf, isCover, ownerOf, partnerOf } from '../book';
+import { useEffect, useId, useRef, useState, type DragEvent, type CSSProperties, type PointerEvent } from 'react';
+import { contentOf, inPair, isCover, ownerOf, partnerOf } from '../book';
 import { frameAt, pageArt } from '../pageArt';
 import { measurer, usePlan, useStudio, useStudioState } from './context';
 import { IconButton } from './controls';
-import { pageName } from './Flatplan';
+import { DRAG_ORDER, dragOrder, pageName } from './Flatplan';
 import { PageArtView } from './PageArtView';
+import { tip } from './Tip';
 import { PagePanel } from './PagePanel';
 
 /** One page at a time: the page itself, every page in a bar below, and all its settings beside it. */
@@ -20,8 +21,10 @@ export function SingleView() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select, dialog, .rail')) return;
-      if (e.key === 'ArrowRight') go(at + 1);
-      if (e.key === 'ArrowLeft') go(at - 1);
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      if (e.shiftKey && page) studio.movePage(page, page + step);
+      else go(at + step);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -30,15 +33,15 @@ export function SingleView() {
   return (
     <>
       <main>
-        <section className="stage-view" aria-label="Single page">
+        <section className="stage-view is-single" aria-label="Single page">
+          <h2 className="stage-name" aria-live="polite">
+            {pageName(page, count)}
+          </h2>
           <div className="stage-row">
             <IconButton icon={ChevronLeft} label="Previous page" disabled={at <= 0} onClick={() => go(at - 1)} />
             <PageStage page={page} />
             <IconButton icon={ChevronRight} label="Next page" disabled={at >= pages.length - 1} onClick={() => go(at + 1)} />
           </div>
-          <h2 className="stage-name" aria-live="polite">
-            {pageName(page, count)}
-          </h2>
         </section>
       </main>
       <PageBar pages={pages} page={page} />
@@ -121,13 +124,35 @@ function PageStage({ page }: { page: number }) {
   );
 }
 
-/** Every page in reading order. */
+/** Every page in reading order. Dragging one moves it; a page under a photo that runs across takes its neighbour along. */
 function PageBar({ pages, page }: { pages: number[]; page: number }) {
   const studio = useStudio();
   const plan = usePlan();
   const doc = useStudioState((s) => s.doc);
   const id = useId();
   const current = useRef<HTMLButtonElement>(null);
+  const [dragged, setDragged] = useState<number | null>(null);
+  const [drop, setDrop] = useState<{ page: number; side: 'before' | 'after' | 'on' } | null>(null);
+  const onOver = (e: DragEvent<HTMLElement>, p: number) => {
+    if (!dragged || !p || !e.dataTransfer.types.includes(DRAG_ORDER)) return;
+    e.preventDefault();
+    const b = e.currentTarget.getBoundingClientRect();
+    const side = inPair(doc, dragged) ? 'on' : e.clientX < b.x + b.width / 2 ? 'before' : 'after';
+    if (drop?.page !== p || drop.side !== side) setDrop({ page: p, side });
+  };
+  const onDrop = (e: DragEvent) => {
+    if (!dragged || !drop) return;
+    e.preventDefault();
+    const { page: p, side } = drop;
+    // Once the page is taken out, the ones after it stand one place earlier.
+    const to = side === 'on' ? p : side === 'before' ? (dragged < p ? p - 1 : p) : dragged > p ? p + 1 : p;
+    studio.movePage(dragged, to);
+    end();
+  };
+  const end = () => {
+    setDragged(null);
+    setDrop(null);
+  };
   useEffect(() => {
     current.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [page]);
@@ -137,8 +162,16 @@ function PageBar({ pages, page }: { pages: number[]; page: number }) {
         {pages.map((p) => {
           const size = p === 0 ? plan.sheet : plan.page;
           return (
-            <li key={p}>
-              <button type="button" ref={p === page ? current : undefined} aria-label={pageName(p, doc.count)} aria-current={p === page ? 'page' : undefined} onClick={() => studio.select(p)}>
+            <li key={p} className={drop?.page === p ? `is-${drop.side}` : dragged === p ? 'is-dragged' : undefined} onDragOver={(e) => onOver(e, p)} onDrop={onDrop}>
+              <button type="button" ref={p === page ? current : undefined} aria-label={pageName(p, doc.count)} aria-current={p === page ? 'page' : undefined} draggable={p > 0}
+                onDragStart={(e) => {
+                  dragOrder(e, p);
+                  setDragged(p);
+                }}
+                onDragEnd={end}
+                onClick={() => studio.select(p)}
+                {...tip(pageName(p, doc.count), p ? 'Drag to move it. Shift and an arrow key do the same.' : undefined)}
+              >
                 <svg viewBox={`0 0 ${size.w} ${size.h}`} style={{ aspectRatio: size.w / size.h }} aria-hidden>
                   <PageArtView doc={doc} page={p} size={size} id={`${id}-${p}`} />
                 </svg>

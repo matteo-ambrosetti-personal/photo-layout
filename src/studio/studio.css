@@ -1209,7 +1209,30 @@ button.swatch:hover:not(:disabled) {
 
 .stage-name {
   font-size: 1.15rem;
-  text-align: center;
+}
+
+/* The page's name sits in the corner, above the arrow, so the page gets the full height. */
+.stage-view.is-single {
+  position: relative;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.is-single .stage-name {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.is-single .stage-row {
+  grid-template-columns: 4.6rem minmax(0, 1fr) 4.6rem;
+}
+
+.is-single .stage-row > button:last-child {
+  justify-self: end;
+}
+
+main:has(> .is-single) {
+  padding: 0.8rem;
 }
 
 .stage-foot {
@@ -1236,6 +1259,58 @@ button.swatch:hover:not(:disabled) {
   display: block;
   height: 4.2rem;
   box-shadow: 0 0 0 1px var(--line);
+}
+
+.page-bar li {
+  position: relative;
+}
+
+.page-bar li button[draggable='true'],
+.move-page {
+  cursor: grab;
+}
+
+.page-bar .is-dragged {
+  opacity: 0.4;
+}
+
+/* Where the page will land. */
+.page-bar .is-before::before,
+.page-bar .is-after::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: calc(-0.25rem - 2px);
+  width: 4px;
+  height: 4.2rem;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.page-bar .is-after::before {
+  right: calc(-0.25rem - 2px);
+  left: auto;
+}
+
+.page-bar .is-on svg {
+  outline: 3px solid var(--accent);
+}
+
+.move-page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.move-page svg.lucide {
+  width: 0.95rem;
+  height: 0.95rem;
+  margin-left: -0.95rem;
+  opacity: 0;
+}
+
+.move-page:hover svg.lucide {
+  opacity: 1;
 }
 
 .page-bar span {
@@ -1803,6 +1878,19 @@ button.swatch:hover:not(:disabled) {
 
   .stage-view {
     height: min(26rem, 62dvh);
+  }
+
+  .stage-view.is-single {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .is-single .stage-name {
+    position: static;
+    text-align: center;
+  }
+
+  .is-single .stage-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
   .stage-row {

@@ -1,5 +1,5 @@
 import { createStore, type StoreApi } from 'zustand';
-import { contentOf, designOf, emptyFrame, fillEmpty, fitPages, hasWords, isCover, newDoc, ownerOf, partnerOf, planOf, shownFrames, withFrame, withPhoto } from './book';
+import { contentOf, designOf, emptyFrame, fillEmpty, fitPages, hasWords, isCover, movePage, newDoc, ownerOf, partnerOf, planOf, shownFrames, withFrame, withPhoto } from './book';
 import { exportBook, saveFile, type Output } from './export';
 import { hasGaps } from './layouts';
 import { Library, photoKey, type Project } from './photos';
@@ -38,6 +38,8 @@ export interface Studio {
   setFrame(at: Spot, patch: Partial<PhotoFrame>, group?: string): void;
   putPhoto(at: Spot, photo: string | null): void;
   swap(a: Spot, b: Spot): void;
+  /** Moves a page to another place in the book. */
+  movePage(from: number, to: number): void;
   setAcross(at: Spot, on: boolean): void;
   setLayout(page: number, layout: string): void;
   /** Gives every page the look of this page's words, its colour, or its layout. */
@@ -218,6 +220,11 @@ export function createStudio(kind: BookKind): Studio {
         const give = (c: PageContent, frame: number, f: PhotoFrame) => ({ ...withFrame(c, frame, f), across: f.photo || c.across !== frame ? c.across : null });
         return patch(patch(d, x.page, (c) => give(c, x.frame, B)), y.page, (c) => give(c, y.frame, A));
       }),
+    movePage: (from, to) => {
+      const before = get().doc;
+      edit((d) => movePage(d, from, to));
+      if (get().doc !== before) set({ selected: to, frame: 0 });
+    },
     setAcross: (at, on) =>
       edit((d) => {
         const { page, frame } = kept(d, at);

@@ -345,3 +345,23 @@ test('words go in the empty places of a layout, and stay off the photo', async (
   await page.getByRole('radio', { name: 'Middle', exact: true }).check();
   await expect(page.getByRole('radio', { name: 'Beside the photo' })).toBeChecked();
 });
+
+test('pages can be dragged into another order', async ({ page }) => {
+  await add(page, 8);
+  await open(page, 'Page 2');
+  const bar = page.getByRole('navigation', { name: 'All pages' });
+  const thumb = (name: string) => bar.getByRole('button', { name, exact: true });
+  const srcs = () => bar.locator('li image').evaluateAll((l) => l.map((i) => i.getAttribute('href')));
+  const [a, b, c, d, ...rest] = await srcs();
+  const box = (await thumb('Page 4').boundingBox())!;
+  await thumb('Page 2').dragTo(thumb('Page 4'), { targetPosition: { x: box.width - 4, y: 20 } });
+  expect(await srcs()).toEqual([a, c, d, b, ...rest]);
+  await expect(page.getByRole('heading', { name: 'Page 4' })).toBeVisible();
+  await page.keyboard.press('Shift+ArrowLeft');
+  expect(await srcs()).toEqual([a, c, b, d, ...rest]);
+  // In the Pages view the name under a page moves it.
+  await view(page, 'Pages');
+  await page.locator('.move-page', { hasText: 'Page 3' }).dragTo(page.getByRole('button', { name: 'Page 2', exact: true }));
+  await view(page, 'Single page');
+  expect(await srcs()).toEqual([a, b, c, d, ...rest]);
+});

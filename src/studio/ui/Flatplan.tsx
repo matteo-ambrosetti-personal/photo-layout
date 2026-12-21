@@ -1,4 +1,4 @@
-import { SquarePen } from 'lucide-react';
+import { GripVertical, SquarePen } from 'lucide-react';
 import { useId, useState, type DragEvent, type MouseEvent } from 'react';
 import { contentOf, isCover, isCovered, shownFrames, spreadsOf } from '../book';
 import { frameAt, pageArt } from '../pageArt';
@@ -6,9 +6,11 @@ import type { Size } from '../types';
 import { measurer, usePlan, useStudio, useStudioState } from './context';
 import { IconButton } from './controls';
 import { PageArtView } from './PageArtView';
+import { tip } from './Tip';
 
 export const DRAG_PHOTO = 'application/x-book-photo';
 const DRAG_PAGE = 'application/x-book-page';
+export const DRAG_ORDER = 'application/x-book-order';
 
 export function pageName(page: number, count: number): string {
   return page === 0 ? 'Poster' : page === 1 ? 'Front' : page === count ? 'Back' : `Page ${page}`;
@@ -27,8 +29,8 @@ export function Flatplan() {
             <PageTile page={r} size={plan.page} />
           </div>
           <p className="spread-label">
-            <span>{pageName(l, count)}</span>
-            <span>{pageName(r, count)}</span>
+            <MoveHandle page={l} count={count} />
+            <MoveHandle page={r} count={count} />
           </p>
         </li>
       ))}
@@ -44,6 +46,21 @@ export function Flatplan() {
       )}
     </ol>
   );
+}
+
+/** A page's name, to take hold of the whole page. */
+function MoveHandle({ page, count }: { page: number; count: number }) {
+  return (
+    <span className="move-page" draggable onDragStart={(e) => dragOrder(e, page)} {...tip(pageName(page, count), 'Drag it onto another page to move the whole page there')}>
+      <GripVertical aria-hidden />
+      {pageName(page, count)}
+    </span>
+  );
+}
+
+export function dragOrder(e: DragEvent, page: number) {
+  e.dataTransfer.setData(DRAG_ORDER, String(page));
+  e.dataTransfer.effectAllowed = 'move';
 }
 
 function PageTile({ page, size }: { page: number; size: Size }) {
@@ -69,6 +86,11 @@ function PageTile({ page, size }: { page: number; size: Size }) {
   };
   const onDrop = (e: DragEvent) => {
     setOver(false);
+    const order = Number(e.dataTransfer.getData(DRAG_ORDER));
+    if (order && page) {
+      e.preventDefault();
+      return studio.movePage(order, page);
+    }
     const photo = e.dataTransfer.getData(DRAG_PHOTO);
     const from = e.dataTransfer.getData(DRAG_PAGE);
     if (!photo && !from) return; // files from the computer: the page around handles them
@@ -99,7 +121,8 @@ function PageTile({ page, size }: { page: number; size: Size }) {
           e.dataTransfer.effectAllowed = 'move';
         }}
         onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes(DRAG_PHOTO) && !e.dataTransfer.types.includes(DRAG_PAGE)) return;
+          const { types } = e.dataTransfer;
+          if (!types.includes(DRAG_PHOTO) && !types.includes(DRAG_PAGE) && !(page && types.includes(DRAG_ORDER))) return;
           e.preventDefault();
           setOver(true);
         }}
