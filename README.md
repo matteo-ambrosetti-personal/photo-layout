@@ -104,6 +104,25 @@ Safari and Firefox can open the app and import low-res copies, but they cannot k
 - **Backups**: the dashboard's download button saves a `.album` file (layout, mapping, proxies). Import it on another Mac and relink the SSD folder once.
 - **Storage**: the app asks the browser for persistent storage so proxies are not evicted. Clearing site data for the website deletes the albums, so keep `.album` backups of important projects.
 
+## Zine Maker and other book makers
+
+`books/zine/` is a second, much smaller app from the same code: a page that only makes zines. It is served at `/lab/zine/` on the website, apart from Album Studio.
+
+It is built in two parts, so the next kind of book needs little new code:
+
+- **The shared part, `src/studio/`**: adding and storing photos, putting them on pages, words, undo, autosave, the page and sheet views, the fold guide, and the PDF, JPG and practice sheet. It knows nothing about zines. It uses Album Studio's decoders, print renderer and PDF writer.
+- **The book part, `books/<name>/`**: `kind.ts` lists the designs. Each design (`Design` in `src/studio/types.ts`) says how many pages it has, how big they are, where each page goes on the printed sheet, where to cut and fold, and the folding steps.
+
+To add a kind of book, copy `books/zine/`, write its `kind.ts`, change `book.json`, the icon and the title in `index.html`, and add `dev:<name>` and `build:<name>` scripts beside the zine ones. Test each design's page order the way `tests/unit/zine-maker.test.ts` does, by folding the sheet in code and reading the pages.
+
+Photos are copied into the browser's storage, so printing never asks for the originals again. Each book maker keeps one book at a time.
+
+```
+npm run dev:zine     # http://localhost:5174
+npm run build:zine   # into dist-books/zine
+BOOK=zine scripts/publish-site.sh   # build and copy into the website repository
+```
+
 ## Hosting
 
 The build in `dist/` is a static site that works from any folder over HTTPS (HTTPS is required for folder access and the offline app).

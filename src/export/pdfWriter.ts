@@ -78,6 +78,8 @@ export interface PdfOptions {
   deflate?: (data: Uint8Array) => Uint8Array;
   /** Ask PDF viewers to print at actual size, never "fit to page" (printed sheets must not shrink). */
   actualSize?: boolean;
+  /** The app named in the file's properties. */
+  creator?: string;
 }
 
 const enc = new TextEncoder();
@@ -222,7 +224,7 @@ export class PdfWriter {
     if (this.opts.actualSize) catalogExtra += ' /ViewerPreferences << /PrintScaling /None >>';
     await this.obj(1, `<< /Type /Catalog /Pages 2 0 R${catalogExtra} >>`);
     const info = this.next++;
-    await this.obj(info, `<< /Title ${pdfText(title)} /Creator (Album Studio) /Producer (Album Studio) /CreationDate (${stamp}) /ModDate (${stamp}) /Trapped /False${infoExtra} >>`);
+    await this.obj(info, `<< /Title ${pdfText(title)} /Creator ${pdfLiteral(this.opts.creator ?? 'Album Studio')} /Producer ${pdfLiteral(this.opts.creator ?? 'Album Studio')} /CreationDate (${stamp}) /ModDate (${stamp}) /Trapped /False${infoExtra} >>`);
     const xref = this.pos;
     let table = `xref\n0 ${this.next}\n0000000000 65535 f \n`;
     for (let i = 1; i < this.next; i++) table += `${String(this.offsets[i] ?? 0).padStart(10, '0')} 00000 n \n`;

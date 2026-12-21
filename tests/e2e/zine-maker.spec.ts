@@ -1,0 +1,165 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+
+test.use({ baseURL: 'http://localhost:5174/' });
+
+const COLOURS = ['#e03030', '#30b040', '#3050e0', '#e0c020', '#b030c0', '#20b0b0', '#e07020', '#707070'];
+
+/** One plain colour per photo, so a printed page can be recognised by its colour. */
+async function photos(page: Page, n: number, w = 1500, h = 1000) {
+  const data = await page.evaluate(
+    async ({ colours, w: W, h: H }) =>
+      Promise.all(
+        colours.map(async (c) => {
+          const cv = new OffscreenCanvas(W, H);
+          const g = cv.getContext('2d')!;
+          g.fillStyle = c;
+          g.fillRect(0, 0, W, H);
+          const bytes = new Uint8Array(await (await cv.convertToBlob({ type: 'image/jpeg', quality: 0.95 })).arrayBuffer());
+          return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
+        }),
+      ),
+    { colours: COLOURS.slice(0, n), w, h },
+  );
+  return data.map((b64, i) => ({ name: `photo-${i + 1}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(b64, 'base64') }));
+}
+
+async function add(page: Page, n: number) {
+  await page.getByTestId('file-input').first().setInputFiles(await photos(page, n));
+  await expect(page.getByText(new RegExp(`^${n} photos?`))).toBeVisible({ timeout: 20_000 });
+}
+
+async function download(page: Page, button: string) {
+  const [d] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), page.getByRole('button', { name: button, exact: true }).click()]);
+  const path = join(mkdtempSync(join(tmpdir(), 'zine-')), d.suggestedFilename());
+  await d.saveAs(path);
+  return path;
+}
+
+/** Colour at a point of a printed side, as fractions of the sheet. */
+function sampler(pdf: string, pageNo: number) {
+  const out = pdf.replace(/\.pdf$/, `-${pageNo}`);
+  execFileSync('pdftoppm', ['-r', '40', '-f', String(pageNo), '-l', String(pageNo), '-singlefile', pdf, out]);
+  const ppm = readFileSync(`${out}.ppm`);
+  const [, w, h] = ppm.subarray(0, 30).toString('latin1').match(/^P6\s+(\d+)\s+(\d+)\s+255\s/)!;
+  const head = ppm.length - Number(w) * Number(h) * 3;
+  return (x: number, y: number) => {
+    const o = head + (Math.floor(y * Number(h)) * Number(w) + Math.floor(x * Number(w))) * 3;
+    return [ppm[o], ppm[o + 1], ppm[o + 2]];
+  };
+}
+
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) < 14);
+const hasPoppler = (() => {
+  try {
+    execFileSync('pdftoppm', ['-v'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByRole('heading', { name: 'Zine Maker' })).toBeVisible();
+});
+
+test('photos fill the mini zine and print where the folds need them', async ({ page }) => {
+  test.skip(!hasPoppler, 'needs pdftoppm');
+  await add(page, 8);
+  const pdf = await download(page, 'Download PDF');
+  expect(readFileSync(pdf).toString('latin1')).toContain('/PrintScaling /None');
+  const at = sampler(pdf, 1);
+  [[5, 4, 3, 2], [6, 7, 8, 1]].forEach((row, r) => row.forEach((p, c) => expect(near(at((c + 0.5) / 4, (r + 0.5) / 2), rgb(COLOURS[p - 1])), `page ${p}`).toBe(true)));
+  // the white border, and the cut in the middle of the sheet only
+  expect(near(at(0.01, 0.25), [255, 255, 255])).toBe(true);
+});
+
+test('work is still there after closing the page, and undo brings back a new start', async ({ page }) => {
+  await add(page, 3);
+  await page.getByRole('button', { name: 'Cover' }).click();
+  await page.getByLabel('Words').fill('Roma, di notte');
+  await page.waitForTimeout(500);
+  await page.reload();
+  await expect(page.getByText('3 photos')).toBeVisible();
+  await page.getByRole('button', { name: 'Cover' }).click();
+  await expect(page.getByLabel('Words')).toHaveValue('Roma, di notte');
+  await page.getByRole('button', { name: 'New zine' }).click();
+  await expect(page.getByRole('heading', { name: /Add your photos/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('3 photos')).toBeVisible();
+});
+
+test('one photo across two pages, and a poster on the back', async ({ page }) => {
+  test.skip(!hasPoppler, 'needs pdftoppm');
+  await add(page, 8);
+  await page.getByRole('button', { name: 'Page 2', exact: true }).click();
+  await page.getByText('Across both pages').click();
+  await page.getByText('Poster on the back').click();
+  await expect(page.getByRole('heading', { name: 'Poster' })).toBeVisible();
+  await page.getByRole('button', { name: /photo-3\.jpg/ }).click();
+  const pdf = await download(page, 'Download PDF');
+  const front = sampler(pdf, 1);
+  expect(near(front(0.875, 0.25), rgb(COLOURS[1]))).toBe(true); // page 2
+  expect(near(front(0.625, 0.25), rgb(COLOURS[1]))).toBe(true); // page 3 carries on
+  expect(near(front(0.75, 0.25), rgb(COLOURS[1]))).toBe(true); // no gap at the fold
+  expect(near(sampler(pdf, 2)(0.5, 0.5), rgb(COLOURS[2]))).toBe(true);
+});
+
+test('changing design keeps the photos; a booklet prints two sides per sheet', async ({ page }) => {
+  test.skip(!hasPoppler, 'needs pdftoppm');
+  await add(page, 8);
+  await page.getByRole('radio', { name: /^Stapled booklet/ }).check();
+  await page.getByRole('button', { name: '4 fewer pages' }).click();
+  await page.getByRole('button', { name: '4 fewer pages' }).click();
+  const pdf = await download(page, 'Download PDF');
+  const order = [[8, 1], [2, 7], [6, 3], [4, 5]];
+  order.forEach((pair, i) => {
+    const at = sampler(pdf, i + 1);
+    pair.forEach((p, c) => expect(near(at((c + 0.5) / 2, 0.5), rgb(COLOURS[p - 1])), `page ${p}`).toBe(true));
+  });
+});
+
+test('every design makes a file, a JPG and a practice sheet', async ({ page }) => {
+  test.setTimeout(180_000);
+  await add(page, 8);
+  for (const name of ['Mini zine', 'Folded card', 'Minibook', 'Snake book', 'Stapled booklet']) {
+    await page.getByRole('radio', { name: new RegExp(`^${name}`) }).check();
+    const pdf = await download(page, 'Download PDF');
+    expect(readFileSync(pdf).subarray(0, 5).toString()).toBe('%PDF-');
+    await download(page, 'JPG');
+    await page.getByRole('button', { name: 'How to fold' }).click();
+    await download(page, 'Download a practice sheet');
+    await page.getByRole('button', { name: 'Close' }).click();
+  }
+});
+
+test('a file that is not a photo says so and leaves the rest alone', async ({ page }) => {
+  const good = await photos(page, 1);
+  const bad = join(mkdtempSync(join(tmpdir(), 'zine-')), 'broken.jpg');
+  writeFileSync(bad, 'not a picture');
+  await page.getByTestId('file-input').first().setInputFiles([{ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: readFileSync(bad) }, ...good]);
+  await expect(page.getByText('Could not open broken.jpg.')).toBeVisible();
+  await expect(page.getByText('1 photo', { exact: true })).toBeVisible();
+});
+
+test('dragging a page onto another trades their photos', async ({ page }) => {
+  await add(page, 4);
+  const src = (name: string) => page.getByRole('button', { name, exact: true }).locator('image').first().getAttribute('href');
+  const [two, four] = [await src('Page 2'), await src('Page 4')];
+  await page.getByRole('button', { name: 'Page 2', exact: true }).dragTo(page.getByRole('button', { name: 'Page 4', exact: true }));
+  expect(await src('Page 4')).toBe(two);
+  expect(await src('Page 2')).toBe(four);
+});
+
+test('fits a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await add(page, 8);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole('button', { name: 'Page 2', exact: true }).click();
+  await expect(page.getByLabel('Words')).toBeInViewport();
+});
