@@ -110,10 +110,12 @@ Safari and Firefox can open the app and import low-res copies, but they cannot k
 
 It is built in two parts, so the next kind of book needs little new code:
 
-- **The shared part, `src/studio/`**: adding and storing photos, putting them on pages, words, undo, autosave, the page and sheet views, the fold guide, and the PDF, JPG and practice sheet. It knows nothing about zines. It uses Album Studio's decoders, print renderer and PDF writer.
+- **The shared part, `src/studio/`**: adding and storing photos, putting them on pages, words, undo, autosave, the page, sheet and book views, the correction for the paper's thickness, the fold guide, and the PDF, JPG and practice sheet. It knows nothing about zines. It uses Album Studio's decoders, print renderer and PDF writer.
 - **The book part, `books/<name>/`**: `kind.ts` lists the designs. Each design (`Design` in `src/studio/types.ts`) says how many pages it has, how big they are, where each page goes on the printed sheet, where to cut and fold, and the folding steps.
 
 To add a kind of book, copy `books/zine/`, write its `kind.ts`, change `book.json`, the icon and the title in `index.html`, and add `dev:<name>` and `build:<name>` scripts beside the zine ones. Test each design's page order the way `tests/unit/zine-maker.test.ts` does, by folding the sheet in code and reading the pages.
+
+**Paper thickness** (`src/studio/thickness.ts`): a fold that goes round `n` layers of paper `t` mm thick takes `a = π/4 · (n + 1) · t` from each page beside it, so the outer pages of a stapled book end up shorter and the inner ones stick out. A design says how many layers each fold wraps (`folds`), and the printed pages move away from the spine by `a − A/2`, where `A` is the cover's `a`: every picture then sits at the same distance from the spine, centred on the trimmed cover. Zines that are not trimmed centre each picture on its own page instead. A photo across two pages printed on different sheets moves by `a`, so its halves meet. This is the geometry of a tight, round fold; creases pressed by hand differ a little, and the small shifts from the head and side folds of the minibook are left out.
 
 Photos are copied into the browser's storage, so printing never asks for the originals again. Each book maker keeps one book at a time.
 

@@ -29,7 +29,8 @@ export function fileName(kind: BookKind, doc: BookDoc, what: Output): string {
 
 /** Renders every page once at print size, then places the pages on their sheets. */
 export async function exportBook(kind: BookKind, doc: BookDoc, lib: Library, what: Output, onProgress: (done: number, total: number) => void): Promise<ExportResult> {
-  const plan = planOf(kind, doc);
+  // The practice sheet always shows its folds.
+  const plan = planOf(kind, what === 'practice' ? { ...doc, foldFront: true } : doc);
   const sides = sidesOf(plan);
   const ctx = document.createElement('canvas').getContext('2d')!;
   const name = fileName(kind, doc, what);
@@ -37,9 +38,9 @@ export async function exportBook(kind: BookKind, doc: BookDoc, lib: Library, wha
   const slots = sides.flatMap((s) => s.side.slots);
   let done = 0;
   const render = async (page: number, size: Size): Promise<RenderPiece | null> => {
-    const art = what === 'practice' ? numberArt(page, doc.count, size) : pageArt(doc, page, size, ctx);
+    const art = what === 'practice' ? numberArt(page, doc.count, size) : pageArt(doc, page, size, ctx, plan.shift(page));
     onProgress(done++, slots.length);
-    if (!art.photo && !art.text) return null;
+    if (!art.photo && !art.text && art.background === '#ffffff') return null;
     const spec = pageSpec(art, size, what === 'practice' ? 100 : DPI);
     const sources = art.photo ? { [art.photo.info.id]: await lib.source(art.photo.info.id) } : {};
     return (await pool.run({ spec, sources, quality: 0.92, fonts: fontForWorker(art.text?.font ?? '') }))[0];
@@ -63,7 +64,7 @@ export async function exportBook(kind: BookKind, doc: BookDoc, lib: Library, wha
         const place = { x: (s.x - LAP) * PT, y: (plan.sheet.h - s.y - s.h - LAP) * PT, w: (s.w + 2 * LAP) * PT, h: (s.h + 2 * LAP) * PT };
         images.push({ jpeg: p.jpeg, widthPx: p.widthPx, heightPx: p.heightPx, place, clip: place, rotate180: s.turned });
       }
-      await pdf.addComposed({ mediaW: plan.sheet.w * PT, mediaH: plan.sheet.h * PT, images, lines: pdfLines(side, plan.sheet, what === 'practice') });
+      await pdf.addComposed({ mediaW: plan.sheet.w * PT, mediaH: plan.sheet.h * PT, images, lines: pdfLines(side, plan.sheet) });
     }
     await pdf.end(doc.pages[0]?.text.split('\n')[0] || kind.name);
     return { name: `${name}.pdf`, blob: new Blob(chunks as BlobPart[], { type: 'application/pdf' }) };
@@ -79,14 +80,22 @@ function numberArt(page: number, count: number, size: Size): PageArt {
   const label = page === 0 ? 'Poster' : page === 1 ? '1\nCover' : page === count ? `${page}\nBack` : String(page);
   const lines = label.split('\n');
   const sizePt = Math.min(size.w, size.h) * 0.16 * PT;
-  return { photo: null, text: { lines, box: { x: 0, y: 0, ...size }, align: 'center', color: '#111111', sizePt, offset: (size.h - (lines.length * sizePt * 1.25) / PT) / 2, font: 'DM Sans' } };
+  return { background: '#ffffff', photo: null, text: { lines, box: { x: 0, y: 0, ...size }, align: 'center', color: '#111111', sizePt, offset: (size.h - (lines.length * sizePt * 1.25) / PT) / 2, font: 'DM Sans', weight: 400, italic: false } };
 }
 
-/** The real sheet shows only where to cut; the practice sheet shows the folds too. */
-function pdfLines(side: PrintSide, sheet: Size, folds: boolean): PdfLine[] {
-  return side.lines
-    .filter((l) => folds || l.kind === 'cut')
-    .map((l) => ({ x1: l.x1 * PT, y1: (sheet.h - l.y1) * PT, x2: l.x2 * PT, y2: (sheet.h - l.y2) * PT, width: l.kind === 'cut' ? 0.8 : 0.4, grey: l.kind === 'cut' ? 0.35 : 0.6, dash: l.kind === 'cut' ? [] : [4, 4] }));
+/** Every line has a white edge, so it shows on dark photos too. */
+const LINES = { cut: { mm: 0.28, grey: 0.35, dash: [] as number[] }, fold: { mm: 0.14, grey: 0.5, dash: [1.4, 1.4] } };
+const HALO_MM = 0.2;
+
+function pdfLines(side: PrintSide, sheet: Size): PdfLine[] {
+  return side.lines.flatMap((l) => {
+    const at = { x1: l.x1 * PT, y1: (sheet.h - l.y1) * PT, x2: l.x2 * PT, y2: (sheet.h - l.y2) * PT };
+    const { mm, grey, dash } = LINES[l.kind];
+    return [
+      { ...at, width: (mm + 2 * HALO_MM) * PT, grey: 1 },
+      { ...at, width: mm * PT, grey, dash: dash.map((d) => d * PT) },
+    ];
+  });
 }
 
 async function sideJpeg(side: PrintSide, sheet: Size, render: (page: number, size: Size) => Promise<RenderPiece | null>): Promise<Uint8Array> {
@@ -106,14 +115,18 @@ async function sideJpeg(side: PrintSide, sheet: Size, render: (page: number, siz
     ctx.restore();
     bmp.close();
   }
-  ctx.strokeStyle = '#595959';
-  ctx.lineWidth = 3;
   for (const l of side.lines) {
-    if (l.kind !== 'cut') continue;
-    ctx.beginPath();
-    ctx.moveTo(l.x1 * k, l.y1 * k);
-    ctx.lineTo(l.x2 * k, l.y2 * k);
-    ctx.stroke();
+    const { mm, grey, dash } = LINES[l.kind];
+    const shade = Math.round(grey * 255);
+    for (const [width, colour, pattern] of [[mm + 2 * HALO_MM, '#ffffff', []], [mm, `rgb(${shade} ${shade} ${shade})`, dash]] as const) {
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = width * k;
+      ctx.setLineDash(pattern.map((d) => d * k));
+      ctx.beginPath();
+      ctx.moveTo(l.x1 * k, l.y1 * k);
+      ctx.lineTo(l.x2 * k, l.y2 * k);
+      ctx.stroke();
+    }
   }
   return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 })).arrayBuffer());
 }

@@ -76,7 +76,16 @@ export interface Design {
   orientation: 'landscape' | 'portrait';
   pageSize(sheet: Size): Size;
   sheets(sheet: Size, pages: number): PrintSheet[];
+  /** What the folds wrap, to correct for the paper's thickness. Leave out when no fold wraps others. */
+  folds?(pages: number): Folds;
   steps(pages: number): Step[];
+}
+
+export interface Folds {
+  /** The finished book is trimmed along its open side. */
+  trimmed: boolean;
+  /** For each page, how many layers of paper lie inside the fold at its spine, and at its open side (null: a cut edge). */
+  pages: { spine: number; open: number | null }[];
 }
 
 export interface BookKind {
@@ -88,22 +97,39 @@ export interface BookKind {
   designs: Design[];
 }
 
-export type TextSize = 's' | 'm' | 'l';
+/**
+ * - cover: the photo fills the space inside the border, cropped if needed
+ * - contain: all of the photo shows inside the border
+ * - full: the photo fills the page to its edges, whatever the border
+ */
+export type Fit = 'cover' | 'contain' | 'full';
 
 /** What the person put on one page. */
 export interface PageContent {
   photo: string | null;
-  fit: 'cover' | 'contain';
+  fit: Fit;
   zoom: number;
   cx: number;
   cy: number;
   turn: 0 | 90 | 180 | 270;
   /** The photo runs across this page and the one beside it. */
   wide: boolean;
+  /** Colour of the page, or null for the book's. */
+  background: string | null;
   text: string;
-  size: TextSize;
+  /** Font family, or null for the book's. */
+  font: string | null;
+  /** Size of the words: 1 is a caption, 2 a title. It follows the page size. */
+  scale: number;
+  bold: boolean;
+  italic: boolean;
+  align: 'left' | 'center' | 'right';
+  /** Null puts captions at the bottom, titles and pages of words in the middle. */
+  valign: 'top' | 'middle' | 'bottom' | null;
+  /** Beside the photo, which makes room, or on top of it. */
   place: 'below' | 'over';
-  ink: 'light' | 'dark';
+  /** Null picks white or black, whichever reads best. */
+  color: string | null;
 }
 
 export interface PhotoInfo {
@@ -116,12 +142,20 @@ export interface PhotoInfo {
 }
 
 export interface BookDoc {
-  version: 1;
+  version: 2;
   design: string;
   paper: string;
   /** Pages in the book; the list below may be longer after switching to a shorter design. */
   count: number;
-  border: boolean;
+  /** Empty edge around the photos, as a percentage of the page's short side. */
+  border: number;
+  background: string;
+  /** Thickness of the paper in mm, and whether pages are moved to make up for it. */
+  paperMm: number;
+  compensate: boolean;
+  /** Print the folding lines on the front, and on the back, of the sheet. */
+  foldFront: boolean;
+  foldBack: boolean;
   poster: boolean;
   font: string;
   title: string;

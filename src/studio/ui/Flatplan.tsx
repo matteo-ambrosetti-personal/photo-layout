@@ -1,5 +1,5 @@
 import { useId, useState, type DragEvent } from 'react';
-import { contentOf, isCovered, ownerOf, spreadsOf } from '../book';
+import { contentOf, isCovered, spreadsOf } from '../book';
 import type { Size } from '../types';
 import { PageArtView } from './PageArtView';
 import { usePlan, useStudio, useStudioState } from './context';
@@ -47,7 +47,7 @@ function PageButton({ page, size }: { page: number; size: Size }) {
   const content = contentOf(doc, page);
   const filled = !!content.photo || covered;
   const blank = !filled && !content.text.trim();
-  const isSelected = selected === page || (selected !== null && selected > 0 && page > 0 && covered && ownerOf(page, doc.count) === selected);
+  const isSelected = selected === page;
 
   const onDrop = (e: DragEvent) => {
     setOver(false);
@@ -70,7 +70,7 @@ function PageButton({ page, size }: { page: number; size: Size }) {
       aria-label={`${name}${blank ? ', empty' : ''}`}
       aria-pressed={isSelected}
       draggable={filled}
-      onClick={() => studio.select(covered ? ownerOf(page, doc.count) : page)}
+      onClick={() => studio.select(page)}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_PAGE, String(page));
         e.dataTransfer.effectAllowed = 'move';

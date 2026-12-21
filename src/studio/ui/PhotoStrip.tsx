@@ -1,6 +1,8 @@
+import { ImagePlus, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { usedPhotos } from '../book';
 import { DRAG_PHOTO } from './Flatplan';
+import { IconButton } from './controls';
 import { usePlan, useStudio, useStudioState } from './context';
 
 export function useFilePicker() {
@@ -41,21 +43,18 @@ export function PhotoStrip() {
           {spare > 0 && `, ${spare} not used`}
         </p>
         {chosen && (
-          <button
-            type="button"
-            className="quiet"
+          <IconButton
+            icon={Trash2}
+            label="Delete photo"
+            what="Out of the book and out of this list"
             onClick={() => {
               studio.removePhoto(chosen);
               setPicked(null);
             }}
-          >
-            Delete photo
-          </button>
+          />
         )}
         {picker.input}
-        <button type="button" onClick={picker.open}>
-          Add photos
-        </button>
+        <IconButton icon={ImagePlus} label="Add photos" onClick={picker.open} />
       </div>
       <ul>
         {doc.photos.map((p) => (

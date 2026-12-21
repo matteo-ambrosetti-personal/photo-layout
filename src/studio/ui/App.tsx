@@ -1,13 +1,19 @@
+import { BookOpen, CircleHelp, FileDown, FileImage, FilePlus2, ImagePlus, LayoutGrid, Printer, Redo2, Undo2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { createStudio } from '../store';
 import type { BookKind } from '../types';
-import { BookPanel } from './BookPanel';
+import { BookView } from './BookView';
 import { StudioContext, usePlan, useStudio, useStudioState } from './context';
+import { IconButton, Segments } from './controls';
 import { Flatplan } from './Flatplan';
 import { FoldGuide } from './FoldGuide';
 import { PagePanel } from './PagePanel';
 import { PhotoStrip, useFilePicker } from './PhotoStrip';
+import { Rail } from './Rail';
 import { SheetDrawing } from './SheetDrawing';
+import { tip, Tips } from './Tip';
+
+type View = 'pages' | 'sheets' | 'book';
 
 /** The whole maker for one kind of book: the same screen whatever the kind. */
 export function BookMaker({ kind }: { kind: BookKind }) {
@@ -22,7 +28,7 @@ export function BookMaker({ kind }: { kind: BookKind }) {
 function Screen() {
   const studio = useStudio();
   const s = useStudioState((x) => ({ ready: x.ready, photos: x.doc.photos.length, selected: x.selected, busy: x.busy, notice: x.notice, canUndo: x.past.length > 0, canRedo: x.future.length > 0 }));
-  const [view, setView] = useState<'pages' | 'sheets'>('pages');
+  const [view, setView] = useState<View>('pages');
   const [guide, setGuide] = useState(false);
   const [dropping, setDropping] = useState(false);
   const { noun, name } = studio.kind;
@@ -65,40 +71,35 @@ function Screen() {
           </svg>
         </a>
         <h1>{name} Maker</h1>
+        {s.photos > 0 && (
+          <Segments<View>
+            label="View"
+            value={view}
+            options={[
+              { value: 'pages', label: 'Pages', what: 'Arrange and edit', icon: LayoutGrid },
+              { value: 'sheets', label: 'Printed sheet', what: 'What comes out of the printer', icon: Printer },
+              { value: 'book', label: 'Book', what: `Leaf through the finished ${noun}`, icon: BookOpen },
+            ]}
+            onChange={setView}
+          />
+        )}
         <div className="top-actions">
-          <button type="button" className="quiet" disabled={!s.canUndo} onClick={studio.undo}>
-            Undo
-          </button>
-          <button type="button" className="quiet redo" disabled={!s.canRedo} onClick={studio.redo}>
-            Redo
-          </button>
-          <button type="button" className="quiet" onClick={() => setGuide(true)}>
-            How to fold
-          </button>
+          <IconButton icon={Undo2} label="Undo" disabled={!s.canUndo} onClick={studio.undo} />
+          <IconButton icon={Redo2} label="Redo" disabled={!s.canRedo} onClick={studio.redo} />
+          {s.photos > 0 && <IconButton icon={FilePlus2} label={`New ${noun}`} what="Starts again. Undo brings this one back." onClick={studio.startOver} />}
+          <IconButton icon={CircleHelp} label="How to fold" onClick={() => setGuide(true)} />
           <Download />
         </div>
       </header>
 
       <div className="columns">
-        <BookPanel />
+        <Rail />
         <main>
-          {s.photos === 0 ? (
-            <Welcome noun={noun} />
-          ) : (
-            <div className="view-switch" role="group" aria-label="View">
-              <button type="button" aria-pressed={view === 'pages'} onClick={() => setView('pages')}>
-                Pages
-              </button>
-              <button type="button" aria-pressed={view === 'sheets'} onClick={() => setView('sheets')}>
-                Printed sheet
-              </button>
-              <StartOver noun={noun} />
-            </div>
-          )}
-          {view === 'pages' || s.photos === 0 ? <Flatplan /> : <Sheets />}
+          {s.photos === 0 && <Welcome noun={noun} />}
+          {s.photos === 0 || view === 'pages' ? <Flatplan /> : view === 'sheets' ? <Sheets /> : <BookView />}
         </main>
-        {s.selected !== null && <PagePanel page={s.selected} />}
-        {s.photos > 0 && <PhotoStrip />}
+        {s.selected !== null && (view === 'pages' || s.photos === 0) && <PagePanel page={s.selected} />}
+        {s.photos > 0 && view === 'pages' && <PhotoStrip />}
       </div>
 
       <div className="status" role="status">
@@ -117,6 +118,7 @@ function Screen() {
           </p>
         )}
       </div>
+      <Tips />
       {guide && <FoldGuide onClose={() => setGuide(false)} />}
     </div>
   );
@@ -127,11 +129,9 @@ function Download() {
   const { empty, busy } = useStudioState((s) => ({ empty: !s.doc.photos.length && !s.doc.pages.slice(0, s.doc.count).some((p) => p.text.trim()), busy: !!s.busy }));
   return (
     <>
-      <button type="button" className="quiet" disabled={empty || busy} onClick={() => void studio.download('jpg')}>
-        JPG
-      </button>
-      <button type="button" className="primary" disabled={empty || busy} onClick={() => void studio.download('pdf')}>
-        Download PDF
+      <IconButton icon={FileImage} label="JPG" what="Download the sheets as pictures" disabled={empty || busy} onClick={() => void studio.download('jpg')} />
+      <button type="button" className="primary" aria-label="Download PDF" disabled={empty || busy} onClick={() => void studio.download('pdf')} {...tip('Download PDF', 'Print it at actual size, 100%')}>
+        <FileDown /> PDF
       </button>
     </>
   );
@@ -142,22 +142,12 @@ function Welcome({ noun }: { noun: string }) {
   return (
     <section className="welcome">
       <h2>Add your photos to start the {noun}</h2>
-      <p>Drop them here or choose them. They fill the pages in order, and they never leave your device.</p>
+      <p>They fill the pages in order and never leave your device.</p>
       {picker.input}
       <button type="button" className="primary" onClick={picker.open}>
-        Choose photos
+        <ImagePlus /> Choose photos
       </button>
     </section>
-  );
-}
-
-/** Undo brings everything back, so this needs no question first. */
-function StartOver({ noun }: { noun: string }) {
-  const { startOver } = useStudio();
-  return (
-    <button type="button" className="quiet start-over" onClick={startOver} title="Undo brings it back">
-      New {noun}
-    </button>
   );
 }
 
@@ -174,7 +164,7 @@ function Sheets() {
           const label = `${many ? `Sheet ${i + 1}, ` : ''}${many ? side : side === 'front' ? 'Front' : 'Back'}`;
           return (
             <li key={`${i}${side}`}>
-              <SheetDrawing side={p} sheet={plan.sheet} doc={doc} label={label} />
+              <SheetDrawing side={p} sheet={plan.sheet} doc={doc} shift={plan.shift} label={label} />
               <p className="spread-label">{label}</p>
             </li>
           );

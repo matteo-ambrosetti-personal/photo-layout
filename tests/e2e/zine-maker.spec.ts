@@ -63,6 +63,8 @@ const hasPoppler = (() => {
   }
 })();
 
+const words = (page: Page) => page.getByRole('textbox', { name: 'Words', exact: true });
+
 test.beforeEach(async ({ page }) => {
   await page.goto('./');
   await expect(page.getByRole('heading', { name: 'Zine Maker' })).toBeVisible();
@@ -82,12 +84,12 @@ test('photos fill the mini zine and print where the folds need them', async ({ p
 test('work is still there after closing the page, and undo brings back a new start', async ({ page }) => {
   await add(page, 3);
   await page.getByRole('button', { name: 'Cover' }).click();
-  await page.getByLabel('Words').fill('Roma, di notte');
+  await words(page).fill('Roma, di notte');
   await page.waitForTimeout(500);
   await page.reload();
   await expect(page.getByText('3 photos')).toBeVisible();
   await page.getByRole('button', { name: 'Cover' }).click();
-  await expect(page.getByLabel('Words')).toHaveValue('Roma, di notte');
+  await expect(words(page)).toHaveValue('Roma, di notte');
   await page.getByRole('button', { name: 'New zine' }).click();
   await expect(page.getByRole('heading', { name: /Add your photos/ })).toBeVisible();
   await page.getByRole('button', { name: 'Undo' }).click();
@@ -98,8 +100,8 @@ test('one photo across two pages, and a poster on the back', async ({ page }) =>
   test.skip(!hasPoppler, 'needs pdftoppm');
   await add(page, 8);
   await page.getByRole('button', { name: 'Page 2', exact: true }).click();
-  await page.getByText('Across both pages').click();
-  await page.getByText('Poster on the back').click();
+  await page.getByRole('button', { name: 'Across both pages' }).click();
+  await page.getByRole('button', { name: 'Poster on the back' }).click();
   await expect(page.getByRole('heading', { name: 'Poster' })).toBeVisible();
   await page.getByRole('button', { name: /photo-3\.jpg/ }).click();
   const pdf = await download(page, 'Download PDF');
@@ -113,7 +115,8 @@ test('one photo across two pages, and a poster on the back', async ({ page }) =>
 test('changing design keeps the photos; a booklet prints two sides per sheet', async ({ page }) => {
   test.skip(!hasPoppler, 'needs pdftoppm');
   await add(page, 8);
-  await page.getByRole('radio', { name: /^Stapled booklet/ }).check();
+  await page.getByRole('radio', { name: 'Stapled booklet' }).check();
+  await page.getByRole('button', { name: 'Number of pages' }).click();
   await page.getByRole('button', { name: '4 fewer pages' }).click();
   await page.getByRole('button', { name: '4 fewer pages' }).click();
   const pdf = await download(page, 'Download PDF');
@@ -128,7 +131,7 @@ test('every design makes a file, a JPG and a practice sheet', async ({ page }) =
   test.setTimeout(180_000);
   await add(page, 8);
   for (const name of ['Mini zine', 'Folded card', 'Minibook', 'Snake book', 'Stapled booklet']) {
-    await page.getByRole('radio', { name: new RegExp(`^${name}`) }).check();
+    await page.getByRole('radio', { name }).check();
     const pdf = await download(page, 'Download PDF');
     expect(readFileSync(pdf).subarray(0, 5).toString()).toBe('%PDF-');
     await download(page, 'JPG');
@@ -161,5 +164,65 @@ test('fits a phone', async ({ page }) => {
   await add(page, 8);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole('button', { name: 'Page 2', exact: true }).click();
-  await expect(page.getByLabel('Words')).toBeInViewport();
+  await expect(words(page)).toBeInViewport();
+});
+
+test('a photo across two pages gives the hidden one back', async ({ page }) => {
+  await add(page, 8);
+  const src = (name: string) => page.getByRole('button', { name, exact: true }).locator('image').first().getAttribute('href');
+  const [two, three] = [await src('Page 2'), await src('Page 3')];
+  await page.getByRole('button', { name: 'Page 3', exact: true }).click();
+  const across = page.getByRole('button', { name: 'Across both pages' });
+  await across.click();
+  expect([await src('Page 2'), await src('Page 3')]).toEqual([three, three]);
+  await across.click();
+  expect([await src('Page 2'), await src('Page 3')]).toEqual([two, three]);
+  await across.click();
+  await page.getByRole('button', { name: 'Take the photo out' }).click();
+  expect(await src('Page 2')).toBe(two);
+});
+
+test('page colour, border and a full page photo reach the print', async ({ page }) => {
+  test.skip(!hasPoppler, 'needs pdftoppm');
+  await add(page, 8);
+  await page.getByRole('button', { name: 'Background colour' }).click();
+  await page.getByRole('button', { name: 'Background: Black' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Border', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Border, %' }).fill('20');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Page 6', exact: true }).click();
+  await page.getByRole('radio', { name: 'Fill the full page' }).check();
+  const at = sampler(await download(page, 'Download PDF'), 1);
+  const middle = 0.75;
+  expect(near(at(0.25 + 0.03, middle), rgb('#111111'))).toBe(true); // page 7, inside the wide border
+  expect(near(at(0.375, middle), rgb(COLOURS[6]))).toBe(true);
+  expect(near(at(0.03, middle), rgb(COLOURS[5]))).toBe(true); // page 6, to the edge
+});
+
+test('folding lines print on the back only when asked', async ({ page }) => {
+  test.skip(!hasPoppler, 'needs pdftoppm');
+  const sides = (pdf: string) => Number(/Pages:\s+(\d+)/.exec(execFileSync('pdfinfo', [pdf]).toString())![1]);
+  await add(page, 8);
+  expect(sides(await download(page, 'Download PDF'))).toBe(1);
+  await page.getByRole('button', { name: 'Folding lines on the back' }).click();
+  expect(sides(await download(page, 'Download PDF'))).toBe(2);
+});
+
+test('the book view turns page by page', async ({ page }) => {
+  await add(page, 8);
+  await page.getByRole('radio', { name: 'Book', exact: true }).check();
+  const book = page.getByRole('region', { name: 'The finished book' });
+  await expect(book.getByText('Cover')).toBeVisible();
+  for (const name of ['Pages 2 and 3', 'Pages 4 and 5', 'Pages 6 and 7', 'Back']) {
+    await page.waitForTimeout(700);
+    await page.keyboard.press('ArrowRight');
+    await expect(book.getByText(name)).toBeVisible();
+  }
+  await expect(page.getByRole('button', { name: 'Next pages' })).toBeDisabled({ timeout: 3000 });
+});
+
+test('symbols say what they do on hover', async ({ page }) => {
+  await page.getByRole('button', { name: 'Paper thickness' }).hover();
+  await expect(page.getByText('Moves the pictures to make up for the folds')).toBeVisible();
 });

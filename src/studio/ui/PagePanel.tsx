@@ -1,13 +1,17 @@
+import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, Image as ImageIcon, Italic, PaintBucket, RotateCw, Trash2, Type, X, ZoomIn } from 'lucide-react';
 import { useEffect, useId, useRef, type CSSProperties, type PointerEvent } from 'react';
-import { contentOf, isCovered, ownerOf, partnerOf } from '../book';
-import { pageArt } from '../pageArt';
-import type { TextSize } from '../types';
+import { contentOf, ownerOf, partnerOf } from '../book';
+import { BOOK_FONTS, hasFace } from '../fonts';
+import { inkOn, pageArt, textUnitPt, wordsPlace } from '../pageArt';
+import type { Fit, PageContent } from '../types';
 import { measurer, usePlan, useStudio, useStudioState } from './context';
+import { AllPages, Block, IconButton, Range, Segments, Swatches } from './controls';
 import { pageName } from './Flatplan';
+import { Across, FitContain, FitCover, FitFull, WordsBeside, WordsOver } from './glyphs';
 import { PageArtView } from './PageArtView';
-import { Choice } from './Choice';
+import { tip } from './Tip';
 
-/** What can be done to the page that is selected: its photo, then its words. */
+/** What can be done to the page that is selected: its photo, its words, its colour. */
 export function PagePanel({ page }: { page: number }) {
   const studio = useStudio();
   const plan = usePlan();
@@ -15,15 +19,18 @@ export function PagePanel({ page }: { page: number }) {
   const id = useId();
   const drag = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const owner = page > 0 && isCovered(doc, page) ? ownerOf(page, doc.count) : page;
+  // Photo controls act on the page that owns the photo; words and colour on the page that was pressed.
+  const owner = ownerOf(doc, page);
   const c = contentOf(doc, owner);
+  const own = contentOf(doc, page);
   const size = page === 0 ? plan.sheet : plan.page;
   const wide = owner > 0 && c.wide && !!c.photo;
-  const other = owner > 0 ? partnerOf(owner, doc.count) : 0;
-  const left = owner === 1 ? other : owner;
-  const right = owner === 1 ? owner : other;
-  const art = pageArt(doc, owner, size, measurer());
-  const set = (patch: Parameters<typeof studio.setPage>[1], group?: string) => studio.setPage(owner, patch, group);
+  const pair = [page, page > 0 ? partnerOf(page, doc.count) : 0];
+  const right = pair.find((p) => p === 1 || (p !== doc.count && p % 2 === 1)) ?? page;
+  const left = pair.find((p) => p !== right) ?? page;
+  const art = pageArt(doc, page, size, measurer());
+  const set = (patch: Partial<PageContent>, group?: string) => studio.setPage(owner, patch, group);
+  const setOwn = (patch: Partial<PageContent>, group?: string) => studio.setPage(page, patch, group);
 
   useEffect(() => heading.current?.focus({ preventScroll: true }), [page]);
 
@@ -38,15 +45,18 @@ export function PagePanel({ page }: { page: number }) {
     set({ cx: clamp(d.cx - ((e.clientX - d.x) * mmPerPx) / display.w, display.w, frame.w), cy: clamp(d.cy - ((e.clientY - d.y) * mmPerPx) / display.h, display.h, frame.h) }, 'move');
   };
 
+  const font = own.font ?? doc.font;
+  const unit = textUnitPt(size);
+  const words = wordsPlace(own, page, c.photo ? c : null);
+  const background = own.background ?? doc.background;
+
   return (
-    <section className="panel page-panel" aria-label="Selected page">
+    <aside className="page-panel" aria-label="Selected page">
       <header className="panel-head">
         <h2 ref={heading} tabIndex={-1}>
-          {wide ? `${pageName(left, doc.count)} and ${pageName(right, doc.count).toLowerCase()}` : pageName(owner, doc.count)}
+          {pageName(page, doc.count)}
         </h2>
-        <button type="button" className="quiet" onClick={() => studio.select(null)}>
-          Done
-        </button>
+        <IconButton icon={X} label="Done" onClick={() => studio.select(null)} />
       </header>
 
       <svg
@@ -54,6 +64,7 @@ export function PagePanel({ page }: { page: number }) {
         viewBox={`0 0 ${wide ? size.w * 2 : size.w} ${size.h}`}
         style={{ '--ratio': (wide ? size.w * 2 : size.w) / size.h } as CSSProperties}
         aria-hidden
+        {...(art.photo ? tip('Drag to move the photo') : {})}
         onPointerDown={(e) => {
           if (!art.photo) return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -63,7 +74,7 @@ export function PagePanel({ page }: { page: number }) {
         onPointerUp={() => (drag.current = null)}
         onPointerCancel={() => (drag.current = null)}
       >
-        <PageArtView doc={doc} page={wide ? left : owner} size={size} id={`${id}-l`} />
+        <PageArtView doc={doc} page={wide ? left : page} size={size} id={`${id}-l`} />
         {wide && (
           <g transform={`translate(${size.w} 0)`}>
             <PageArtView doc={doc} page={right} size={size} id={`${id}-r`} />
@@ -73,49 +84,91 @@ export function PagePanel({ page }: { page: number }) {
       </svg>
 
       {c.photo ? (
-        <div className="group">
+        <Block
+          icon={ImageIcon}
+          label="Photo"
+          end={
+            <div className="tools">
+              {page > 0 && <IconButton icon={Across} label="Across both pages" what="One photo over this page and the one beside it" pressed={wide} onClick={() => studio.setWide(page, !wide)} />}
+              <IconButton icon={RotateCw} label="Rotate" what="A quarter turn" onClick={() => set({ turn: ((c.turn + 90) % 360) as typeof c.turn, cx: 0.5, cy: 0.5 })} />
+              <IconButton icon={Trash2} label="Take the photo out" what="It stays with your photos below" onClick={() => studio.putPhoto(page, null)} />
+            </div>
+          }
+        >
+          <Segments<Fit>
+            label="Photo fit"
+            value={c.fit}
+            options={[
+              { value: 'cover', label: 'Fill inside the border', what: 'Crops the photo if its shape is different', icon: FitCover },
+              { value: 'contain', label: 'Show it all', what: 'The whole photo, inside the border', icon: FitContain },
+              { value: 'full', label: 'Fill the full page', what: 'To the edges of the page, over the border', icon: FitFull },
+            ]}
+            onChange={(fit) => set({ fit, zoom: 1, cx: 0.5, cy: 0.5 })}
+          />
+          <Range label="Zoom" icon={ZoomIn} value={c.zoom * 100} min={100} max={300} step={1} unit="%" onChange={(v) => set({ zoom: v / 100 }, 'zoom')} />
           {art.photo && art.photo.dpi < 150 && <p className="warn">This photo is small for this page and may print soft.</p>}
-          <Choice label="Photo" value={c.fit} options={[['cover', 'Fill the page'], ['contain', 'Show it all']]} onChange={(fit) => set({ fit, zoom: 1, cx: 0.5, cy: 0.5 })} />
-          <label className="field">
-            <span>Zoom</span>
-            <input type="range" min={1} max={3} step={0.01} value={c.zoom} onChange={(e) => set({ zoom: Number(e.target.value) }, 'zoom')} />
-          </label>
-          {owner > 0 && <Toggle label="Across both pages" checked={wide} onChange={(on) => studio.setWide(owner, on)} />}
-          <div className="row">
-            <button type="button" onClick={() => set({ turn: ((c.turn + 90) % 360) as typeof c.turn, cx: 0.5, cy: 0.5 })}>
-              Rotate
-            </button>
-            <button type="button" onClick={() => studio.putPhoto(owner, null)}>
-              Take out
-            </button>
-          </div>
-        </div>
+        </Block>
       ) : (
-        <p className="hint">{doc.photos.length ? 'Pick a photo below, or write something.' : 'Add photos, or write something.'}</p>
+        <p className="hint">{doc.photos.length ? 'Pick a photo below.' : 'Add photos to put one here.'}</p>
       )}
 
-      <div className="group">
-        <label className="field">
-          <span>Words</span>
-          <textarea rows={2} value={c.text} placeholder={owner === 1 ? 'Title' : 'Caption'} onChange={(e) => set({ text: e.target.value }, 'text')} />
-        </label>
-        {c.text.trim() && (
+      <Block icon={Type} label="Words" end={own.text.trim() ? <AllPages what="This lettering" onClick={() => studio.copyToAll(page, 'words')} /> : undefined}>
+        <textarea rows={2} aria-label="Words" value={own.text} placeholder={page === 1 ? 'Title' : 'Write something'} onChange={(e) => setOwn({ text: e.target.value }, 'text')} />
+        {own.text.trim() && (
           <>
-            <Choice<TextSize> label="Size" value={c.size} options={[['s', 'Small'], ['m', 'Medium'], ['l', 'Large']]} onChange={(size) => set({ size })} />
-            {c.photo && <Choice label="Place" value={c.place} options={[['below', 'Under the photo'], ['over', 'On the photo']]} onChange={(place) => set({ place })} />}
-            {c.photo && c.place === 'over' && <Choice label="Colour" value={c.ink} options={[['light', 'White'], ['dark', 'Black']]} onChange={(ink) => set({ ink })} />}
+            <div className="tools">
+              <select aria-label="Lettering" value={font} style={{ fontFamily: `"${font}"` }} onChange={(e) => setOwn({ font: e.target.value, bold: own.bold && hasFace(e.target.value, 700, 'normal'), italic: own.italic && hasFace(e.target.value, 400, 'italic') })}>
+                {BOOK_FONTS.map((f) => (
+                  <option key={f.family} value={f.family} style={{ fontFamily: `"${f.family}"` }}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+              <IconButton icon={Bold} label="Bold" pressed={own.bold} disabled={!hasFace(font, 700, 'normal')} onClick={() => setOwn({ bold: !own.bold })} />
+              <IconButton icon={Italic} label="Italic" pressed={own.italic} disabled={!hasFace(font, 400, 'italic')} onClick={() => setOwn({ italic: !own.italic })} />
+            </div>
+            <Range label="Text size" icon={Type} value={Math.round(own.scale * unit * 2) / 2} min={5} max={Math.round(unit * 8)} step={0.5} unit="pt" onChange={(pt) => setOwn({ scale: pt / unit }, 'size')} />
+            <div className="tools is-even">
+              <Segments
+                label="Alignment"
+                value={own.align}
+                options={[
+                  { value: 'left', label: 'Left', icon: AlignLeft },
+                  { value: 'center', label: 'Centre', icon: AlignCenter },
+                  { value: 'right', label: 'Right', icon: AlignRight },
+                ]}
+                onChange={(align) => setOwn({ align })}
+              />
+              <Segments
+                label="Position"
+                value={words.at}
+                options={[
+                  { value: 'top', label: 'Top', icon: AlignVerticalJustifyStart },
+                  { value: 'middle', label: 'Middle', icon: AlignVerticalJustifyCenter },
+                  { value: 'bottom', label: 'Bottom', icon: AlignVerticalJustifyEnd },
+                ]}
+                onChange={(valign) => setOwn({ valign, ...(valign === 'middle' && c.photo ? { place: 'over' as const } : {}) })}
+              />
+            </div>
+            {c.photo && c.fit !== 'full' && (
+              <Segments
+                label="Words and photo"
+                value={words.over ? 'over' : 'below'}
+                options={[
+                  { value: 'below', label: 'Beside the photo', what: 'The photo makes room for the words', icon: WordsBeside },
+                  { value: 'over', label: 'On the photo', icon: WordsOver },
+                ]}
+                onChange={(place) => setOwn({ place, ...(place === 'below' && words.at === 'middle' ? { valign: 'bottom' as const } : {}) })}
+              />
+            )}
+            <Swatches label="Text colour" value={own.color} auto={{ label: 'Automatic', colour: words.over ? '#ffffff' : inkOn(background) }} onChange={(color, group) => setOwn({ color }, group)} />
           </>
         )}
-      </div>
-    </section>
-  );
-}
+      </Block>
 
-export function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <label className="toggle">
-      <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span>{label}</span>
-    </label>
+      <Block icon={PaintBucket} label="Page colour" end={own.background !== null ? <AllPages what="This colour" onClick={() => studio.copyToAll(page, 'background')} /> : undefined}>
+        <Swatches label="Page colour" value={own.background} auto={{ label: 'Same as the book', colour: doc.background }} onChange={(b, group) => setOwn({ background: b }, group)} />
+      </Block>
+    </aside>
   );
 }

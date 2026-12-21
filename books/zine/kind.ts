@@ -1,5 +1,5 @@
 import { gridLines, gridSlots } from '../../src/studio/book';
-import type { BookKind, Design, PrintSheet, Size, Step, StepArt } from '../../src/studio/types';
+import type { BookKind, Design, Folds, PrintSheet, Size, Step, StepArt } from '../../src/studio/types';
 
 /**
  * The zine half of the zine maker: which zines there are, where their pages sit on the sheet, and
@@ -18,8 +18,17 @@ const lines = (cols: number, rows: number, list: [('fold' | 'crease' | 'cut'), n
   lines: list.map(([kind, x1, y1, x2, y2]) => ({ kind, from: [x1, y1], to: [x2, y2] })),
 });
 
+/** Sheets folded in half inside each other. The fold of the outermost wraps two layers of each of the others. */
+const nested = (sheets: number, trimmed: boolean): Folds => {
+  const spine = (page: number) => {
+    const depth = Math.floor((Math.min(page, sheets * 4 + 1 - page) - 1) / 2);
+    return 2 * (sheets - 1 - depth);
+  };
+  return { trimmed, pages: Array.from({ length: sheets * 4 }, (_, i) => ({ spine: spine(i + 1), open: null })) };
+};
+
 const actualSize = 'at actual size (100%), not "fit to page"';
-const oneSide = (noun: string): string => `Print ${noun} on one side, ${actualSize}. With a poster, print the second page on the back.`;
+const oneSide = (noun: string): string => `Print ${noun} on one side, ${actualSize}. If the file has a second page, print it on the back.`;
 const bothSides = (n: string) => `Print ${n} on both sides, ${actualSize}. Choose "flip on short edge".`;
 
 const mini: Design = {
@@ -51,6 +60,8 @@ const mini: Design = {
       back: null,
     },
   ],
+  // The cover fold wraps the six layers between; 3-4 and 7-8 are joined at the open side.
+  folds: () => ({ trimmed: false, pages: [[6, null], [0, null], [0, 0], [0, 0], [0, null], [0, null], [0, 0], [6, 0]].map(([spine, open]) => ({ spine: spine!, open })) }),
   steps: () => [
     { text: oneSide('the sheet'), art: lines(4, 2, [], false, [3, 1]) },
     { text: 'Fold it in half three times: long way, short way, short way again. Press each fold hard, then open it flat.', art: lines(4, 2, [['fold', 0, 1, 4, 1], ['fold', 1, 0, 1, 2], ['fold', 2, 0, 2, 2], ['fold', 3, 0, 3, 2]]) },
@@ -85,6 +96,8 @@ const french: Design = {
       back: null,
     },
   ],
+  // Folded in half first, so it is two layers inside each other, like a sheet in a sheet.
+  folds: () => ({ trimmed: false, pages: [2, 0, 0, 2].map((spine) => ({ spine, open: null })) }),
   steps: () => [
     { text: oneSide('the sheet'), art: lines(2, 2, [], true, [1, 1]) },
     { text: 'Fold the top half behind the bottom half, pictures outside.', art: lines(2, 2, [['fold', 0, 1, 2, 1]], true, [1, 1]) },
@@ -188,6 +201,7 @@ const minibook: Design = {
       },
     ];
   },
+  folds: () => nested(4, true),
   steps: () => [
     { text: bothSides('the sheet'), art: lines(4, 2, [], false, [1, 1]) },
     { text: 'Hold it with the cover facing you and fold the top half behind the bottom half.', art: lines(4, 2, [['fold', 0, 1, 4, 1]], false, [1, 1]) },
@@ -216,6 +230,7 @@ const booklet: Design = {
   orientation: 'landscape',
   pageSize: (s) => grid(s, 2, 1),
   sheets: bookletSheets,
+  folds: (pages) => nested(pages / 4, true),
   steps: (pages): Step[] => [
     { text: bothSides(`the ${pages / 4} sheets`), art: lines(2, 1, [], false, [1, 0]) },
     { text: 'Fold each sheet in half, with its lowest page number on the outside.', art: lines(2, 1, [['fold', 1, 0, 1, 1]], false, [1, 0]) },

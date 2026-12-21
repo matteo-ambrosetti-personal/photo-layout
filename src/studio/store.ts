@@ -1,5 +1,5 @@
 import { createStore, type StoreApi } from 'zustand';
-import { contentOf, designOf, emptyPage, fillEmpty, fitPages, isCovered, newDoc, ownerOf, partnerOf, planOf, withPhoto } from './book';
+import { contentOf, designOf, emptyPage, fillEmpty, fitPages, newDoc, ownerOf, partnerOf, planOf, upgrade, usedPhotos, withPhoto } from './book';
 import { exportBook, saveFile, type Output } from './export';
 import { Library, photoKey } from './photos';
 import type { BookDoc, BookKind, PageContent } from './types';
@@ -24,6 +24,8 @@ export interface Studio {
   putPhoto(page: number, photo: string | null): void;
   swap(a: number, b: number): void;
   setWide(page: number, wide: boolean): void;
+  /** Gives every page the look of this page's words, or its colour. */
+  copyToAll(page: number, what: 'words' | 'background'): void;
   setDesign(id: string): void;
   setCount(count: number): void;
   setPoster(on: boolean): void;
@@ -64,7 +66,7 @@ export function createStudio(kind: BookKind): Studio {
       const design = kind.designs.find((d) => d.id === saved.design) ?? kind.designs[0];
       const ok = design.id === saved.design;
       const count = ok ? saved.count : design.pages.start;
-      set({ ready: true, doc: { ...saved, design: design.id, count, pages: fitPages(saved.pages, count) } });
+      set({ ready: true, doc: { ...upgrade(kind, saved), design: design.id, count, pages: fitPages(upgrade(kind, saved).pages, count) } });
     })
     .catch(() => set({ ready: true, notice: 'This browser does not keep your work (private mode, perhaps). Download it before you close the page.' }));
 
@@ -111,11 +113,11 @@ export function createStudio(kind: BookKind): Studio {
     store,
     edit,
     setPage: (page, p, group) => edit((d) => patch(d, page, (c) => ({ ...c, ...p })), group && `${group}-${page}`),
-    putPhoto: (page, photo) => edit((d) => put(d, isCovered(d, page) ? ownerOf(page, d.count) : page, photo)),
+    putPhoto: (page, photo) => edit((d) => put(d, ownerOf(d, page), photo)),
     swap: (a, b) =>
       edit((d) => {
-        const x = isCovered(d, a) ? ownerOf(a, d.count) : a;
-        const y = isCovered(d, b) ? ownerOf(b, d.count) : b;
+        const x = ownerOf(d, a);
+        const y = ownerOf(d, b);
         if (x === y) return d;
         // Only the photos trade places: words, like a title on the cover, belong to their page.
         const A = contentOf(d, x);
@@ -125,12 +127,25 @@ export function createStudio(kind: BookKind): Studio {
       }),
     setWide: (page, wide) =>
       edit((d) => {
-        const owner = ownerOf(page, d.count);
+        const owner = ownerOf(d, page);
         const other = partnerOf(owner, d.count);
-        const photo = contentOf(d, page).photo ?? contentOf(d, owner).photo;
-        if (!wide) return patch(d, owner, (c) => ({ ...c, wide: false, zoom: 1, cx: 0.5, cy: 0.5 }));
-        const cleared = patch(d, other, (c) => withPhoto(c, null));
-        return patch(cleared, owner, (c) => ({ ...withPhoto(c, photo), wide: !!photo, turn: contentOf(d, page).turn }));
+        const next = patch(d, owner, (c) => ({ ...c, wide: wide && !!c.photo, zoom: 1, cx: 0.5, cy: 0.5 }));
+        // The neighbour keeps its own photo underneath: it shows again when this one stops running across.
+        if (wide) return patch(next, other, (c) => ({ ...c, wide: false }));
+        const c = contentOf(next, other);
+        const spare = c.photo || c.text.trim() ? undefined : d.photos.find((p) => !usedPhotos(next, hasPoster(next)).has(p.id));
+        return spare ? put(next, other, spare.id) : next;
+      }),
+    copyToAll: (page, what) =>
+      edit((d) => {
+        const c = contentOf(d, page);
+        if (what === 'background') {
+          const plain = (x: PageContent) => ({ ...x, background: null });
+          return { ...d, background: c.background ?? d.background, pages: d.pages.map(plain), posterPage: plain(d.posterPage) };
+        }
+        const { scale, bold, italic, align, valign, place, color } = c;
+        const same = (x: PageContent) => ({ ...x, font: null, scale, bold, italic, align, valign, place, color });
+        return { ...d, font: c.font ?? d.font, pages: d.pages.map(same), posterPage: same(d.posterPage) };
       }),
     setDesign: (id) => {
       const design = kind.designs.find((d) => d.id === id);
@@ -186,7 +201,7 @@ export function createStudio(kind: BookKind): Studio {
     undo: () => step('past'),
     redo: () => step('future'),
     startOver: () => {
-      edit((d) => ({ ...newDoc(kind), design: d.design, paper: d.paper, count: d.count, pages: fitPages([], d.count), posterPage: emptyPage() }));
+      edit((d) => ({ ...newDoc(kind), design: d.design, paper: d.paper, paperMm: d.paperMm, compensate: d.compensate, foldFront: d.foldFront, foldBack: d.foldBack, count: d.count, pages: fitPages([], d.count), posterPage: emptyPage() }));
       set({ selected: null });
     },
     select: (selected) => set({ selected }),
