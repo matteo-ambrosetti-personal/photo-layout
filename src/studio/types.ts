@@ -97,25 +97,30 @@ export interface BookKind {
   designs: Design[];
 }
 
-/**
- * - cover: the photo fills the space inside the border, cropped if needed
- * - contain: all of the photo shows inside the border
- * - full: the photo fills the page to its edges, whatever the border
- */
-export type Fit = 'cover' | 'contain' | 'full';
-
-/** What the person put on one page. */
-export interface PageContent {
+/** A place for a photo on a page, and how the photo sits in it. */
+export interface PhotoFrame {
   photo: string | null;
-  fit: Fit;
+  /** Fill the frame, cropped if needed, or show the whole photo inside it. */
+  fit: 'cover' | 'contain';
   zoom: number;
   cx: number;
   cy: number;
   turn: 0 | 90 | 180 | 270;
-  /** The photo runs across this page and the one beside it. */
-  wide: boolean;
+}
+
+/** What the person put on one page. */
+export interface PageContent {
+  /** At least as many as the layout shows. Photos past the end wait for a layout with more places. */
+  frames: PhotoFrame[];
+  /** How many photos and where: a template of src/studio/layouts.ts. */
+  layout: string;
+  /** The photos reach the page's edges, whatever the border. */
+  bleed: boolean;
+  /** The frame whose photo runs over this page and the one beside it, or null. */
+  across: number | null;
   /** Colour of the page, or null for the book's. */
   background: string | null;
+  /** Words, on the inner pages. The front and back have a CoverLook instead. */
   text: string;
   /** Font family, or null for the book's. */
   font: string | null;
@@ -124,12 +129,40 @@ export interface PageContent {
   bold: boolean;
   italic: boolean;
   align: 'left' | 'center' | 'right';
-  /** Null puts captions at the bottom, titles and pages of words in the middle. */
+  /** Null puts captions at the bottom and pages of words in the middle. */
   valign: 'top' | 'middle' | 'bottom' | null;
-  /** Beside the photo, which makes room, or on top of it. */
+  /** Beside the photos, which make room, or on top of them. */
   place: 'below' | 'over';
+  /** Share of the page kept for words beside the photos, in percent; 0 takes what the words need. */
+  room: number;
   /** Null picks white or black, whichever reads best. */
   color: string | null;
+}
+
+export type CoverField = 'title' | 'subtitle' | 'author' | 'date' | 'issue' | 'copies' | 'about' | 'link';
+export type CoverStyle = 'middle' | 'top' | 'label' | 'band' | 'frame' | 'side';
+
+/** How the front or the back is dressed. What it says is in the book's `info`, typed once for both. */
+export interface CoverLook {
+  style: CoverStyle;
+  show: CoverField[];
+  font: string | null;
+  scale: number;
+  color: string | null;
+  /** Colour of the band, label, strip or frame. */
+  accent: string;
+}
+
+/** Automatic numbers: one per page, or one per picture. */
+export interface Numbers {
+  on: 'off' | 'page' | 'photo';
+  /** Outside is away from the spine, so it changes side from page to page. */
+  h: 'outside' | 'centre' | 'inside';
+  v: 'top' | 'bottom';
+  scale: number;
+  color: string | null;
+  /** Number the front and back too. */
+  covers: boolean;
 }
 
 export interface PhotoInfo {
@@ -142,13 +175,15 @@ export interface PhotoInfo {
 }
 
 export interface BookDoc {
-  version: 2;
+  version: 3;
   design: string;
   paper: string;
   /** Pages in the book; the list below may be longer after switching to a shorter design. */
   count: number;
   /** Empty edge around the photos, as a percentage of the page's short side. */
   border: number;
+  /** Space between photos on the same page, in the same percentage. */
+  gap: number;
   background: string;
   /** Thickness of the paper in mm, and whether pages are moved to make up for it. */
   paperMm: number;
@@ -158,7 +193,12 @@ export interface BookDoc {
   foldBack: boolean;
   poster: boolean;
   font: string;
-  title: string;
+  info: Record<CoverField, string>;
+  /** The edition line leaves a blank, to number each copy by hand. */
+  byHand: boolean;
+  front: CoverLook;
+  back: CoverLook;
+  numbers: Numbers;
   pages: PageContent[];
   posterPage: PageContent;
   photos: PhotoInfo[];

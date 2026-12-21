@@ -38,10 +38,7 @@ export const BOOK_FONTS: FontDef[] = [
 
 export const loadBookFonts = () => registerFonts(document.fonts, BOOK_FONTS);
 
-/** Whether a face has a true bold or italic. */
-export const hasFace = (family: string, weight: number, style: 'normal' | 'italic') => !!BOOK_FONTS.find((f) => f.family === family)?.faces.some((x) => x.weight === weight && x.style === style);
-
-/** The font a print file needs, with an address the render worker can load. */
-export function fontForWorker(family: string): FontDef[] {
-  return BOOK_FONTS.filter((f) => f.family === family).map((f) => ({ ...f, faces: f.faces.map((x) => ({ ...x, url: new URL(x.url, document.baseURI).href })) }));
+/** The fonts a print file needs, with addresses the render worker can load. */
+export function fontForWorker(families: string[]): FontDef[] {
+  return BOOK_FONTS.filter((f) => families.includes(f.family)).map((f) => ({ ...f, faces: f.faces.map((x) => ({ ...x, url: new URL(x.url, document.baseURI).href })) }));
 }

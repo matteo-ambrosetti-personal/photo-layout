@@ -1,5 +1,6 @@
 import { gridLines, gridSlots } from '../../src/studio/book';
-import type { BookKind, Design, Folds, PrintSheet, Size, Step, StepArt } from '../../src/studio/types';
+import { actualSize, bothSides, fixed, grid, lines, nested } from '../../src/studio/designs';
+import type { BookKind, Design } from '../../src/studio/types';
 
 /**
  * The zine half of the zine maker: which zines there are, where their pages sit on the sheet, and
@@ -7,29 +8,7 @@ import type { BookKind, Design, Folds, PrintSheet, Size, Step, StepArt } from '.
  * turning the sheet over left to right (on the printer: flip on the short edge for a landscape sheet).
  */
 
-const fixed = (n: number) => ({ min: n, max: n, step: n, start: n });
-const grid = (sheet: Size, cols: number, rows: number): Size => ({ w: sheet.w / cols, h: sheet.h / rows });
-const lines = (cols: number, rows: number, list: [('fold' | 'crease' | 'cut'), number, number, number, number][], portrait = false, mark?: [number, number]): StepArt => ({
-  kind: 'grid',
-  cols,
-  rows,
-  portrait,
-  mark,
-  lines: list.map(([kind, x1, y1, x2, y2]) => ({ kind, from: [x1, y1], to: [x2, y2] })),
-});
-
-/** Sheets folded in half inside each other. The fold of the outermost wraps two layers of each of the others. */
-const nested = (sheets: number, trimmed: boolean): Folds => {
-  const spine = (page: number) => {
-    const depth = Math.floor((Math.min(page, sheets * 4 + 1 - page) - 1) / 2);
-    return 2 * (sheets - 1 - depth);
-  };
-  return { trimmed, pages: Array.from({ length: sheets * 4 }, (_, i) => ({ spine: spine(i + 1), open: null })) };
-};
-
-const actualSize = 'at actual size (100%), not "fit to page"';
 const oneSide = (noun: string): string => `Print ${noun} on one side, ${actualSize}. If the file has a second page, print it on the back.`;
-const bothSides = (n: string) => `Print ${n} on both sides, ${actualSize}. Choose "flip on short edge".`;
 
 const mini: Design = {
   id: 'mini-8',
@@ -211,33 +190,4 @@ const minibook: Design = {
   ],
 };
 
-function bookletSheets(s: Size, pages: number): PrintSheet[] {
-  const fold = gridLines(s, 2, 1, [['fold', 1, 0, 1, 1]]);
-  return Array.from({ length: pages / 4 }, (_, i) => ({
-    front: { slots: gridSlots(s, [[pages - 2 * i, 1 + 2 * i]]), lines: fold },
-    back: { slots: gridSlots(s, [[2 + 2 * i, pages - 1 - 2 * i]]), lines: fold },
-  }));
-}
-
-const booklet: Design = {
-  id: 'booklet',
-  name: 'Stapled booklet',
-  summary: 'The classic: half-sheet pages, as many as you need',
-  needs: 'Stapler',
-  pages: { min: 8, max: 48, step: 4, start: 16 },
-  posterBack: false,
-  twoSided: true,
-  orientation: 'landscape',
-  pageSize: (s) => grid(s, 2, 1),
-  sheets: bookletSheets,
-  folds: (pages) => nested(pages / 4, true),
-  steps: (pages): Step[] => [
-    { text: bothSides(`the ${pages / 4} sheets`), art: lines(2, 1, [], false, [1, 0]) },
-    { text: 'Fold each sheet in half, with its lowest page number on the outside.', art: lines(2, 1, [['fold', 1, 0, 1, 1]], false, [1, 0]) },
-    { text: 'Slip the sheets inside each other. The cover goes on the outside and the page numbers run in order.', art: { kind: 'nest' } },
-    { text: 'Put two staples through the fold from the outside. A long-reach stapler makes this easy.', art: { kind: 'staple' } },
-    { text: 'Press it flat. If the inner pages stick out, trim the open edge.', art: { kind: 'book' } },
-  ],
-};
-
-export const zine: BookKind = { id: 'zine', name: 'Zine', noun: 'zine', designs: [mini, french, minibook, snake, booklet] };
+export const zine: BookKind = { id: 'zine', name: 'Zine', noun: 'zine', designs: [mini, french, minibook, snake] };

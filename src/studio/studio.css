@@ -41,7 +41,8 @@ p {
 
 button,
 select,
-textarea {
+textarea,
+input[type='text'] {
   font: inherit;
   color: inherit;
 }
@@ -162,8 +163,9 @@ h2:focus,
   display: grid;
   grid-auto-rows: max-content;
   align-content: start;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.9rem;
-  width: 17rem;
+  width: 18rem;
   padding: 0.8rem;
   overflow-y: auto;
   border-left: 1px solid var(--line);
@@ -173,17 +175,6 @@ main {
   grid-area: main;
   padding: 1.1rem 1.5rem 2rem;
   overflow-y: auto;
-}
-
-.panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.panel-head h2 {
-  font-size: 1.25rem;
 }
 
 /* ---- controls ---- */
@@ -209,7 +200,8 @@ button.icon.small {
 }
 
 button.icon[aria-pressed='true'],
-button.icon[aria-expanded='true'] {
+button.icon[aria-expanded='true'],
+button.icon[data-on] {
   border-color: var(--accent);
   background: var(--tint);
 }
@@ -480,6 +472,7 @@ button.swatch:hover:not(:disabled) {
 
 .block {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
   padding-top: 0.7rem;
   border-top: 1px solid var(--line);
@@ -517,7 +510,8 @@ button.swatch:hover:not(:disabled) {
 }
 
 .page-panel select,
-.page-panel textarea {
+.page-panel textarea,
+.field-row input {
   width: 100%;
   min-width: 0;
   min-height: 2.5rem;
@@ -529,6 +523,124 @@ button.swatch:hover:not(:disabled) {
 
 .page-panel textarea {
   resize: vertical;
+}
+
+.block > .segments span {
+  min-width: 0;
+  padding: 0;
+}
+
+.layouts,
+.styles,
+.field-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.layouts button {
+  display: grid;
+  place-items: center;
+  width: 3.4rem;
+  min-height: 2.9rem;
+  padding: 0.3rem;
+  border-color: transparent;
+}
+
+.layouts [aria-checked='true'],
+.styles [aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--tint);
+}
+
+.layout-page {
+  fill: var(--raise);
+  stroke: var(--muted);
+}
+
+.layout-photo {
+  fill: color-mix(in oklab, currentColor 45%, transparent);
+}
+
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  max-height: 11rem;
+  padding: 3px;
+  overflow-y: auto;
+}
+
+.picker > button {
+  width: 3rem;
+  min-height: 0;
+  height: 3rem;
+  padding: 0;
+}
+
+.picker > button:not(.icon) {
+  border: 0;
+  border-radius: 2px;
+}
+
+.picker > button.icon {
+  border-color: var(--control);
+}
+
+.picker img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  object-fit: cover;
+}
+
+.picker .is-used img {
+  opacity: 0.45;
+}
+
+.fields {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.field-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.field-row > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.styles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.styles button {
+  display: grid;
+  place-items: center;
+  padding: 0.35rem;
+  border-color: transparent;
+}
+
+.styles svg {
+  display: block;
+  width: 100%;
+  max-height: 6.5rem;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.accent {
+  display: flex;
+  gap: 0.55rem;
+}
+
+.accent > span {
+  color: var(--muted);
 }
 
 /* ---- the rail ---- */
@@ -589,12 +701,14 @@ button.swatch:hover:not(:disabled) {
 
 .flyout {
   position: absolute;
-  top: 0.6rem;
+  top: var(--top, 0.6rem);
   left: calc(100% + 0.5rem);
   display: grid;
   gap: 0.7rem;
   width: 17rem;
+  max-height: calc(100dvh - 5rem);
   padding: 0.9rem;
+  overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--raise);
@@ -618,17 +732,16 @@ button.swatch:hover:not(:disabled) {
 
 .designs {
   display: grid;
-  gap: 0.25rem;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
 }
 
 .design {
   position: relative;
   display: grid;
   justify-items: center;
-  align-content: center;
-  gap: 0.15rem;
-  width: 3.4rem;
-  height: 3.5rem;
+  gap: 0.5rem;
+  padding: 0.8rem 0.4rem 0.6rem;
   border: 1px solid transparent;
   border-radius: var(--radius);
 }
@@ -642,13 +755,74 @@ button.swatch:hover:not(:disabled) {
   background: var(--tint);
 }
 
-.design svg {
+.design strong {
+  font-weight: 500;
+}
+
+.design-drawing {
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+}
+
+.design-drawing svg {
   width: 2.6rem;
   height: 1.85rem;
 }
 
-.design span {
+.design .design-drawing svg {
+  width: 4.6rem;
+  height: 3.3rem;
+}
+
+.design-drawing span {
   font: 500 0.72rem/1 'JetBrains Mono', monospace;
+}
+
+.rail button:has(.design-drawing) {
+  width: 3.4rem;
+  height: 3.6rem;
+}
+
+/* A right-hand page, with its spine on the left: pick where its number goes. */
+.corners {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.corner-page {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-content: space-between;
+  width: 7.5rem;
+  height: 9.4rem;
+  border: 1.5px solid var(--muted);
+  border-left: 5px double var(--muted);
+  background: var(--bg);
+}
+
+.corner-page button {
+  display: grid;
+  place-items: center;
+  min-height: 2.4rem;
+  padding: 0;
+  border: 0;
+}
+
+.corner-page button::before {
+  content: '';
+  width: 0.55rem;
+  height: 0.55rem;
+  border: 1.5px solid var(--muted);
+  border-radius: 50%;
+}
+
+.corner-page [aria-checked='true']::before {
+  width: 0.9rem;
+  height: 0.9rem;
+  border-color: var(--accent);
+  background: var(--accent);
 }
 
 /* ---- explanations on hover ---- */
@@ -696,7 +870,7 @@ button.swatch:hover:not(:disabled) {
   fill: #fff;
 }
 
-.design .sheet-cover {
+.design-drawing .sheet-cover {
   fill: color-mix(in oklab, var(--accent) 45%, transparent);
 }
 
@@ -704,7 +878,7 @@ button.swatch:hover:not(:disabled) {
   stroke: #fff;
 }
 
-.design .sheet-paper {
+.design-drawing .sheet-paper {
   fill: var(--raise);
   stroke: var(--muted);
   stroke-width: 3;
@@ -750,23 +924,13 @@ button.swatch:hover:not(:disabled) {
   color: var(--muted);
 }
 
-.flatplan,
-.sheets {
+.flatplan {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--spread, 17rem)), 1fr));
   gap: 1.6rem;
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.sheets {
-  --spread: 26rem;
-}
-
-.sheets svg {
-  height: auto;
-  box-shadow: 0 1px 10px rgb(0 0 0 / 0.22);
 }
 
 .spread {
@@ -780,15 +944,28 @@ button.swatch:hover:not(:disabled) {
 }
 
 .spread-label {
+  display: flex;
+  text-align: center;
   margin-top: 0.5rem;
   color: var(--muted);
   font-size: 0.9rem;
 }
 
-.page {
+.spread-label span {
+  flex: 1;
+}
+
+.page-slot {
   position: relative;
   flex: 1;
   min-width: 0;
+}
+
+.page {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
   min-height: 0;
   padding: 0;
   border: 0;
@@ -796,7 +973,7 @@ button.swatch:hover:not(:disabled) {
   background: #fff;
 }
 
-.page + .page {
+.page-slot + .page-slot > .page {
   box-shadow: -1px 0 0 rgb(0 0 0 / 0.14);
 }
 
@@ -804,6 +981,29 @@ button.swatch:hover:not(:disabled) {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.page-edit {
+  position: absolute;
+  z-index: 2;
+  top: 0.4rem;
+  right: 0.4rem;
+  background: var(--raise);
+}
+
+.page-edit.icon:hover {
+  background: color-mix(in oklab, var(--accent) 25%, var(--raise));
+}
+
+.empty-place {
+  fill: none;
+  stroke: #7b8a8c;
+  stroke-linecap: round;
+}
+
+.chosen-place {
+  fill: none;
+  stroke: var(--accent);
 }
 
 .page.is-selected,
@@ -826,25 +1026,127 @@ button.swatch:hover:not(:disabled) {
   color: #5d6b6d;
 }
 
-.page-preview {
-  --tallest: 13rem;
+.preview-fold {
+  stroke: rgb(0 0 0 / 0.35);
+}
+
+/* ---- one thing at a time, as large as fits: a page or a printed sheet ---- */
+
+.stage-view {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0.8rem;
+  height: 100%;
+}
+
+.stage-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: 0;
+}
+
+.stage-fit {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  min-height: 0;
+  container-type: size;
+}
+
+.page-stage,
+.sheet-stage {
   display: block;
-  justify-self: center;
-  width: min(100%, var(--tallest) * var(--ratio));
+  width: min(100cqw, 100cqh * var(--ratio));
   aspect-ratio: var(--ratio);
+  box-shadow: 0 1px 14px rgb(0 0 0 / 0.26);
+}
+
+.page-stage.can-move {
+  cursor: grab;
   touch-action: none;
 }
 
-.page-preview.can-move {
-  cursor: grab;
-}
-
-.page-preview.can-move:active {
+.page-stage.can-move:active {
   cursor: grabbing;
 }
 
-.preview-fold {
-  stroke: rgb(0 0 0 / 0.35);
+.stage-name {
+  font-size: 1.15rem;
+  text-align: center;
+}
+
+.stage-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem 1rem;
+  min-height: 2.6rem;
+}
+
+.strip.page-bar li button {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+  height: auto;
+}
+
+.strip.page-bar li button:hover {
+  background: none;
+}
+
+.page-bar svg {
+  display: block;
+  height: 4.2rem;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.page-bar span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.page-bar [aria-current] svg {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.page-bar [aria-current] span {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.page-bar ul {
+  justify-content: safe center;
+}
+
+.ghost {
+  fill: none;
+  --shift: #c2185b;
+}
+
+.ghost-before {
+  stroke: #4b5a5c;
+}
+
+.ghost-after,
+.ghost-arrow {
+  stroke: var(--shift);
+}
+
+.ghost-halo {
+  stroke: #fff;
+}
+
+.ghost-tag {
+  fill: #fff;
+}
+
+.ghost text {
+  fill: #20292b;
+  font-family: 'JetBrains Mono', monospace;
 }
 
 /* ---- photos ---- */
@@ -903,6 +1205,13 @@ button.swatch:hover:not(:disabled) {
 }
 
 /* ---- guide and messages ---- */
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
 
 .guide {
   width: min(46rem, calc(100vw - 2rem));
@@ -1137,18 +1446,13 @@ button.swatch:hover:not(:disabled) {
   width: min(20rem, 100%);
 }
 
-/* ---- phones: one column, the page's controls rise from the bottom ---- */
+/* ---- phones: one column, the page's controls under the page ---- */
 
 @media (max-width: 760px) {
   .maker {
     display: block;
     height: auto;
     padding-bottom: 4.5rem;
-  }
-
-  /* Room to scroll the selected page clear of its controls. */
-  .maker:has(.page-panel) {
-    padding-bottom: 72dvh;
   }
 
   .top {
@@ -1196,8 +1500,7 @@ button.swatch:hover:not(:disabled) {
     border-bottom: 1px solid var(--line);
   }
 
-  .rail-list,
-  .designs {
+  .rail-list {
     display: flex;
     align-items: center;
   }
@@ -1208,8 +1511,7 @@ button.swatch:hover:not(:disabled) {
     overflow-x: auto;
   }
 
-  .rail-list > *,
-  .designs > * {
+  .rail-list > * {
     flex: none;
   }
 
@@ -1226,6 +1528,7 @@ button.swatch:hover:not(:disabled) {
     left: 0.6rem;
     right: 0.6rem;
     width: auto;
+    max-height: 70dvh;
   }
 
   .strip {
@@ -1234,27 +1537,22 @@ button.swatch:hover:not(:disabled) {
     border: 0;
   }
 
+  .page-bar {
+    order: 4;
+  }
+
   .page-panel {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: 3;
+    order: 5;
     width: auto;
-    max-height: 70dvh;
     border: 0;
-    border-top: 1px solid var(--line);
-    background: var(--raise);
-    box-shadow: 0 -6px 24px rgb(0 0 0 / 0.25);
   }
 
-  .page-panel .panel-head {
-    position: sticky;
-    top: -0.8rem;
-    z-index: 1;
-    background: var(--raise);
+  .stage-view {
+    height: min(26rem, 62dvh);
   }
 
-  .page-preview {
-    --tallest: 9rem;
+  .stage-row {
+    gap: 0.2rem;
   }
 
   .book {

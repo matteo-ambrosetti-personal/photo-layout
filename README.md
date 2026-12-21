@@ -110,8 +110,10 @@ Safari and Firefox can open the app and import low-res copies, but they cannot k
 
 It is built in two parts, so the next kind of book needs little new code:
 
-- **The shared part, `src/studio/`**: adding and storing photos, putting them on pages, words, undo, autosave, the page, sheet and book views, the correction for the paper's thickness, the fold guide, and the PDF, JPG and practice sheet. It knows nothing about zines. It uses Album Studio's decoders, print renderer and PDF writer.
-- **The book part, `books/<name>/`**: `kind.ts` lists the designs. Each design (`Design` in `src/studio/types.ts`) says how many pages it has, how big they are, where each page goes on the printed sheet, where to cut and fold, and the folding steps.
+- **The shared part, `src/studio/`**: adding and storing photos, putting them on pages, page layouts (Album Studio's templates, `layouts.ts`), words, the front and back's title blocks (`coverArt.ts`), automatic numbers, undo, autosave, the pages, single page, sheet and book views, the correction for the paper's thickness, the fold guide, and the PDF, JPG and practice sheet. It knows nothing about zines. It uses Album Studio's decoders, print renderer and PDF writer.
+- **The book part, `books/<name>/`**: `kind.ts` lists the designs. Each design (`Design` in `src/studio/types.ts`) says how many pages it has, how big they are, where each page goes on the printed sheet, where to cut and fold, and the folding steps. `src/studio/designs.ts` has helpers for writing them.
+
+`books/booklet/` holds the stapled booklet, which is a kind of its own and not a zine. It is tested but has no page yet.
 
 To add a kind of book, copy `books/zine/`, write its `kind.ts`, change `book.json`, the icon and the title in `index.html`, and add `dev:<name>` and `build:<name>` scripts beside the zine ones. Test each design's page order the way `tests/unit/zine-maker.test.ts` does, by folding the sheet in code and reading the pages.
 

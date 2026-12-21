@@ -1,8 +1,10 @@
 import { layoutPlacement, PT_TO_MM, type Box } from '../model/geometry';
-import { fontCss, LINE_HEIGHT, textLines } from '../model/text';
-import type { TextBox } from '../model/types';
+import { fontCss } from '../model/text';
 import type { RenderSpec } from '../export/renderSpec';
-import { contentOf, ownerOf, partnerOf } from './book';
+import { contentOf, isCover, isCovered, ownerOf, partnerOf, shownFrames } from './book';
+import { coverArt } from './coverArt';
+import { framesIn } from './layouts';
+import { inkOn, LINE_HEIGHT, setText, textUnitPt, type Measurer, type ShapeArt, type TextArt } from './textArt';
 import { NO_SHIFT, type Shift } from './thickness';
 import type { BookDoc, PageContent, PhotoInfo, Size } from './types';
 
@@ -12,85 +14,141 @@ import type { BookDoc, PageContent, PhotoInfo, Size } from './types';
  */
 export interface PageArt {
   background: string;
-  photo: { info: PhotoInfo; clip: Box; display: Box; dst: Box; src: Box; turn: 0 | 90 | 180 | 270; dpi: number; frame: Box } | null;
-  text: { lines: string[]; box: Box; align: PageContent['align']; color: string; sizePt: number; offset: number; font: string; weight: 400 | 700; italic: boolean } | null;
+  /** Every place for a photo, by its number in the page's list, filled or not. */
+  frames: { index: number; box: Box }[];
+  photos: { index: number; info: PhotoInfo; clip: Box; display: Box; dst: Box; src: Box; turn: 0 | 90 | 180 | 270; dpi: number; frame: Box }[];
+  /** Drawn over the photos and under the words. */
+  shapes: ShapeArt[];
+  texts: TextArt[];
 }
 
-type Measurer = { font: string; measureText(s: string): { width: number } };
+/** A percentage of the page's short side, in mm. */
+export const partMm = (percent: number, page: Size): number => (percent / 100) * Math.min(page.w, page.h);
 
-/** The empty edge around the photos, in mm. */
-export const borderMm = (percent: number, page: Size): number => (percent / 100) * Math.min(page.w, page.h);
-
-/** Size of one step of `scale`, in points: 4 mm on a page of a mini zine, a little more on larger pages. */
-export const textUnitPt = (page: Size): number => (4 * (Math.sqrt(page.w * page.h) / 88) ** 0.6) / PT_TO_MM;
-
-/** Black or white, whichever reads better on a colour. */
-export function inkOn(background: string): string {
-  const n = parseInt(background.slice(1), 16);
-  const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-  return lum > 140 ? '#111111' : '#ffffff';
+/** Where the words of an inner page go. */
+export function wordsPlace(c: PageContent, hasPhoto: boolean): { over: boolean; at: 'top' | 'middle' | 'bottom' } {
+  if (!hasPhoto) return { over: false, at: c.valign ?? 'middle' };
+  return { over: c.place === 'over' || c.valign === 'middle', at: c.valign ?? 'bottom' };
 }
 
-/** Where the words of a page go, once the photo it shows is known. */
-export function wordsPlace(c: PageContent, pageNo: number, shown: PageContent | null): { over: boolean; at: 'top' | 'middle' | 'bottom' } {
-  if (!shown) return { over: false, at: c.valign ?? 'middle' };
-  const over = c.place === 'over' || shown.fit === 'full' || c.valign === 'middle';
-  return { over, at: c.valign ?? (over && pageNo <= 1 ? 'middle' : 'bottom') };
-}
+/** Home printers leave about 4 mm white, so numbers keep clear of it. */
+const NUMBER_INSET = 4.5;
 
 /** Pages are drawn as they will be read; `shift` is for the printed sheet, where they move to make up for the paper. */
 export function pageArt(doc: BookDoc, pageNo: number, page: Size, m: Measurer, shift: Shift = NO_SHIFT): PageArt {
   const own = contentOf(doc, pageNo);
-  const src = contentOf(doc, ownerOf(doc, pageNo));
-  const wide = pageNo > 0 && src.wide && !!src.photo;
-  const info = src.photo ? doc.photos.find((p) => p.id === src.photo) : undefined;
-  const full = src.fit === 'full';
-  const border = borderMm(doc.border, page);
-  const edge = full ? 0 : border;
-  const pad = Math.max(border, Math.min(page.w, page.h) * 0.05);
-  const measure = (c: PageContent) => {
-    const t: TextBox = { id: '', rect: { x: 0, y: 0, w: 1, h: 1 }, text: c.text.trim(), fontFamily: c.font ?? doc.font, fontSizePt: c.scale * textUnitPt(page), color: '', align: c.align, weight: c.bold ? 700 : 400, italic: c.italic, rotation: 0 };
-    const lines = t.text ? textLines(t, page.w - 2 * pad, m) : [];
-    return { t, lines, h: lines.length * t.fontSizePt * PT_TO_MM * LINE_HEIGHT };
-  };
-  /** Room the photo leaves for words beside it. Both halves of a wide photo leave the same. */
+  const owner = ownerOf(doc, pageNo);
+  const src = contentOf(doc, owner);
+  const shown = shownFrames(src);
+  const across = pageNo > 0 && src.across !== null && !!src.frames[src.across]?.photo;
+  const hasPhoto = shown.some((i) => src.frames[i]?.photo);
+  const unit = textUnitPt(page);
+  const edge = src.bleed ? 0 : partMm(doc.border, page);
+  const pad = Math.max(partMm(doc.border, page), partMm(5, page));
+  const both = across ? [pageNo, partnerOf(pageNo, doc.count)] : [pageNo];
+
+  const { numbers } = doc;
+  const numbered = (n: number) => n > 0 && (numbers.covers || !isCover(doc, n));
+  const numberPt = 0.75 * numbers.scale * unit;
+  const numberMm = numberPt * PT_TO_MM * LINE_HEIGHT;
+  /** A page number has a strip of its own, unless the photos reach the edges. */
+  const strip = (n: number, at: 'top' | 'bottom') => (numbers.on === 'page' && numbers.v === at && numbered(n) ? NUMBER_INSET + numberMm + 1 : 0);
+  const clear = (at: 'top' | 'bottom') => Math.max(pad, strip(pageNo, at));
+
+  const width = page.w - 2 * pad;
+  const wordsOf = (c: PageContent, h: number, w = width) => setText([{ text: c.text, scale: c.scale, bold: c.bold, italic: c.italic }], c.font ?? doc.font, unit, w, h, m);
+  /** Room the photos leave for words beside them. Both halves of a photo that runs across leave the same. */
   const room = (n: number, at: 'top' | 'bottom') => {
     const c = contentOf(doc, n);
-    const p = wordsPlace(c, n, src);
-    return c.text.trim() && !p.over && p.at === at ? measure(c).h + pad - edge + pad * 0.6 : 0;
+    const p = wordsPlace(c, hasPhoto);
+    if (!hasPhoto || isCover(doc, n) || !c.text.trim() || p.over || p.at !== at) return 0;
+    const start = Math.max(pad, strip(n, at));
+    return c.room ? Math.max((c.room / 100) * page.h, start + 2) : wordsOf(c, page.h * 0.75 - start).height + start + pad * 0.6;
   };
-  const both = wide ? [pageNo, partnerOf(pageNo, doc.count)] : [pageNo];
-  const top = Math.max(...both.map((n) => room(n, 'top')));
-  const bottom = Math.max(...both.map((n) => room(n, 'bottom')));
+  const top = Math.max(edge, ...both.map((n) => Math.max(room(n, 'top'), src.bleed ? 0 : strip(n, 'top'))));
+  const bottom = Math.max(edge, ...both.map((n) => Math.max(room(n, 'bottom'), src.bleed ? 0 : strip(n, 'bottom'))));
 
-  let photo: PageArt['photo'] = null;
-  if (info) {
-    const W = wide ? page.w * 2 : page.w;
-    const move = wide ? shift.across : shift.page;
-    // A photo that reaches the page's edges grows by what it moves, so no bare strip is left.
-    const grow = !wide && edge === 0 && src.fit !== 'contain' ? Math.abs(move) : 0;
-    const frame: Box = { x: edge - grow, y: edge + top, w: W - 2 * edge + 2 * grow, h: Math.max(1, page.h - 2 * edge - top - bottom) };
-    const right = wide && (pageNo === 1 || (pageNo !== doc.count && pageNo % 2 === 1));
-    const off = (right ? -page.w : 0) + move;
-    const l = layoutPlacement(frame.w, frame.h, info.width, info.height, { zoom: src.zoom, cx: src.cx, cy: src.cy, rotation: src.turn, flipH: false, fit: src.fit === 'contain' ? 'contain' : 'cover' });
-    const place = (b: Box): Box => ({ x: b.x + frame.x + off, y: b.y + frame.y, w: b.w, h: b.h });
+  const move = across ? shift.across : shift.page;
+  // Photos that reach the page's edges grow by what they move, so no bare strip is left.
+  const grow = !across && edge === 0 ? Math.abs(move) : 0;
+  const rightHalf = across && (pageNo === 1 || (pageNo !== doc.count && pageNo % 2 === 1));
+  const area: Box = { x: edge - grow + move - (rightHalf ? page.w : 0), y: top, w: (across ? 2 : 1) * page.w - 2 * edge + 2 * grow, h: Math.max(1, page.h - top - bottom) };
+  const boxes = across ? [area] : framesIn(src.layout, area, partMm(doc.gap, page));
+  const frames = shown.map((index, i) => ({ index, box: boxes[i] }));
+  const photos = frames.flatMap(({ index, box }): PageArt['photos'] => {
+    const f = src.frames[index];
+    const info = f?.photo ? doc.photos.find((p) => p.id === f.photo) : undefined;
+    if (!info) return [];
+    const l = layoutPlacement(box.w, box.h, info.width, info.height, { zoom: f.zoom, cx: f.cx, cy: f.cy, rotation: f.turn, flipH: false, fit: f.fit });
+    const place = (b: Box): Box => ({ x: b.x + box.x, y: b.y + box.y, w: b.w, h: b.h });
     const vis = place(l.visible);
     const x0 = Math.max(0, vis.x);
     const x1 = Math.min(page.w, vis.x + vis.w);
-    const across = src.turn % 180 ? info.height : info.width;
-    photo = { info, clip: { x: x0, y: vis.y, w: Math.max(0, x1 - x0), h: vis.h }, display: place(l.display), dst: vis, src: l.src, turn: src.turn, dpi: (across * 25.4) / l.display.w, frame: { ...frame, x: frame.x + off } };
-  }
+    const long = f.turn % 180 ? info.height : info.width;
+    return [{ index, info, clip: { x: x0, y: vis.y, w: Math.max(0, x1 - x0), h: vis.h }, display: place(l.display), dst: vis, src: l.src, turn: f.turn, dpi: (long * 25.4) / l.display.w, frame: box }];
+  });
 
   const background = own.background ?? doc.background;
-  let text: PageArt['text'] = null;
-  if (own.text.trim()) {
-    const { t, lines, h } = measure(own);
-    const { over, at } = wordsPlace(own, pageNo, photo ? src : null);
-    const box: Box = { x: pad + shift.page, y: pad, w: page.w - 2 * pad, h: page.h - 2 * pad };
-    text = { lines, box, align: own.align, color: own.color ?? (over && photo ? '#ffffff' : inkOn(background)), sizePt: t.fontSizePt, offset: (box.h - h) * { top: 0, middle: 0.5, bottom: 1 }[at], font: t.fontFamily, weight: t.weight, italic: t.italic };
+  // Words on a photo keep clear of its edges, not only of the page's.
+  const within = photos.length ? partMm(doc.border, page) + partMm(5, page) : pad;
+  const shapes: ShapeArt[] = [];
+  const texts: TextArt[] = [];
+  if (isCover(doc, pageNo)) {
+    const art = coverArt(doc, pageNo === 1 ? doc.front : doc.back, page, { pad: within, clearBottom: Math.max(within, clear('bottom')), onPhoto: photos.length > 0, background, dx: shift.page }, m);
+    shapes.push(...art.shapes);
+    texts.push(...art.texts);
+  } else if (own.text.trim()) {
+    const { over, at } = wordsPlace(own, photos.length > 0);
+    const beside = photos.length > 0 && !over;
+    const start = clear('top');
+    const end = clear('bottom');
+    // Beside photos the words start at the top of their strip; elsewhere they sit where they are told.
+    const box: Box = !beside
+      ? { x: within, y: Math.max(within, start), w: page.w - 2 * within, h: page.h - Math.max(within, start) - Math.max(within, end) }
+      : at === 'top'
+        ? { x: pad, y: start, w: width, h: Math.max(2, top - start - (own.room ? 0 : pad * 0.6)) }
+        : { x: pad, y: page.h - bottom + pad * 0.6, w: width, h: Math.max(2, bottom - end - pad * 0.6) };
+    const color = own.color ?? (over ? '#ffffff' : inkOn(background));
+    texts.push(...wordsOf(own, box.h, box.w).place({ ...box, x: box.x + shift.page }, own.align, beside ? 'top' : at, color));
   }
-  return { background, photo, text };
+
+  if (numbers.on !== 'off' && numbered(pageNo)) {
+    // The spine is on the left of odd pages.
+    const spineLeft = pageNo % 2 === 1;
+    const align = numbers.h === 'centre' ? 'center' : (numbers.h === 'outside') === spineLeft ? 'right' : 'left';
+    const put = (n: number, box: Box, color: string) => texts.push(...setText([{ text: String(n), scale: 0.75 * numbers.scale }], doc.font, unit, box.w, box.h, m).place(box, align, numbers.v, numbers.color ?? color));
+    if (numbers.on === 'page') {
+      const side = Math.max(NUMBER_INSET, edge || pad);
+      put(pageNo, { x: side + shift.page, y: NUMBER_INSET, w: page.w - 2 * side, h: page.h - 2 * NUMBER_INSET }, src.bleed && photos.length ? '#ffffff' : inkOn(background));
+    } else if (owner === pageNo) {
+      let n = photosBefore(doc, pageNo);
+      for (const p of photos) {
+        const gap = Math.max(1.2, NUMBER_INSET - Math.min(p.clip.x, page.w - p.clip.x - p.clip.w, p.clip.y, page.h - p.clip.y - p.clip.h));
+        put(++n, { x: p.clip.x + gap, y: p.clip.y + gap, w: p.clip.w - 2 * gap, h: p.clip.h - 2 * gap }, '#ffffff');
+      }
+    }
+  }
+  return { background, frames, photos, shapes, texts };
 }
+
+/** How many numbered pictures come before a page. */
+function photosBefore(doc: BookDoc, pageNo: number): number {
+  let n = 0;
+  for (let p = 1; p < pageNo; p++) {
+    if (isCovered(doc, p) || (isCover(doc, p) && !doc.numbers.covers)) continue;
+    const c = contentOf(doc, p);
+    n += shownFrames(c).filter((i) => c.frames[i]?.photo).length;
+  }
+  return n;
+}
+
+/** The frame at a point of the page, or the nearest one. */
+export function frameAt(art: PageArt, x: number, y: number): number {
+  const away = ({ box: b }: PageArt['frames'][0]) => Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), Math.max(b.y - y, 0, y - b.y - b.h));
+  return art.frames.reduce((best, f) => (away(f) < away(best) ? f : best), art.frames[0]).index;
+}
+
+export const isBlank = (art: PageArt) => !art.photos.length && !art.shapes.length && !art.texts.length && art.background === '#ffffff';
 
 /** The same page as drawing operations for the render worker. */
 export function pageSpec(art: PageArt, page: Size, dpi: number): RenderSpec {
@@ -99,11 +157,17 @@ export function pageSpec(art: PageArt, page: Size, dpi: number): RenderSpec {
   const widthPx = Math.round(page.w * k);
   const heightPx = Math.round(page.h * k);
   const full = { x: 0, y: 0, w: widthPx, h: heightPx };
-  const spec: RenderSpec = { widthPx, heightPx, backgrounds: [{ box: full, color: art.background }], images: [], borders: [], shapes: [], texts: [], pieces: [{ suffix: '', box: full, trim: full }] };
-  if (art.photo) spec.images.push({ photoId: art.photo.info.id, clip: px(art.photo.clip), dst: px(art.photo.dst), src: art.photo.src, rotation: art.photo.turn, flipH: false, filter: 'none' });
-  if (art.text) {
-    const fontPx = art.text.sizePt * PT_TO_MM * k;
-    spec.texts.push({ box: px(art.text.box), rotation: 0, font: fontCss({ italic: art.text.italic, weight: art.text.weight, fontFamily: art.text.font }, fontPx), fontPx, lineHeightPx: fontPx * LINE_HEIGHT, offsetPx: art.text.offset * k, color: art.text.color, align: art.text.align, lines: art.text.lines });
-  }
-  return spec;
+  return {
+    widthPx,
+    heightPx,
+    backgrounds: [{ box: full, color: art.background }],
+    images: art.photos.map((p) => ({ photoId: p.info.id, clip: px(p.clip), dst: px(p.dst), src: p.src, rotation: p.turn, flipH: false, filter: 'none' })),
+    borders: [],
+    shapes: art.shapes.map((s) => ({ kind: 'box', box: px(s.box), fill: s.fill, stroke: s.stroke ?? '#000000', widthPx: s.stroke ? s.widthMm * k : 0, dash: [], cap: 'butt' })),
+    texts: art.texts.map((t) => {
+      const fontPx = t.sizePt * PT_TO_MM * k;
+      return { box: px(t.box), rotation: t.rotation, font: fontCss({ italic: t.italic, weight: t.weight, fontFamily: t.font }, fontPx), fontPx, lineHeightPx: fontPx * LINE_HEIGHT, offsetPx: t.offset * k, color: t.color, align: t.align, lines: t.lines };
+    }),
+    pieces: [{ suffix: '', box: full, trim: full }],
+  };
 }

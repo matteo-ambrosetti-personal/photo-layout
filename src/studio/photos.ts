@@ -2,7 +2,8 @@ import Dexie, { type Table } from 'dexie';
 import { decodeFile, encodeJpeg, readMeta, resizeBitmap } from '../imaging/decode';
 import { kindFromName } from '../imaging/kinds';
 import type { PhotoKind } from '../model/types';
-import type { BookDoc, PhotoInfo } from './types';
+import { emptyFrame, upgrade } from './book';
+import type { BookDoc, BookKind, PageContent, PhotoInfo } from './types';
 
 interface FileRow {
   id: string;
@@ -30,8 +31,8 @@ export class Library {
   /** Addresses of the on-screen copies, by photo id. */
   readonly urls = new Map<string, string>();
 
-  constructor(kindId: string) {
-    this.db = new BookDb(kindId);
+  constructor(private kind: BookKind) {
+    this.db = new BookDb(kind.id);
   }
 
   async open(): Promise<BookDoc | null> {
@@ -43,9 +44,9 @@ export class Library {
     }
     if (!row) return null;
     // A photo whose file is gone cannot be shown or printed: leave its place empty instead of failing later.
-    const has = (id: string | null) => (id && this.urls.has(id) ? id : null);
-    const doc = row.doc;
-    return { ...doc, photos: doc.photos.filter((p) => this.urls.has(p.id)), pages: doc.pages.map((p) => ({ ...p, photo: has(p.photo) })), posterPage: { ...doc.posterPage, photo: has(doc.posterPage.photo) } };
+    const doc = upgrade(this.kind, row.doc);
+    const kept = (c: PageContent) => ({ ...c, frames: c.frames.map((f) => (f.photo && !this.urls.has(f.photo) ? emptyFrame() : f)) });
+    return { ...doc, photos: doc.photos.filter((p) => this.urls.has(p.id)), pages: doc.pages.map(kept), posterPage: kept(doc.posterPage) };
   }
 
   async save(doc: BookDoc): Promise<void> {

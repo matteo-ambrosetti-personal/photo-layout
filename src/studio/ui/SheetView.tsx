@@ -1,0 +1,41 @@
+import { useState, type CSSProperties } from 'react';
+import { partMm } from '../pageArt';
+import { usePlan, useStudio, useStudioState } from './context';
+import { IconButton, Segments } from './controls';
+import { ShiftArrow } from './glyphs';
+import { SheetDrawing } from './SheetDrawing';
+
+const TIMES = [1, 2, 5, 10, 20, 50, 100];
+
+/** The sheets as they come out of the printer, one side at a time, as large as fits. */
+export function SheetView() {
+  const studio = useStudio();
+  const plan = usePlan();
+  const { doc, showShift } = useStudioState((s) => ({ doc: s.doc, showShift: s.showShift }));
+  const [at, setAt] = useState('0');
+  const many = plan.sheets.length > 1;
+  const sides = plan.sheets.flatMap((s, i) => (['front', 'back'] as const).flatMap((side) => (s[side] ? [{ art: s[side], name: `${many ? `Sheet ${i + 1}, ` : ''}${many ? side : side === 'front' ? 'Front' : 'Back'}` }] : [])));
+  const now = sides[Number(at)] ?? sides[0];
+  // Real shifts are fractions of a millimetre: enlarge the largest to about a tenth of the page.
+  const most = Math.max(...Array.from({ length: doc.count }, (_, i) => Math.abs(plan.shift(i + 1).page)));
+  const times = most > 0 ? [...TIMES].reverse().find((t) => t * most <= plan.page.w * 0.1) ?? 1 : 1;
+  const ghost = showShift && most > 0 ? { times, inset: Math.max(3, partMm(doc.border, plan.page)) } : undefined;
+  return (
+    <section className="stage-view" aria-label="Printed sheet">
+      <div className="stage-fit">
+        <div className="sheet-stage" style={{ '--ratio': plan.sheet.w / plan.sheet.h } as CSSProperties}>
+          <SheetDrawing side={now.art} sheet={plan.sheet} doc={doc} shift={plan.shift} ghost={ghost} label={now.name} />
+        </div>
+      </div>
+      <div className="stage-foot">
+        {sides.length > 1 && <Segments label="Side" value={String(sides.indexOf(now))} options={sides.map((s, i) => ({ value: String(i), label: s.name }))} onChange={setAt} />}
+        {most > 0 && <IconButton icon={ShiftArrow} label="Show the paper shift" what="How far each picture moves to make up for the paper's thickness" pressed={showShift} onClick={() => studio.setShowShift(!showShift)} />}
+        {ghost && (
+          <p className="hint">
+            Dashed: without paper thickness. {times > 1 && `The shift is drawn ${times} times larger.`}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}

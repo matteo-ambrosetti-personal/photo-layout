@@ -49,18 +49,45 @@ export const Poster = () => (
     <path className="g-dash" d="M7 4v16M12 4v16M17 4v16M2 12h20" />
   </G>
 );
-export const FoldFront = () => (
+const Sheet = ({ front, back }: { front?: boolean; back?: boolean }) => (
   <G>
-    <path className="g-page" d="M2 5h20v14H2z" />
-    <path className="g-dash" d="M8.7 5v14M15.3 5v14M2 12h20" />
+    {/* A sheet with its lower right corner turned over, so both sides show. */}
+    {back && <path className="g-photo" d="M11 19L22 8v11z" />}
+    <path className="g-page" d="M2 5h20v3L11 19H2zM22 8v11H11" />
+    {front && <path className="g-dash" d="M8.5 5v14M2 12h15" />}
+    {back && <path className="g-dash" d="M17.5 19v-6M22 14.5h-6" />}
   </G>
 );
-/** The sheet with a corner turned over, and the lines on the side underneath. */
-export const FoldBack = () => (
+export const FoldNone = () => <Sheet />;
+export const FoldFront = () => <Sheet front />;
+export const FoldBack = () => <Sheet back />;
+export const FoldBoth = () => <Sheet front back />;
+export const NumberOnPage = () => (
   <G>
-    <path className="g-photo" d="M10 19L22 7v12z" />
-    <path className="g-page" d="M2 5h20v2L10 19H2zM22 7v12H10" />
-    <path className="g-dash" d="M16 19v-6M22 14.5h-7" />
+    <Hills x={7} y={4.5} w={10} h={11} />
+    <PageEdge />
+    <path className="g-page" d="M15.5 17.5l1.5-.8v3.3" />
+  </G>
+);
+export const NumberOnPhoto = () => (
+  <G>
+    <PageEdge />
+    <Hills x={6} y={4} w={12} h={16} />
+    <path className="g-over" d="M13.5 14.5l1.8-1v4.5" />
+  </G>
+);
+export const NumberOff = () => (
+  <G>
+    <Hills x={7} y={4.5} w={10} h={11} />
+    <PageEdge />
+  </G>
+);
+/** Where the picture was, where it goes, and the way it moves. */
+export const ShiftArrow = () => (
+  <G>
+    <rect className="g-dash" x="2.5" y="5" width="12" height="14" />
+    <rect className="g-page" x="9.5" y="5" width="12" height="14" />
+    <path className="g-page" d="M5.5 12h9m-3-3l3 3l-3 3" />
   </G>
 );
 /** Sheets folded inside each other: the inner ones stick out. */

@@ -4,7 +4,7 @@ import type { RenderPiece, RenderRequest } from '../export/render.worker';
 import { WorkerPool } from '../imaging/workerPool';
 import { planOf, type Plan } from './book';
 import { fontForWorker } from './fonts';
-import { pageArt, pageSpec, type PageArt } from './pageArt';
+import { isBlank, pageArt, pageSpec, type PageArt } from './pageArt';
 import type { Library } from './photos';
 import type { BookDoc, BookKind, PrintSide, Size } from './types';
 
@@ -23,7 +23,7 @@ export interface ExportResult {
 const sidesOf = (plan: Plan) => plan.sheets.flatMap((s, i) => [{ side: s.front, name: `sheet-${i + 1}-front` }, ...(s.back ? [{ side: s.back, name: `sheet-${i + 1}-back` }] : [])]);
 
 export function fileName(kind: BookKind, doc: BookDoc, what: Output): string {
-  const title = (doc.pages[0]?.text || kind.name).split('\n')[0].normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase().slice(0, 40) || kind.id;
+  const title = (doc.info.title.trim() || kind.name).normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase().slice(0, 40) || kind.id;
   return `${title}-${doc.paper}${what === 'practice' ? '-practice' : ''}`;
 }
 
@@ -40,10 +40,10 @@ export async function exportBook(kind: BookKind, doc: BookDoc, lib: Library, wha
   const render = async (page: number, size: Size): Promise<RenderPiece | null> => {
     const art = what === 'practice' ? numberArt(page, doc.count, size) : pageArt(doc, page, size, ctx, plan.shift(page));
     onProgress(done++, slots.length);
-    if (!art.photo && !art.text && art.background === '#ffffff') return null;
+    if (isBlank(art)) return null;
     const spec = pageSpec(art, size, what === 'practice' ? 100 : DPI);
-    const sources = art.photo ? { [art.photo.info.id]: await lib.source(art.photo.info.id) } : {};
-    return (await pool.run({ spec, sources, quality: 0.92, fonts: fontForWorker(art.text?.font ?? '') }))[0];
+    const sources = Object.fromEntries(await Promise.all(art.photos.map(async (p) => [p.info.id, await lib.source(p.info.id)] as const)));
+    return (await pool.run({ spec, sources, quality: 0.92, fonts: fontForWorker(art.texts.map((t) => t.font)) }))[0];
   };
   try {
     if (what === 'jpg') {
@@ -66,7 +66,7 @@ export async function exportBook(kind: BookKind, doc: BookDoc, lib: Library, wha
       }
       await pdf.addComposed({ mediaW: plan.sheet.w * PT, mediaH: plan.sheet.h * PT, images, lines: pdfLines(side, plan.sheet) });
     }
-    await pdf.end(doc.pages[0]?.text.split('\n')[0] || kind.name);
+    await pdf.end(doc.info.title.trim() || kind.name);
     return { name: `${name}.pdf`, blob: new Blob(chunks as BlobPart[], { type: 'application/pdf' }) };
   } finally {
     pool.terminate();
@@ -77,10 +77,10 @@ const blobOf = (b: Uint8Array, type: string) => new Blob([b as BlobPart], { type
 
 /** A page that only says its number, to try the folds on plain paper. */
 function numberArt(page: number, count: number, size: Size): PageArt {
-  const label = page === 0 ? 'Poster' : page === 1 ? '1\nCover' : page === count ? `${page}\nBack` : String(page);
+  const label = page === 0 ? 'Poster' : page === 1 ? '1\nFront' : page === count ? `${page}\nBack` : String(page);
   const lines = label.split('\n');
   const sizePt = Math.min(size.w, size.h) * 0.16 * PT;
-  return { background: '#ffffff', photo: null, text: { lines, box: { x: 0, y: 0, ...size }, align: 'center', color: '#111111', sizePt, offset: (size.h - (lines.length * sizePt * 1.25) / PT) / 2, font: 'DM Sans', weight: 400, italic: false } };
+  return { background: '#ffffff', frames: [], photos: [], shapes: [], texts: [{ lines, box: { x: 0, y: 0, ...size }, align: 'center', color: '#111111', sizePt, offset: (size.h - (lines.length * sizePt * 1.25) / PT) / 2, font: 'DM Sans', weight: 400, italic: false, rotation: 0 }] };
 }
 
 /** Every line has a white edge, so it shows on dark photos too. */

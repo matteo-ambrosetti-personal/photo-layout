@@ -28,7 +28,7 @@ export function useFilePicker() {
 /** The photos brought in. With a page selected, pressing one puts it there. */
 export function PhotoStrip() {
   const studio = useStudio();
-  const { doc, selected } = useStudioState((s) => ({ doc: s.doc, selected: s.selected }));
+  const { doc, selected, frame } = useStudioState((s) => ({ doc: s.doc, selected: s.selected, frame: s.frame }));
   const { poster } = usePlan();
   const picker = useFilePicker();
   const [picked, setPicked] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export function PhotoStrip() {
               onDragStart={(e) => e.dataTransfer.setData(DRAG_PHOTO, p.id)}
               onClick={() => {
                 setPicked(p.id);
-                if (selected !== null) studio.putPhoto(selected, p.id);
+                if (selected !== null) studio.putPhoto({ page: selected, frame }, p.id);
               }}
             >
               <img src={studio.lib.urls.get(p.id)} alt="" loading="lazy" draggable={false} />
