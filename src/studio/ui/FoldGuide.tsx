@@ -15,7 +15,7 @@ export function FoldGuide({ onClose }: { onClose: () => void }) {
     <dialog ref={ref} className="guide" aria-labelledby="guide-title" onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()}>
       <div className="guide-body">
         <header className="panel-head">
-          <h2 id="guide-title">Make the {design.name.toLowerCase()}</h2>
+          <h2 id="guide-title">How to make it: {design.name}</h2>
           <button type="button" className="quiet" onClick={() => ref.current?.close()}>
             Close
           </button>
