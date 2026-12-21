@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef, type CSSProperties, type PointerEvent } from 'react';
-import { contentOf, ownerOf, partnerOf } from '../book';
+import { contentOf, isCover, ownerOf, partnerOf } from '../book';
 import { frameAt, pageArt } from '../pageArt';
 import { measurer, usePlan, useStudio, useStudioState } from './context';
 import { IconButton } from './controls';
@@ -69,8 +69,11 @@ function PageStage({ page }: { page: number }) {
     // Measured from the corner of the page that is being edited.
     return { x: (e.clientX - box.x) * mm - (across && page === right ? size.w : 0), y: (e.clientY - box.y) * mm, mm };
   };
+  /** The empty place for words at a point, or -1. */
+  const wordsAt = (x: number, y: number) => (page > 0 && isCover(doc, page) ? -1 : contentOf(doc, page).place === 'gaps' ? art.gaps.findIndex((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) : -1);
   const onDown = (e: PointerEvent<SVGSVGElement>) => {
     const { x, y } = point(e);
+    if (wordsAt(x, y) >= 0) return;
     const index = frameAt(art, x, y);
     studio.select(page, index);
     const f = src.frames[index];
@@ -98,10 +101,14 @@ function PageStage({ page }: { page: number }) {
         aria-label={`${pageName(page, doc.count)}. Drag a photo to move it in its frame.`}
         onPointerDown={onDown}
         onPointerMove={onMove}
-        onPointerUp={() => (drag.current = null)}
+        onPointerUp={(e) => {
+          drag.current = null;
+          const { x, y } = point(e);
+          document.querySelector<HTMLElement>(`[data-words="${wordsAt(x, y)}"]`)?.focus();
+        }}
         onPointerCancel={() => (drag.current = null)}
       >
-        <PageArtView doc={doc} page={across ? left : page} size={size} id={`${id}-l`} hints />
+        <PageArtView doc={doc} page={across ? left : page} size={size} id={`${id}-l`} hints wordHints={!isCover(doc, page)} />
         {across && (
           <g transform={`translate(${size.w} 0)`}>
             <PageArtView doc={doc} page={right} size={size} id={`${id}-r`} hints />

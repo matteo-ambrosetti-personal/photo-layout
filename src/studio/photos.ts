@@ -13,9 +13,24 @@ interface FileRow {
   preview: Blob;
 }
 
-/** Saved work, one book per kind, with the full-size photos: everything stays in this browser. */
+interface DocRow {
+  id: string;
+  doc: BookDoc;
+  /** Given by the person. Without one a project goes by its title. */
+  name?: string;
+  /** When it was last changed. */
+  at?: number;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  doc: BookDoc;
+}
+
+/** Saved work, many projects per kind of book, with the full-size photos: everything stays in this browser. */
 class BookDb extends Dexie {
-  docs!: Table<{ id: string; doc: BookDoc }, string>;
+  docs!: Table<DocRow, string>;
   files!: Table<FileRow, string>;
   constructor(kindId: string) {
     super(`book-maker-${kindId}`);
@@ -35,22 +50,49 @@ export class Library {
     this.db = new BookDb(kind.id);
   }
 
-  async open(): Promise<BookDoc | null> {
-    const row = await this.db.docs.get('current');
-    const keep = new Set(row?.doc.photos.map((p) => p.id));
-    for (const f of await this.db.files.toArray()) {
-      if (keep.has(f.id)) this.urls.set(f.id, URL.createObjectURL(f.preview));
-      else await this.db.files.delete(f.id);
-    }
+  /** The project asked for, or the one worked on last. Null when there is none. */
+  async open(id?: string | null): Promise<Project | null> {
+    const row = (id && (await this.db.docs.get(id))) || (await this.rows())[0];
     if (!row) return null;
     // A photo whose file is gone cannot be shown or printed: leave its place empty instead of failing later.
     const doc = upgrade(this.kind, row.doc);
+    await this.show(doc.photos.map((p) => p.id));
     const kept = (c: PageContent) => ({ ...c, frames: c.frames.map((f) => (f.photo && !this.urls.has(f.photo) ? emptyFrame() : f)) });
-    return { ...doc, photos: doc.photos.filter((p) => this.urls.has(p.id)), pages: doc.pages.map(kept), posterPage: kept(doc.posterPage) };
+    return { id: row.id, name: row.name ?? '', doc: { ...doc, photos: doc.photos.filter((p) => this.urls.has(p.id)), pages: doc.pages.map(kept), posterPage: kept(doc.posterPage) } };
   }
 
-  async save(doc: BookDoc): Promise<void> {
-    await this.db.docs.put({ id: 'current', doc });
+  /** Every saved project, the last one changed first, with what is needed to draw its front. */
+  async list(): Promise<Project[]> {
+    const all = (await this.rows()).map((r) => ({ id: r.id, name: r.name ?? '', doc: upgrade(this.kind, r.doc) }));
+    await this.show(all.flatMap(({ doc }) => [1, doc.count].flatMap((p) => doc.pages[p - 1]?.frames.flatMap((f) => f.photo ?? []) ?? [])));
+    return all;
+  }
+
+  private rows = async () => (await this.db.docs.toArray()).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+
+  private async show(ids: string[]) {
+    const files = await this.db.files.bulkGet([...new Set(ids)].filter((id) => !this.urls.has(id)));
+    for (const f of files) if (f) this.urls.set(f.id, URL.createObjectURL(f.preview));
+  }
+
+  async save({ id, name, doc }: Project): Promise<void> {
+    await this.db.docs.put({ id, name, doc, at: Date.now() });
+  }
+
+  /** Deletes a project, and its photos unless another project uses them too. */
+  async remove(id: string): Promise<void> {
+    const row = await this.db.docs.get(id);
+    await this.db.docs.delete(id);
+    const used = await this.photosInUse();
+    await this.db.files.bulkDelete((row?.doc.photos ?? []).map((p) => p.id).filter((p) => !used.has(p)));
+  }
+
+  private photosInUse = async () => new Set((await this.db.docs.toArray()).flatMap((r) => r.doc.photos.map((p) => p.id)));
+
+  /** Frees the space of photos that no project has any more. Only safe while no other tab is at work: it may still undo. */
+  async tidy(): Promise<void> {
+    const used = await this.photosInUse();
+    await this.db.files.bulkDelete((await this.db.files.toCollection().primaryKeys()).filter((id) => !used.has(id)));
   }
 
   async add(file: File): Promise<PhotoInfo> {

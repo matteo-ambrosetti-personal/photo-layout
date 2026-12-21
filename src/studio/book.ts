@@ -3,21 +3,34 @@ import { shiftsOf, type Shift } from './thickness';
 import type { BookDoc, BookKind, Design, PageContent, Paper, PhotoFrame, PrintSheet, PrintSide, Size, Slot, SheetLine } from './types';
 
 export const PAPERS: Paper[] = [
+  { id: 'a5', name: 'A5', w: 210, h: 148 },
   { id: 'a4', name: 'A4', w: 297, h: 210 },
   { id: 'a3', name: 'A3', w: 420, h: 297 },
+  { id: 'a3plus', name: 'A3+', w: 483, h: 329 },
+  { id: 'a2', name: 'A2', w: 594, h: 420 },
+  { id: 'b5', name: 'B5', w: 250, h: 176 },
+  { id: 'b4', name: 'B4', w: 353, h: 250 },
+  { id: 'sra3', name: 'SRA3', w: 450, h: 320 },
   { id: 'letter', name: 'Letter', w: 279.4, h: 215.9 },
+  { id: 'legal', name: 'Legal', w: 355.6, h: 215.9 },
+  { id: 'tabloid', name: 'Tabloid', w: 431.8, h: 279.4 },
 ];
+/** Shortest and longest side of a custom sheet, in mm. */
+export const CUSTOM_MM = { min: 80, max: 1000 };
+
+export const paperOf = (doc: Pick<BookDoc, 'paper' | 'custom'>): Paper => (doc.paper === 'custom' ? { id: 'custom', name: 'Custom', ...doc.custom } : (PAPERS.find((x) => x.id === doc.paper) ?? PAPERS.find((x) => x.id === 'a4')!));
 
 export const emptyFrame = (photo: string | null = null): PhotoFrame => ({ photo, fit: 'cover', zoom: 1, cx: 0.5, cy: 0.5, turn: 0 });
 
-export const emptyPage = (over: Partial<PageContent> = {}): PageContent => ({ frames: [emptyFrame()], layout: SINGLE, bleed: false, across: null, background: null, text: '', font: null, scale: 1, bold: false, italic: false, align: 'center', valign: null, place: 'below', room: 0, color: null, ...over });
+export const emptyPage = (over: Partial<PageContent> = {}): PageContent => ({ frames: [emptyFrame()], layout: SINGLE, bleed: false, across: null, background: null, text: '', font: null, scale: 1, bold: false, italic: false, align: 'center', valign: null, place: 'below', side: 'bottom', more: [], room: 0, color: null, ...over });
 
 export function newDoc(kind: BookKind): BookDoc {
   const d = kind.designs[0];
   return {
-    version: 3,
+    version: 4,
     design: d.id,
     paper: 'a4',
+    custom: { w: 300, h: 200 },
     count: d.pages.start,
     border: 7,
     gap: 3,
@@ -51,15 +64,21 @@ interface OldPage extends Partial<PageContent> {
   ink?: 'light' | 'dark';
 }
 
+const besides = (c: OldPage): Pick<PageContent, 'side'> => ({ side: c.valign === 'top' ? 'top' : 'bottom' });
+
 /** Opens work saved by earlier versions: one photo per page, words on the covers, an on/off border. */
 export function upgrade(kind: BookKind, saved: Partial<Omit<BookDoc, 'version' | 'border' | 'pages' | 'posterPage'>> & { version: number; border?: number | boolean; pages: OldPage[]; posterPage: OldPage }): BookDoc {
   const base = newDoc(kind);
   const border = typeof saved.border === 'number' ? saved.border : saved.border === false ? 0 : 7;
-  if (saved.version >= 3) return { ...base, ...(saved as BookDoc) };
+  if (saved.version >= 3) {
+    // The third version kept the side of the words in `valign`, and put words in the middle on the photo.
+    const page = (c: OldPage): PageContent => ({ ...emptyPage(), ...(c.side ? {} : besides(c)), ...c, ...(!c.side && c.valign === 'middle' ? { place: 'over' as const } : {}) });
+    return { ...base, ...(saved as BookDoc), version: 4, pages: saved.pages.map(page), posterPage: page(saved.posterPage) };
+  }
   const page = ({ photo = null, fit = 'cover', zoom = 1, cx = 0.5, cy = 0.5, turn = 0, wide = false, size, ink, ...rest }: OldPage): PageContent => {
     const old = size ? { scale: { s: 0.65, m: 1, l: 2 }[size], color: ink === 'dark' && rest.place === 'over' ? '#111111' : null } : {};
     const full = fit === 'full';
-    return { ...emptyPage(), ...rest, ...old, frames: [{ photo, fit: full ? 'cover' : fit, zoom, cx, cy, turn }], bleed: full, across: wide ? 0 : null, ...(full ? { place: 'over' as const } : {}) };
+    return { ...emptyPage(), ...rest, ...besides(rest), ...old, frames: [{ photo, fit: full ? 'cover' : fit, zoom, cx, cy, turn }], bleed: full, across: wide ? 0 : null, ...(full || rest.valign === 'middle' ? { place: 'over' as const } : {}) };
   };
   const pages = saved.pages.map(page);
   const count = saved.count ?? base.count;
@@ -68,7 +87,7 @@ export function upgrade(kind: BookKind, saved: Partial<Omit<BookDoc, 'version' |
   const front = { ...base.front, font: pages[0]?.font ?? null, color: pages[0]?.color ?? null };
   for (const i of [0, count - 1]) if (pages[i]) pages[i] = { ...pages[i], text: '' };
   const { title: _title, ...rest } = saved as typeof saved & { title?: string };
-  return { ...base, ...(rest as Partial<BookDoc>), version: 3, border, info, front, pages, posterPage: page(saved.posterPage) };
+  return { ...base, ...(rest as Partial<BookDoc>), version: 4, border, info, front, pages, posterPage: page(saved.posterPage) };
 }
 
 /** At least `count` pages; content past the end is kept so switching designs loses nothing. */
@@ -82,9 +101,10 @@ export function designOf(kind: BookKind, doc: BookDoc): Design {
   return kind.designs.find((d) => d.id === doc.design) ?? kind.designs[0];
 }
 
-export function sheetSize(design: Design, paperId: string): Size {
-  const p = PAPERS.find((x) => x.id === paperId) ?? PAPERS[0];
-  return design.orientation === 'landscape' ? { w: p.w, h: p.h } : { w: p.h, h: p.w };
+export function sheetSize(design: Design, paper: Size): Size {
+  const long = Math.max(paper.w, paper.h);
+  const short = Math.min(paper.w, paper.h);
+  return design.orientation === 'landscape' ? { w: long, h: short } : { w: short, h: long };
 }
 
 export interface Plan {
@@ -101,7 +121,7 @@ export interface Plan {
 /** Everything the fixed part needs to show and print the book. */
 export function planOf(kind: BookKind, doc: BookDoc): Plan {
   const design = designOf(kind, doc);
-  const sheet = sheetSize(design, doc.paper);
+  const sheet = sheetSize(design, paperOf(doc));
   const poster = doc.poster && design.posterBack;
   const made = design.sheets(sheet, doc.count);
   const sheets = made.map(({ front, back }) => {
@@ -150,6 +170,8 @@ export function contentOf(doc: BookDoc, page: number): PageContent {
   return page === 0 ? doc.posterPage : (doc.pages[page - 1] ?? emptyPage());
 }
 
+export const hasWords = (c: PageContent) => [c.text, ...c.more].some((t) => t.trim());
+
 export const isCover = (doc: Pick<BookDoc, 'count'>, page: number) => page === 1 || page === doc.count;
 
 const runsAcross = (c: PageContent) => c.across !== null && !!c.frames[c.across]?.photo;
@@ -190,7 +212,7 @@ export function fillEmpty(doc: BookDoc, poster: boolean, only?: number): BookDoc
   const pages = doc.pages.map((c, i) => {
     if (!spare.length || i >= doc.count || (only !== undefined && only !== i + 1) || isCovered(doc, i + 1)) return c;
     // A page of words stays one.
-    if (only === undefined && !isCover(doc, i + 1) && c.text.trim() && !c.frames.some((f) => f.photo)) return c;
+    if (only === undefined && !isCover(doc, i + 1) && hasWords(c) && !c.frames.some((f) => f.photo)) return c;
     const frames = [...c.frames];
     for (const k of shownFrames(c)) if (!frames[k]?.photo && spare.length) frames[k] = emptyFrame(spare.shift()!.id);
     return { ...c, frames: Array.from(frames, (f) => f ?? emptyFrame()) };

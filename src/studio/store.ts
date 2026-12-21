@@ -1,7 +1,8 @@
 import { createStore, type StoreApi } from 'zustand';
-import { contentOf, designOf, emptyFrame, emptyPage, fillEmpty, fitPages, isCover, newDoc, ownerOf, partnerOf, planOf, shownFrames, withFrame, withPhoto } from './book';
+import { contentOf, designOf, emptyFrame, fillEmpty, fitPages, hasWords, isCover, newDoc, ownerOf, partnerOf, planOf, shownFrames, withFrame, withPhoto } from './book';
 import { exportBook, saveFile, type Output } from './export';
-import { Library, photoKey } from './photos';
+import { hasGaps } from './layouts';
+import { Library, photoKey, type Project } from './photos';
 import type { BookDoc, BookKind, PageContent, PhotoFrame } from './types';
 
 export type View = 'pages' | 'single' | 'sheets' | 'book';
@@ -12,6 +13,8 @@ export interface Spot {
 
 export interface StudioState {
   ready: boolean;
+  /** The open project. Its name is empty until the person gives it one. */
+  project: { id: string; name: string };
   doc: BookDoc;
   past: BookDoc[];
   future: BookDoc[];
@@ -42,11 +45,18 @@ export interface Studio {
   setDesign(id: string): void;
   setCount(count: number): void;
   setPoster(on: boolean): void;
-  removePhoto(id: string): void;
+  removePhotos(ids: string[]): void;
   addPhotos(files: File[]): Promise<void>;
   undo(): void;
   redo(): void;
-  startOver(): void;
+  /** Starts an empty project beside the others. */
+  newProject(): void;
+  openProject(id: string): Promise<void>;
+  renameProject(id: string, name: string): Promise<void>;
+  copyProject(id: string): Promise<void>;
+  deleteProject(id: string): Promise<void>;
+  /** Every project as it stands, the open one included. */
+  projects(): Promise<Project[]>;
   select(page: number | null, frame?: number): void;
   show(view: View): void;
   setShowShift(on: boolean): void;
@@ -56,37 +66,72 @@ export interface Studio {
 
 const HISTORY = 60;
 
+/** What a project is called: its name, or its title. */
+export const projectName = (p: Pick<Project, 'name' | 'doc'>, noun: string) => p.name.trim() || p.doc.info.title.trim() || `Untitled ${noun}`;
+
 export function createStudio(kind: BookKind): Studio {
   const lib = new Library(kind);
-  const store = createStore<StudioState>(() => ({ ready: false, doc: newDoc(kind), past: [], future: [], selected: null, frame: 0, view: 'pages', showShift: false, busy: null, notice: null }));
+  const store = createStore<StudioState>(() => ({ ready: false, project: { id: crypto.randomUUID(), name: '' }, doc: newDoc(kind), past: [], future: [], selected: null, frame: 0, view: 'pages', showShift: false, busy: null, notice: null }));
   const { getState: get, setState: set } = store;
+  let lastGroup: string | undefined;
   const hasPoster = (d: BookDoc) => d.poster && designOf(kind, d).posterBack;
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   const flush = () => {
     clearTimeout(saveTimer);
     saveTimer = undefined;
-    lib.save(get().doc).catch(() => set({ notice: 'Your browser could not save this. It may be out of space, or in private mode.' }));
+    const { project, doc } = get();
+    return lib.save({ ...project, doc }).catch(() => set({ notice: 'Your browser could not save this. It may be out of space, or in private mode.' }));
   };
   const changed = () => {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(flush, 300);
+    saveTimer = setTimeout(() => void flush(), 300);
   };
-  if (typeof window !== 'undefined') window.addEventListener('pagehide', () => saveTimer && flush());
+  if (typeof window !== 'undefined') window.addEventListener('pagehide', () => saveTimer && void flush());
 
-  void lib
-    .open()
-    .then((saved) => {
-      if (!saved) return set({ ready: true });
-      const design = kind.designs.find((d) => d.id === saved.design) ?? kind.designs[0];
-      const ok = design.id === saved.design;
-      const count = ok ? saved.count : design.pages.start;
-      set({ ready: true, doc: { ...saved, design: design.id, count, pages: fitPages(saved.pages, count) } });
-    })
-    .catch(() => set({ ready: true, notice: 'This browser does not keep your work (private mode, perhaps). Download it before you close the page.' }));
+  const showProject = ({ id, name, doc }: Project) => {
+    const design = kind.designs.find((d) => d.id === doc.design) ?? kind.designs[0];
+    const count = design.id === doc.design ? doc.count : design.pages.start;
+    lastGroup = undefined;
+    set({ project: { id, name }, doc: { ...doc, design: design.id, count, pages: fitPages(doc.pages, count) }, past: [], future: [], selected: null, frame: 0, view: 'pages' });
+    claim(id);
+  };
+
+  // The address keeps the project, so two tabs can work on two of them and a reload stays on the same one.
+  const inAddress = () => new URLSearchParams(location.hash.slice(1)).get('project');
+  let release: (() => void) | undefined;
+  const claim = (id: string) => {
+    history.replaceState(null, '', `#project=${id}`);
+    release?.();
+    release = undefined;
+    void navigator.locks?.request(`${kind.id}-project-${id}`, { ifAvailable: true }, (lock) => {
+      if (get().project.id !== id) return;
+      if (!lock) return set({ notice: 'This project is open in another tab too. Changes made there and here can overwrite each other.' });
+      return new Promise<void>((done) => (release = done));
+    });
+  };
+
+  /** Clears out unused photos when this is the only tab, then marks this tab as at work. */
+  const settle = async () => {
+    const name = `${kind.id}-tabs`;
+    if (!navigator.locks) return lib.tidy();
+    await navigator.locks.request(name, { ifAvailable: true }, (lock) => (lock ? lib.tidy() : undefined));
+    void navigator.locks.request(name, { mode: 'shared' }, () => new Promise(() => {}));
+  };
+
+  const start = async () => {
+    try {
+      await settle();
+      const saved = await lib.open(inAddress());
+      if (saved) showProject(saved);
+      else claim(get().project.id);
+      set({ ready: true });
+    } catch {
+      set({ ready: true, notice: 'This browser does not keep your work (private mode, perhaps). Download it before you close the page.' });
+    }
+  };
 
   // Typing or dragging makes many small edits: those that share a group undo as one.
-  let lastGroup: string | undefined;
   let lastAt = 0;
   const edit: Studio['edit'] = (change, group) => {
     const { doc, past } = get();
@@ -129,6 +174,27 @@ export function createStudio(kind: BookKind): Studio {
     changed();
   };
 
+  void start();
+
+  /** Saves what is waiting before another project takes its place. */
+  const leave = async () => {
+    if (saveTimer) await flush();
+  };
+  const fresh = (): Project => {
+    const { design, paper, custom, paperMm, compensate, foldFront, foldBack, count } = get().doc;
+    // The same paper and design as the last one: most people print the same way each time.
+    return { id: crypto.randomUUID(), name: '', doc: { ...newDoc(kind), design, paper, custom, paperMm, compensate, foldFront, foldBack, count, pages: fitPages([], count) } };
+  };
+  /** Saving projects can fail, when the browser is out of space for example. */
+  const safely = async (work: () => Promise<void>) => {
+    if (get().busy) return;
+    try {
+      await work();
+    } catch {
+      set({ notice: 'Your browser could not do this. It may be out of space, or in private mode.' });
+    }
+  };
+
   return {
     kind,
     lib,
@@ -160,12 +226,12 @@ export function createStudio(kind: BookKind): Studio {
         // The neighbour keeps its own photos underneath: they show again when this one stops running across.
         if (on) return patch(next, other, (c) => ({ ...c, across: null }));
         const c = contentOf(next, other);
-        return c.frames.some((f) => f.photo) || c.text.trim() ? next : fillEmpty(next, hasPoster(next), other);
+        return c.frames.some((f) => f.photo) || hasWords(c) ? next : fillEmpty(next, hasPoster(next), other);
       }),
     setLayout: (page, layout) => {
       edit((d) => {
         const owner = ownerOf(d, page);
-        const next = patch(d, owner, (c) => ({ ...c, layout, across: null }));
+        const next = patch(d, owner, (c) => ({ ...c, layout, across: null, ...(hasGaps(layout) && c.place === 'below' ? { place: 'gaps' as const } : {}) }));
         return owner === 0 ? next : fillEmpty(next, hasPoster(next), owner);
       });
       set({ frame: 0 });
@@ -177,11 +243,11 @@ export function createStudio(kind: BookKind): Studio {
         if (what === 'background') return { ...all((x) => ({ ...x, background: null })), background: c.background ?? d.background };
         if (what === 'layout') {
           // The front, the back and the poster keep their own.
-          const next = { ...d, pages: d.pages.map((x, i) => (isCover(d, i + 1) ? x : { ...x, layout: c.layout, bleed: c.bleed, across: null })) };
+          const next = { ...d, pages: d.pages.map((x, i) => (isCover(d, i + 1) ? x : { ...x, layout: c.layout, bleed: c.bleed, across: null, ...(hasGaps(c.layout) && x.place === 'below' ? { place: 'gaps' as const } : {}) })) };
           return fillEmpty(next, hasPoster(next));
         }
-        const { scale, bold, italic, align, valign, place, room, color } = c;
-        return { ...all((x) => ({ ...x, font: null, scale, bold, italic, align, valign, place, room, color })), font: c.font ?? d.font };
+        const { scale, bold, italic, align, valign, place, side, room, color } = c;
+        return { ...all((x) => ({ ...x, font: null, scale, bold, italic, align, valign, place, side, room, color })), font: c.font ?? d.font };
       }),
     setDesign: (id) => {
       const design = kind.designs.find((d) => d.id === id);
@@ -205,11 +271,15 @@ export function createStudio(kind: BookKind): Studio {
       edit((d) => ({ ...d, poster: on }));
       set(on ? { selected: 0, frame: 0 } : get().selected === 0 ? { selected: null, frame: 0 } : {});
     },
-    removePhoto: (id) =>
+    removePhotos: (ids) => {
+      const gone = new Set(ids);
+      const has = (id: string | null | undefined) => !!id && gone.has(id);
       edit((d) => {
-        const drop = (c: PageContent) => ({ ...c, frames: c.frames.map((f) => (f.photo === id ? emptyFrame() : f)), across: c.across !== null && c.frames[c.across]?.photo === id ? null : c.across });
-        return { ...d, photos: d.photos.filter((p) => p.id !== id), pages: d.pages.map(drop), posterPage: drop(d.posterPage) };
-      }),
+        const drop = (c: PageContent) => ({ ...c, frames: c.frames.map((f) => (has(f.photo) ? emptyFrame() : f)), across: c.across !== null && has(c.frames[c.across]?.photo) ? null : c.across });
+        return { ...d, photos: d.photos.filter((p) => !has(p.id)), pages: d.pages.map(drop), posterPage: drop(d.posterPage) };
+      });
+      set({ notice: `${gone.size === 1 ? 'Photo' : `${gone.size} photos`} deleted. Undo brings ${gone.size === 1 ? 'it' : 'them'} back.` });
+    },
     addPhotos: async (files) => {
       if (get().busy || !files.length) return;
       const known = new Set(get().doc.photos.map((p) => p.key));
@@ -236,9 +306,47 @@ export function createStudio(kind: BookKind): Studio {
     },
     undo: () => step('past'),
     redo: () => step('future'),
-    startOver: () => {
-      edit((d) => ({ ...newDoc(kind), design: d.design, paper: d.paper, paperMm: d.paperMm, compensate: d.compensate, foldFront: d.foldFront, foldBack: d.foldBack, count: d.count, pages: fitPages([], d.count), posterPage: emptyPage() }));
-      set({ selected: null, frame: 0 });
+    newProject: () => void safely(async () => {
+      await leave();
+      showProject(fresh());
+    }),
+    openProject: (id) =>
+      safely(async () => {
+        if (id === get().project.id) return;
+        await leave();
+        const next = await lib.open(id);
+        if (next) showProject(next);
+      }),
+    renameProject: (id, name) =>
+      safely(async () => {
+        if (id === get().project.id) {
+          set({ project: { id, name } });
+          return changed();
+        }
+        const other = (await lib.list()).find((p) => p.id === id);
+        if (other) await lib.save({ ...other, name });
+      }),
+    copyProject: (id) =>
+      safely(async () => {
+        await leave();
+        const from = id === get().project.id ? { ...get().project, doc: get().doc } : (await lib.list()).find((p) => p.id === id);
+        if (from) await lib.save({ id: crypto.randomUUID(), name: `${projectName(from, kind.noun)} copy`, doc: from.doc });
+      }),
+    deleteProject: (id) =>
+      safely(async () => {
+        const open = id === get().project.id;
+        if (open) {
+          clearTimeout(saveTimer);
+          saveTimer = undefined;
+        }
+        await lib.remove(id);
+        if (open) showProject((await lib.open()) ?? fresh());
+      }),
+    projects: async () => {
+      const { project, doc } = get();
+      const saved = await lib.list();
+      const now = { ...project, doc };
+      return saved.some((p) => p.id === now.id) ? saved.map((p) => (p.id === now.id ? now : p)) : [now, ...saved];
     },
     select: (selected, frame = 0) => set({ selected, frame }),
     show: (view) => set(view === 'single' && get().selected === null ? { view, selected: 1, frame: 0 } : { view }),

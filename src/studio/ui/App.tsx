@@ -1,21 +1,20 @@
-import { BookOpen, CircleHelp, FileDown, FileImage, FilePlus2, ImagePlus, LayoutGrid, Printer, Redo2, RectangleVertical, Undo2 } from 'lucide-react';
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
-import { createStudio, type View } from '../store';
-import type { BookKind } from '../types';
+import { BookOpen, ChevronDown, CircleHelp, FileDown, FileImage, FilePlus2, FolderOpen, ImagePlus, LayoutGrid, Printer, Redo2, RectangleVertical, Undo2 } from 'lucide-react';
+import { useEffect, useState, type DragEvent } from 'react';
+import { projectName, type Studio, type View } from '../store';
 import { BookView } from './BookView';
 import { StudioContext, useStudio, useStudioState } from './context';
 import { IconButton, Segments } from './controls';
 import { Flatplan } from './Flatplan';
 import { FoldGuide } from './FoldGuide';
 import { PhotoStrip, useFilePicker } from './PhotoStrip';
+import { Projects } from './Projects';
 import { Rail } from './Rail';
 import { SheetView } from './SheetView';
 import { SingleView } from './SingleView';
 import { tip, Tips } from './Tip';
 
 /** The whole maker for one kind of book: the same screen whatever the kind. */
-export function BookMaker({ kind }: { kind: BookKind }) {
-  const studio = useMemo(() => createStudio(kind), [kind]);
+export function BookMaker({ studio }: { studio: Studio }) {
   return (
     <StudioContext.Provider value={studio}>
       <Screen />
@@ -25,9 +24,10 @@ export function BookMaker({ kind }: { kind: BookKind }) {
 
 function Screen() {
   const studio = useStudio();
-  const s = useStudioState((x) => ({ ready: x.ready, photos: x.doc.photos.length, view: x.view, busy: x.busy, notice: x.notice, canUndo: x.past.length > 0, canRedo: x.future.length > 0 }));
+  const s = useStudioState((x) => ({ ready: x.ready, project: projectName({ name: x.project.name, doc: x.doc }, studio.kind.noun), photos: x.doc.photos.length, view: x.view, busy: x.busy, notice: x.notice, canUndo: x.past.length > 0, canRedo: x.future.length > 0 }));
   const { view } = s;
   const [guide, setGuide] = useState(false);
+  const [projects, setProjects] = useState(false);
   const [dropping, setDropping] = useState(false);
   const { noun, name } = studio.kind;
 
@@ -69,6 +69,11 @@ function Screen() {
           </svg>
         </a>
         <h1>{name} Maker</h1>
+        <button type="button" className="quiet project-name" aria-label={`Projects. Open now: ${s.project}`} disabled={!!s.busy} onClick={() => setProjects(true)} {...tip('Projects', `Open, name, copy or delete your ${noun}s`)}>
+          <FolderOpen />
+          <span>{s.project}</span>
+          <ChevronDown />
+        </button>
         <Segments<View>
           label="View"
           value={view}
@@ -83,7 +88,7 @@ function Screen() {
         <div className="top-actions">
           <IconButton icon={Undo2} label="Undo" disabled={!s.canUndo} onClick={studio.undo} />
           <IconButton icon={Redo2} label="Redo" disabled={!s.canRedo} onClick={studio.redo} />
-          {s.photos > 0 && <IconButton icon={FilePlus2} label={`New ${noun}`} what="Starts again. Undo brings this one back." onClick={studio.startOver} />}
+          <IconButton icon={FilePlus2} label={`New ${noun}`} what="This one stays in your projects" disabled={s.photos === 0 || !!s.busy} onClick={studio.newProject} />
           <IconButton icon={CircleHelp} label="How to fold" onClick={() => setGuide(true)} />
           <Download />
         </div>
@@ -119,6 +124,7 @@ function Screen() {
         )}
       </div>
       <Tips />
+      {projects && <Projects onClose={() => setProjects(false)} />}
       {guide && <FoldGuide onClose={() => setGuide(false)} />}
     </div>
   );

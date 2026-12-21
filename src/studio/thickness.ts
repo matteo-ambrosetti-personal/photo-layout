@@ -14,6 +14,8 @@ import type { BookDoc, Design, PrintSheet, Slot } from './types';
  *   picture sits in the middle of what is seen of its own page.
  * - One photo across two separate sheets: by a, so its halves meet where the pages meet. When both
  *   pages are side by side on the paper it is already whole and does not move.
+ * Books held along the side (`gutterMm`) have no folds round each other: there the content moves clear
+ * of the binding instead.
  */
 export interface Shift {
   /** How far the page's content moves, in mm to the right as the page is read. */
@@ -38,6 +40,9 @@ function joined(sheets: PrintSheet[], a: number, b: number): boolean {
 }
 
 export function shiftsOf(design: Design, doc: Pick<BookDoc, 'compensate' | 'paperMm' | 'count'>, sheets: PrintSheet[], partner: (page: number) => number): (page: number) => Shift {
+  const held = design.gutterMm ?? 0;
+  // Clear of the binding: half of what it hides, so each picture is centred on what is seen.
+  if (held) return (page) => (page < 1 ? NO_SHIFT : { page: ((page % 2 ? 1 : -1) * held) / 2, across: (page % 2 ? 1 : -1) * held });
   const folds = design.folds?.(doc.count);
   if (!folds || !doc.compensate) return () => NO_SHIFT;
   const loss = (layers: number | null) => (layers === null ? 0 : foldLossMm(layers, doc.paperMm));

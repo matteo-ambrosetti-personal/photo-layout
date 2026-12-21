@@ -1,4 +1,4 @@
-import type { Folds, Size, StepArt } from './types';
+import type { Design, Folds, Size, StepArt } from './types';
 
 /** Helpers for writing a book kind's designs. */
 
@@ -14,7 +14,8 @@ export const lines = (cols: number, rows: number, list: [('fold' | 'crease' | 'c
 });
 
 export const actualSize = 'at actual size (100%), not "fit to page"';
-export const bothSides = (n: string) => `Print ${n} on both sides, ${actualSize}. Choose "flip on short edge".`;
+/** Backs are turned over left to right, which is the short edge of a landscape sheet and the long edge of a portrait one. */
+export const bothSides = (n: string, orientation: Design['orientation'] = 'landscape') => `Print ${n} on both sides, ${actualSize}. Choose "flip on ${orientation === 'landscape' ? 'short' : 'long'} edge".`;
 
 /** Sheets folded in half inside each other. The fold of the outermost wraps two layers of each of the others. */
 export const nested = (sheets: number, trimmed: boolean): Folds => {

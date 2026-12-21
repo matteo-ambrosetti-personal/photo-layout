@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { PT_TO_MM } from '../../model/geometry';
 import { fontCss, fontStack, LINE_HEIGHT } from '../../model/text';
+import { contentOf } from '../book';
 import { pageArt } from '../pageArt';
 import type { TextArt } from '../textArt';
 import type { Shift } from '../thickness';
@@ -8,9 +9,9 @@ import type { BookDoc, Size } from '../types';
 import { measurer, useStudio } from './context';
 
 /** The contents of a page as SVG, in millimetres, to be placed inside any drawing. `hints` marks the empty places. */
-export const PageArtView = memo(function PageArtView({ doc, page, size, id, shift, hints }: { doc: BookDoc; page: number; size: Size; id: string; shift?: Shift; hints?: boolean }) {
+export const PageArtView = memo(function PageArtView({ doc, page, size, id, shift, hints, wordHints }: { doc: BookDoc; page: number; size: Size; id: string; shift?: Shift; hints?: boolean; wordHints?: boolean }) {
   const { lib } = useStudio();
-  const { background, frames, photos, shapes, texts } = pageArt(doc, page, size, measurer(), shift);
+  const { background, frames, gaps, photos, shapes, texts } = pageArt(doc, page, size, measurer(), shift);
   const u = Math.min(size.w, size.h) / 100;
   return (
     <>
@@ -37,6 +38,19 @@ export const PageArtView = memo(function PageArtView({ doc, page, size, id, shif
               </g>
             );
           })}
+      {wordHints &&
+        contentOf(doc, page).place === 'gaps' &&
+        gaps.map((b, i) => {
+          const c = contentOf(doc, page);
+          if ((i ? c.more[i - 1] : c.text)?.trim()) return null;
+          const [x, y] = [b.x + b.w / 2, b.y + b.h / 2];
+          return (
+            <g key={i} className="empty-place" strokeWidth={u * 0.5}>
+              <rect x={b.x} y={b.y} width={b.w} height={b.h} strokeDasharray={`${u * 2} ${u * 1.6}`} />
+              <path d={`M${x - 4 * u} ${y - 2.5 * u}v${-2 * u}h${8 * u}v${2 * u}M${x} ${y - 4.5 * u}v${9 * u}M${x - 1.5 * u} ${y + 4.5 * u}h${3 * u}`} />
+            </g>
+          );
+        })}
       {shapes.map((s, i) => (
         <rect key={i} x={s.box.x} y={s.box.y} width={s.box.w} height={s.box.h} fill={s.fill ?? 'none'} stroke={s.stroke ?? undefined} strokeWidth={s.widthMm} />
       ))}

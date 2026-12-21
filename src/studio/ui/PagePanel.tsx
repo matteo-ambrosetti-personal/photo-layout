@@ -1,15 +1,16 @@
-import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, CalendarDays, Hash, Heading1, Heading2, Image as ImageIcon, ImagePlus, Images, Italic, LayoutTemplate, Link, PaintBucket, PenLine, RotateCw, Rows2, Stamp, Text, Trash2, Type, UserRound, ZoomIn, type LucideIcon } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, CalendarDays, Hash, Heading1, Heading2, Image as ImageIcon, ImagePlus, Images, Italic, LayoutTemplate, Link, PaintBucket, PanelBottom, PanelLeft, PanelRight, PanelTop, PenLine, RotateCw, Rows2, Stamp, Text, Trash2, Type, UserRound, ZoomIn, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { contentOf, emptyFrame, isCover, ownerOf, usedPhotos } from '../book';
+import { contentOf, emptyFrame, hasWords, isCover, ownerOf, usedPhotos } from '../book';
 import { hasFace } from '../faces';
 import { BOOK_FONTS } from '../fonts';
-import { COUNTS, framesIn, LAYOUTS, placesIn } from '../layouts';
+import { COUNTS, framesIn, gapsIn, hasGaps, LAYOUTS, placesIn } from '../layouts';
 import { pageArt, wordsPlace } from '../pageArt';
 import { inkOn, textUnitPt } from '../textArt';
-import type { CoverField, CoverLook, CoverStyle, PageContent, PhotoFrame } from '../types';
+import { COVER_STYLES } from '../coverArt';
+import type { CoverField, CoverLook, PageContent, PhotoFrame, Side, Size } from '../types';
 import { measurer, usePlan, useStudio, useStudioState } from './context';
-import { AllPages, Block, IconButton, Range, Segments, Swatches } from './controls';
-import { Across, FitContain, FitCover, FitFull, WordsBeside, WordsOver } from './glyphs';
+import { AllPages, Block, ColourRow, IconButton, Range, Segments, Swatches } from './controls';
+import { Across, FitContain, FitCover, FitFull, WordsBeside, WordsInGaps, WordsOver } from './glyphs';
 import { PageArtView } from './PageArtView';
 import { useFilePicker } from './PhotoStrip';
 import { tip } from './Tip';
@@ -38,24 +39,35 @@ function LayoutBlock({ page }: { page: number }) {
   const c = contentOf(doc, ownerOf(doc, page));
   const count = placesIn(c.layout);
   const size = page === 0 ? plan.sheet : plan.page;
-  const h = 32;
-  const w = Math.min(44, (h * size.w) / size.h);
   return (
     <Block icon={LayoutTemplate} label="Layout" end={page > 0 && !isCover(doc, page) ? <AllPages what="This layout" onClick={() => studio.copyToAll(page, 'layout')} /> : undefined}>
       <Segments label="Photos on this page" value={String(count)} options={COUNTS.map((n) => ({ value: String(n), label: String(n) }))} onChange={(n) => studio.setLayout(page, LAYOUTS.find((l) => placesIn(l.id) === Number(n))!.id)} />
       <div className="layouts" role="radiogroup" aria-label="Arrangement">
         {LAYOUTS.filter((l) => placesIn(l.id) === count).map((l) => (
           <button key={l.id} type="button" role="radio" aria-checked={c.layout === l.id} aria-label={l.name} onClick={() => studio.setLayout(page, l.id)} {...tip(l.name)}>
-            <svg viewBox={`-1 -1 ${w + 2} ${h + 2}`} width={w} height={h} aria-hidden>
-              <rect className="layout-page" width={w} height={h} />
-              {framesIn(l.id, { x: 3, y: 3, w: w - 6, h: h - 6 }, 2).map((b, i) => (
-                <rect key={i} className="layout-photo" x={b.x} y={b.y} width={b.w} height={b.h} />
-              ))}
-            </svg>
+            <LayoutDrawing layout={l.id} size={size} />
           </button>
         ))}
       </div>
     </Block>
+  );
+}
+
+/** A layout in small: photos as grey blocks, places for words as lines. `mark` picks out one of those places. */
+function LayoutDrawing({ layout, size, mark }: { layout: string; size: Size; mark?: number }) {
+  const h = 32;
+  const w = Math.min(44, (h * size.w) / size.h);
+  const area = { x: 3, y: 3, w: w - 6, h: h - 6 };
+  return (
+    <svg viewBox={`-1 -1 ${w + 2} ${h + 2}`} width={w} height={h} aria-hidden>
+      <rect className="layout-page" width={w} height={h} />
+      {framesIn(layout, area, 2).map((b, i) => (
+        <rect key={i} className="layout-photo" x={b.x} y={b.y} width={b.w} height={b.h} />
+      ))}
+      {gapsIn(layout, area, 2).map((b, i) => (
+        <path key={i} className={`layout-words${mark === i ? ' is-on' : ''}`} d={[0.3, 0.5, 0.7].map((k, n) => `M${b.x + 1} ${b.y + b.h * k}h${(b.w - 2) * (n === 2 ? 0.6 : 1)}`).join('')} />
+      ))}
+    </svg>
   );
 }
 
@@ -170,34 +182,57 @@ function FontTools({ font, bold, italic, onChange }: { font: string; bold?: bool
   );
 }
 
+const SIDES: { value: Side; label: string; icon: LucideIcon }[] = [
+  { value: 'top', label: 'Above the photo', icon: PanelTop },
+  { value: 'bottom', label: 'Under the photo', icon: PanelBottom },
+  { value: 'left', label: 'Left of the photo', icon: PanelLeft },
+  { value: 'right', label: 'Right of the photo', icon: PanelRight },
+];
+
 function WordsBlock({ page }: { page: number }) {
   const studio = useStudio();
   const plan = usePlan();
   const doc = useStudioState((s) => s.doc);
   const own = contentOf(doc, page);
+  const src = contentOf(doc, ownerOf(doc, page));
   const size = page === 0 ? plan.sheet : plan.page;
   const hasPhoto = pageArt(doc, page, size, measurer()).photos.length > 0;
+  const across = page > 0 && src.across !== null && !!src.frames[src.across]?.photo;
   const font = own.font ?? doc.font;
   const unit = textUnitPt(size);
-  const words = wordsPlace(own, hasPhoto);
+  const words = wordsPlace(own, hasPhoto, across);
+  const gaps = !across && hasGaps(own.layout);
   const set = (patch: Partial<PageContent>, group?: string) => studio.setPage(page, patch, group);
+  const count = words.where === 'gaps' ? gapsIn(own.layout, { x: 0, y: 0, w: 1, h: 1 }, 0).length : 1;
+  const write = (i: number, text: string) => set(i ? { more: Array.from({ length: Math.max(own.more.length, i) }, (_, k) => (k === i - 1 ? text : (own.more[k] ?? ''))) } : { text }, `text-${i}`);
+  const beside = words.where === 'beside';
   return (
-    <Block icon={Type} label="Words" end={own.text.trim() ? <AllPages what="This lettering" onClick={() => studio.copyToAll(page, 'words')} /> : undefined}>
-      <textarea rows={own.text.length > 120 ? 9 : 4} aria-label="Words" value={own.text} placeholder="Write something" onChange={(e) => set({ text: e.target.value }, 'text')} />
-      {own.text.trim() && (
+    <Block icon={Type} label="Words" end={hasWords(own) ? <AllPages what="This lettering" onClick={() => studio.copyToAll(page, 'words')} /> : undefined}>
+      {(hasPhoto || gaps) && (
+        <Segments
+          label="Words and photo"
+          value={words.where === 'page' ? 'below' : words.where === 'beside' ? 'below' : words.where}
+          options={[
+            ...(gaps ? [{ value: 'gaps' as const, label: 'In the empty places', what: 'Where the layout leaves room', icon: WordsInGaps }] : []),
+            { value: 'below' as const, label: 'Beside the photo', what: 'The photo makes room for the words', icon: WordsBeside },
+            { value: 'over' as const, label: 'On the photo', icon: WordsOver },
+          ]}
+          onChange={(place) => set({ place })}
+        />
+      )}
+      {Array.from({ length: count }, (_, i) => {
+        const text = i ? (own.more[i - 1] ?? '') : own.text;
+        return (
+          <div key={i} className="field-row">
+            {words.where === 'gaps' && <LayoutDrawing layout={own.layout} size={size} mark={i} />}
+            <textarea rows={text.length > 120 ? 9 : count > 1 ? 3 : 4} aria-label={i ? `Words, place ${i + 1}` : 'Words'} data-words={i} value={text} placeholder="Write something" onChange={(e) => write(i, e.target.value)} />
+          </div>
+        );
+      })}
+      {hasWords(own) && (
         <>
-          {hasPhoto && (
-            <Segments
-              label="Words and photo"
-              value={words.over ? 'over' : 'below'}
-              options={[
-                { value: 'below', label: 'Beside the photo', what: 'The photo makes room for the words', icon: WordsBeside },
-                { value: 'over', label: 'On the photo', icon: WordsOver },
-              ]}
-              onChange={(place) => set({ place, ...(place === 'below' && words.at === 'middle' ? { valign: 'bottom' as const } : {}) })}
-            />
-          )}
-          {hasPhoto && !words.over && <Range label="Room for words" what="Share of the page. At 0 the words take what they need." icon={Rows2} value={own.room} min={0} max={85} step={1} unit="%" onChange={(room) => set({ room }, 'room')} />}
+          {beside && <Segments label="Side" value={words.side} options={across ? SIDES.slice(0, 2) : SIDES} onChange={(side) => set({ side })} />}
+          {beside && <Range label="Room for words" what="Share of the page. At 0 the words take what they need." icon={Rows2} value={own.room} min={0} max={85} step={1} unit="%" onChange={(room) => set({ room }, 'room')} />}
           <FontTools font={font} bold={own.bold} italic={own.italic} onChange={set} />
           <Range label="Text size" icon={Type} value={Math.round(own.scale * unit * 2) / 2} min={5} max={Math.round(unit * 8)} step={0.5} unit="pt" onChange={(pt) => set({ scale: pt / unit }, 'size')} />
           <div className="tools is-even">
@@ -211,18 +246,23 @@ function WordsBlock({ page }: { page: number }) {
               ]}
               onChange={(align) => set({ align })}
             />
-            <Segments
-              label="Position"
-              value={words.at}
-              options={[
-                { value: 'top', label: 'Top', icon: AlignVerticalJustifyStart },
-                { value: 'middle', label: 'Middle', icon: AlignVerticalJustifyCenter },
-                { value: 'bottom', label: 'Bottom', icon: AlignVerticalJustifyEnd },
-              ]}
-              onChange={(valign) => set({ valign, ...(valign === 'middle' && hasPhoto ? { place: 'over' as const } : {}) })}
-            />
+            {/* A strip that is as tall as its words has no higher or lower. */}
+            {!(beside && (words.side === 'top' || words.side === 'bottom') && !own.room) && (
+              <Segments
+                label="Position"
+                value={words.at}
+                options={[
+                  { value: 'top', label: 'Top', icon: AlignVerticalJustifyStart },
+                  { value: 'middle', label: 'Middle', icon: AlignVerticalJustifyCenter },
+                  { value: 'bottom', label: 'Bottom', icon: AlignVerticalJustifyEnd },
+                ]}
+                onChange={(valign) => set({ valign })}
+              />
+            )}
           </div>
-          <Swatches label="Text colour" value={own.color} auto={{ label: 'Automatic', colour: words.over ? '#ffffff' : inkOn(own.background ?? doc.background) }} onChange={(color, group) => set({ color }, group)} />
+          <ColourRow part="Text" colour={own.color ?? (words.where === 'over' ? '#ffffff' : inkOn(own.background ?? doc.background))} page={words.where === 'over' ? '#7d8b8d' : (own.background ?? doc.background)}>
+            <Swatches label="Text colour" value={own.color} auto={{ label: 'Automatic', colour: words.where === 'over' ? '#ffffff' : inkOn(own.background ?? doc.background) }} onChange={(color, group) => set({ color }, group)} />
+          </ColourRow>
         </>
       )}
     </Block>
@@ -240,15 +280,6 @@ const FIELDS: { id: CoverField; label: string; what?: string; hint: string; icon
   { id: 'link', label: 'Website or contact', hint: 'Website or contact', icon: Link },
 ];
 
-const STYLES: [CoverStyle, string][] = [
-  ['middle', 'Centred'],
-  ['top', 'At the top'],
-  ['label', 'Label'],
-  ['band', 'Band'],
-  ['frame', 'Frame'],
-  ['side', 'Along the side'],
-];
-
 /** Title, author, edition and the rest, and how they are set. What you type is shared by the front and the back. */
 function CoverBlock({ page }: { page: number }) {
   const studio = useStudio();
@@ -258,6 +289,12 @@ function CoverBlock({ page }: { page: number }) {
   const look = doc[side];
   const set = (patch: Partial<CoverLook>, group?: string) => studio.edit((d) => ({ ...d, [side]: { ...d[side], ...patch } }), group && `${group}-${side}`);
   const say = (f: CoverField, text: string) => studio.edit((d) => ({ ...d, info: { ...d.info, [f]: text } }), `info-${f}`);
+  const style = COVER_STYLES.find((x) => x.id === look.style)!;
+  const art = pageArt(doc, page, plan.page, measurer());
+  // What the first words of the block are on: the shape, a photo or the bare page.
+  const filled = style.accent && !['frame', 'rules'].includes(look.style);
+  const ground = filled ? look.accent : art.photos.length ? '#7d8b8d' : art.background;
+  const ink = look.color ?? (!filled && art.photos.length ? '#ffffff' : inkOn(ground));
   const written = look.show.some((f) => doc.info[f].trim()) || (look.show.includes('copies') && doc.byHand);
   // The thumbnails need something to arrange before a title is written.
   const sample = useMemo(() => (written ? doc : { ...doc, info: { ...doc.info, title: 'Title', subtitle: 'Subtitle', about: page === 1 ? '' : 'A few words about it' }, [side]: { ...look, show: ['title', 'subtitle', 'about'] as CoverField[] } }), [doc, look, page, side, written]);
@@ -283,7 +320,7 @@ function CoverBlock({ page }: { page: number }) {
         ))}
       </div>
       <div className="styles" role="radiogroup" aria-label="Style">
-        {STYLES.map(([id, name]) => (
+        {COVER_STYLES.map(({ id, name }) => (
           <button key={id} type="button" role="radio" aria-checked={look.style === id} aria-label={name} onClick={() => set({ style: id })} {...tip(name)}>
             <svg viewBox={`0 0 ${plan.page.w} ${plan.page.h}`} aria-hidden>
               <PageArtView doc={{ ...sample, [side]: { ...sample[side], style: id } }} page={page} size={plan.page} id={`style-${side}-${id}`} />
@@ -293,14 +330,13 @@ function CoverBlock({ page }: { page: number }) {
       </div>
       <FontTools font={look.font ?? doc.font} onChange={({ font }) => set({ font })} />
       <Range label="Text size" icon={Type} value={look.scale * 100} min={40} max={250} step={5} unit="%" onChange={(v) => set({ scale: v / 100 }, 'size')} />
-      <Swatches label="Text colour" value={look.color} auto={{ label: 'Automatic', colour: '#ffffff' }} onChange={(color, group) => set({ color }, group)} />
-      {['label', 'band', 'frame', 'side'].includes(look.style) && (
-        <div className="accent">
-          <span {...tip('Colour of the shape')}>
-            <PaintBucket />
-          </span>
+      <ColourRow part="Text" colour={ink} page={ground}>
+        <Swatches label="Text colour" value={look.color} auto={{ label: 'Automatic', colour: ink }} onChange={(color, group) => set({ color }, group)} />
+      </ColourRow>
+      {style.accent && (
+        <ColourRow part="Shape" colour={look.accent} page={ground}>
           <Swatches label="Shape colour" value={look.accent} onChange={(accent, group) => set({ accent: accent ?? '#ffffff' }, group)} />
-        </div>
+        </ColourRow>
       )}
     </Block>
   );

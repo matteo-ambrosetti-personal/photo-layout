@@ -77,6 +77,14 @@ button.primary {
   font-weight: 600;
 }
 
+button.danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-color: var(--cut);
+  color: var(--cut);
+}
+
 button.primary:hover:not(:disabled) {
   background: color-mix(in oklab, var(--accent) 86%, var(--ink));
 }
@@ -118,7 +126,7 @@ h2:focus,
 
 .top {
   display: grid;
-  grid-template-columns: auto auto 1fr auto 1fr;
+  grid-template-columns: auto auto minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 0.6rem;
   padding: 0.5rem 0.8rem;
@@ -131,6 +139,25 @@ h2:focus,
 
 .top > .segments {
   grid-column: 4;
+}
+
+.project-name {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  gap: 0.45rem;
+  max-width: 100%;
+  padding: 0.4rem 0.6rem;
+}
+
+.project-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.project-name svg {
+  flex: none;
+  color: var(--muted);
 }
 
 .home {
@@ -617,13 +644,14 @@ button.swatch:hover:not(:disabled) {
 
 .styles {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
 }
 
 .styles button {
   display: grid;
   place-items: center;
-  padding: 0.35rem;
+  min-height: 0;
+  padding: 0.3rem;
   border-color: transparent;
 }
 
@@ -634,13 +662,52 @@ button.swatch:hover:not(:disabled) {
   box-shadow: 0 0 0 1px var(--line);
 }
 
-.accent {
-  display: flex;
-  gap: 0.55rem;
+.layout-words {
+  fill: none;
+  stroke: var(--muted);
 }
 
-.accent > span {
+.layout-words.is-on {
+  stroke: var(--accent);
+  stroke-width: 2.2;
+}
+
+/* The small page shows what the colours beside it change. */
+.colour-row {
+  display: grid;
+  grid-template-columns: 2.6rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.colour-part {
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
   color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.colour-part svg {
+  width: 2.1rem;
+}
+
+.colour-part text {
+  font: 700 15px 'Fraunces Variable', serif;
+}
+
+.colour-page {
+  fill: var(--raise);
+  stroke: var(--control);
+}
+
+.colour-lines {
+  fill: none;
+  stroke: #8a9698;
+  stroke-width: 1.6;
 }
 
 /* ---- the rail ---- */
@@ -680,6 +747,53 @@ button.swatch:hover:not(:disabled) {
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: -0.02em;
+}
+
+.rail button:has(.paper-name) {
+  width: 3.4rem;
+}
+
+.papers {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.2rem;
+}
+
+.papers button {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  padding: 0.35rem 0;
+  border-color: transparent;
+  font-size: 0.85rem;
+}
+
+.papers [aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--tint);
+}
+
+.papers svg {
+  width: 2.6rem;
+}
+
+.papers rect {
+  fill: color-mix(in oklab, currentColor 12%, transparent);
+  stroke: currentColor;
+}
+
+.papers .is-custom {
+  stroke-dasharray: 2 1.6;
+}
+
+.custom-size {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.custom-size .box {
+  flex: 1;
 }
 
 .count {
@@ -730,18 +844,35 @@ button.swatch:hover:not(:disabled) {
   stroke-width: 3.5;
 }
 
+.flyout.is-design {
+  width: 29rem;
+}
+
 .designs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.4rem;
+  gap: 0.9rem;
+}
+
+.designs section {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.3rem;
+}
+
+.designs h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font: 600 0.9rem 'Hanken Grotesk Variable', sans-serif;
 }
 
 .design {
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 0.5rem;
-  padding: 0.8rem 0.4rem 0.6rem;
+  align-content: start;
+  gap: 0.45rem;
+  padding: 0.6rem 0.2rem 0.5rem;
   border: 1px solid transparent;
   border-radius: var(--radius);
 }
@@ -757,6 +888,10 @@ button.swatch:hover:not(:disabled) {
 
 .design strong {
   font-weight: 500;
+  font-size: 0.875rem;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .design-drawing {
@@ -1189,6 +1324,38 @@ button.swatch:hover:not(:disabled) {
   border-radius: 2px;
 }
 
+.strip li button {
+  position: relative;
+}
+
+.tick {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.45);
+}
+
+[aria-pressed='true'] .tick {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.tick svg.lucide {
+  width: 0.95rem;
+  height: 0.95rem;
+  stroke-width: 3;
+}
+
+.strip.is-choosing .is-used img {
+  opacity: 1;
+}
+
 .strip img {
   display: block;
   height: 100%;
@@ -1235,6 +1402,76 @@ button.swatch:hover:not(:disabled) {
 
 .guide h2 {
   font-size: 1.6rem;
+}
+
+.projects {
+  width: min(56rem, calc(100vw - 2rem));
+}
+
+.project-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.project-front,
+.project-new {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 13rem;
+  padding: 0.8rem;
+}
+
+.project-new {
+  place-content: center;
+  justify-items: center;
+  gap: 0.6rem;
+  border-style: dashed;
+}
+
+.project-front {
+  border-color: var(--line);
+  background: var(--bg);
+}
+
+.project.is-open .project-front {
+  border: 2px solid var(--accent);
+}
+
+.project-front svg {
+  max-width: 100%;
+  height: 11.2rem;
+  box-shadow: 0 1px 8px rgb(0 0 0 / 0.25);
+}
+
+.project input {
+  width: 100%;
+  min-height: 2.3rem;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--control);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.project-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  min-height: 2.5rem;
+}
+
+.project-foot .hint {
+  flex: 1;
+  min-width: 0;
 }
 
 .steps {
@@ -1456,7 +1693,7 @@ button.swatch:hover:not(:disabled) {
   }
 
   .top {
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     padding: 0.4rem 0.6rem;
   }
 
@@ -1523,12 +1760,29 @@ button.swatch:hover:not(:disabled) {
     border-left: 1px solid var(--line);
   }
 
-  .flyout {
+  .flyout,
+  .flyout.is-design {
     top: calc(100% + 0.4rem);
     left: 0.6rem;
     right: 0.6rem;
     width: auto;
     max-height: 70dvh;
+  }
+
+  .designs section {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .top h1 {
+    display: none;
+  }
+
+  .project-list {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .project-foot {
+    flex-wrap: wrap;
   }
 
   .strip {

@@ -107,6 +107,30 @@ const ART: Record<Exclude<StepArt['kind'], 'grid'>, React.ReactNode> = {
       </text>
     </>
   ),
+  // Two strips end to end, with tape over the join.
+  join: (
+    <>
+      <path className="art-line" d="M6 38h52v32H6zM62 38h52v32H62zM32 38v32M88 38v32" />
+      <path className="art-cover" d="M50 32h20v44H50z" />
+      <path className="art-arrow" d="M50 32h20v44H50z" />
+    </>
+  ),
+  stack: (
+    <>
+      <path className="art-line" d="M20 74l28-14h54l-28 14zM20 66l28-14h54l-28 14zM20 58l28-14h54l-28 14z" />
+      <path className="art-arrow" d="M61 14v18m-5-5l5 5l5-5" />
+    </>
+  ),
+  sew: (
+    <>
+      <rect className="art-paper" x="28" y="16" width="62" height="78" />
+      <line className="art-fold" x1="38" y1="16" x2="38" y2="94" />
+      <path className="art-arrow" d="M38 28h-10M38 46h-10M38 64h-10M38 82h-10" />
+      <text x="66" y="55" textAnchor="middle" dominantBaseline="central">
+        1
+      </text>
+    </>
+  ),
   book: (
     <>
       <path className="art-line" d="M40 20l-6 5v66l6-3M44 17l-10 8" />

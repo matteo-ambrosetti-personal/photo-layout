@@ -1,11 +1,11 @@
 import { BookCopy, Columns3, Frame, Hash, Minus, PaintBucket, Plus, StickyNote } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { PAPERS, sheetSize } from '../book';
+import { CUSTOM_MM, PAPERS, paperOf, sheetSize } from '../book';
 import { partMm } from '../pageArt';
 import { creepOf } from '../thickness';
 import type { Design, Numbers } from '../types';
 import { usePlan, useStudio, useStudioState } from './context';
-import { IconButton, Range, Segments, Swatches } from './controls';
+import { IconButton, NumberBox, Range, Segments, Swatches } from './controls';
 import { Border, FoldBack, FoldBoth, FoldFront, FoldNone, NumberOff, NumberOnPage, NumberOnPhoto, Poster, ShiftArrow, Thickness } from './glyphs';
 import { SheetDrawing } from './SheetDrawing';
 import { tip } from './Tip';
@@ -32,7 +32,8 @@ export function Rail() {
     f.style.setProperty('--top', `${Math.max(8, Math.min(by.top - top, window.innerHeight - top - f.offsetHeight - 8))}px`);
   });
   const { min, max, step } = design.pages;
-  const paper = PAPERS.find((p) => p.id === doc.paper) ?? PAPERS[0];
+  const paper = paperOf(doc);
+  const groups = [...new Set(studio.kind.designs.map((d) => d.group))];
   const { noun } = studio.kind;
   const folds: Folds = doc.foldFront ? (doc.foldBack ? 'both' : 'front') : doc.foldBack ? 'back' : 'none';
 
@@ -60,7 +61,7 @@ export function Rail() {
       <div className="rail-list">
         {opener('design', `${studio.kind.name} design`, `${design.name}: ${design.summary}`, <DesignDrawing design={design} />)}
         <hr />
-        {opener('paper', 'Paper size', 'The paper in your printer', <span className="paper-name">{paper.name}</span>)}
+        {opener('paper', 'Paper size', `${mm(paper.w)} × ${mm(paper.h)} mm. The paper in your printer.`, <span className="paper-name">{paper.name}</span>)}
         {min !== max && opener('pages', 'Number of pages', `Goes up in steps of ${step}`, <span className="count">{doc.count}</span>)}
         {opener('border', 'Border', 'The empty edge around your photos, and the space between them', <Border />)}
         {opener(
@@ -83,12 +84,19 @@ export function Rail() {
         <div className={`flyout is-${open}`} ref={flyout} role="group" aria-label={opened.label}>
           {open === 'design' && (
             <div className="designs" role="radiogroup" aria-label="Design">
-              {studio.kind.designs.map((d) => (
-                <DesignOption key={d.id} design={d} checked={d === design} />
+              {groups.map((g) => (
+                <section key={g} aria-label={g}>
+                  <h3>{g}</h3>
+                  {studio.kind.designs
+                    .filter((d) => d.group === g)
+                    .map((d) => (
+                      <DesignOption key={d.id} design={d} checked={d === design} />
+                    ))}
+                </section>
               ))}
             </div>
           )}
-          {open === 'paper' && <Segments label="Paper size" value={doc.paper} options={PAPERS.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => edit({ paper: v })} />}
+          {open === 'paper' && <PaperPanel />}
           {open === 'pages' && (
             <div className="stepper">
               <IconButton icon={Minus} label={`${step} fewer pages`} disabled={doc.count <= min} onClick={() => studio.setCount(doc.count - step)} />
@@ -117,6 +125,40 @@ export function Rail() {
         </div>
       )}
     </nav>
+  );
+}
+
+const mm = (v: number) => String(Math.round(v * 10) / 10);
+
+/** Every sheet drawn at the same scale. */
+function PaperPanel() {
+  const studio = useStudio();
+  const { paper, custom } = useStudioState((s) => ({ paper: s.doc.paper, custom: s.doc.custom }));
+  const size = (patch: Partial<typeof custom>) => studio.edit((d) => ({ ...d, custom: { ...d.custom, ...patch } }), 'paper');
+  return (
+    <>
+      <div className="papers" role="radiogroup" aria-label="Paper size">
+        {[...PAPERS, paperOf({ paper: 'custom', custom })].map((p) => {
+          const [w, h] = [Math.min(p.w, p.h), Math.max(p.w, p.h)];
+          const k = 34 / Math.max(594, h);
+          return (
+            <button key={p.id} type="button" role="radio" aria-checked={paper === p.id} aria-label={p.name} onClick={() => studio.edit((d) => ({ ...d, paper: p.id }))} {...tip(p.name, `${mm(p.w)} × ${mm(p.h)} mm`)}>
+              <svg viewBox="0 0 36 36" aria-hidden>
+                <rect className={p.id === 'custom' ? 'is-custom' : undefined} x={18 - (w * k) / 2} y={35 - h * k} width={w * k} height={h * k} />
+              </svg>
+              {p.name}
+            </button>
+          );
+        })}
+      </div>
+      {paper === 'custom' && (
+        <div className="custom-size">
+          <NumberBox label="Width" value={custom.w} {...CUSTOM_MM} step={0.1} unit="mm" onChange={(w) => size({ w })} />
+          ×
+          <NumberBox label="Height" value={custom.h} {...CUSTOM_MM} step={0.1} unit="mm" onChange={(h) => size({ h })} />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -220,7 +262,7 @@ function NestDrawing({ layers, corrected }: { layers: number; corrected: boolean
 }
 
 function DesignDrawing({ design }: { design: Design }) {
-  const sheet = sheetSize(design, 'a4');
+  const sheet = sheetSize(design, PAPERS.find((p) => p.id === 'a4')!);
   const side = useMemo(() => design.sheets(sheet, design.pages.start)[0].front, [design, sheet]);
   const { min, max } = design.pages;
   return (

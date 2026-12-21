@@ -71,7 +71,7 @@ const open = async (page: Page, name: string) => {
 };
 const pickDesign = async (page: Page, name: string) => {
   await page.getByRole('button', { name: 'Zine design' }).click();
-  await page.getByRole('radio', { name }).check();
+  await page.getByRole('radio', { name, exact: true }).check();
   await page.keyboard.press('Escape');
 };
 const words = (page: Page) => page.getByRole('textbox', { name: 'Words', exact: true });
@@ -92,7 +92,7 @@ test('photos fill the mini zine and print where the folds need them', async ({ p
   expect(near(at(0.01, 0.25), [255, 255, 255])).toBe(true);
 });
 
-test('work is still there after closing the page, and undo brings back a new start', async ({ page }) => {
+test('work is still there after closing the page', async ({ page }) => {
   await add(page, 3);
   await open(page, 'Front');
   const title = page.getByRole('textbox', { name: 'Title', exact: true });
@@ -102,10 +102,6 @@ test('work is still there after closing the page, and undo brings back a new sta
   await view(page, 'Single page');
   await expect(title).toHaveValue('Roma, di notte');
   await view(page, 'Pages');
-  await expect(page.getByText('3 photos')).toBeVisible();
-  await page.getByRole('button', { name: 'New zine' }).click();
-  await expect(page.getByRole('heading', { name: /Add your photos/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByText('3 photos')).toBeVisible();
 });
 
@@ -138,10 +134,12 @@ test('several photos on one page print where the layout puts them', async ({ pag
   await expect(page.getByRole('navigation', { name: 'All pages' }).getByRole('button')).toHaveText(['Front', '2', '3', '4', '5', '6', '7', 'Back']);
 });
 
-test('every design makes a file, a JPG and a practice sheet', async ({ page }) => {
+const DESIGNS = ['Mini zine', 'Folded card', 'Six-page zigzag', 'Quarto', 'Ten-page zigzag', 'Minibook', 'Snake book', 'Stapled booklet', 'Pocket booklet', 'Wide booklet', 'Square booklet', 'Tall leaflet', 'Accordion', 'Large accordion', 'Flat photo book', 'Japanese fold', 'Side-bound book', 'Small side-bound book'];
+for (const designs of [DESIGNS.slice(0, 6), DESIGNS.slice(6, 12), DESIGNS.slice(12)])
+test(`${designs[0]} to ${designs.at(-1)}: a PDF, a JPG and a practice sheet`, async ({ page }) => {
   test.setTimeout(180_000);
   await add(page, 8);
-  for (const name of ['Mini zine', 'Folded card', 'Minibook', 'Snake book']) {
+  for (const name of designs) {
     await pickDesign(page, name);
     const pdf = await download(page, 'Download PDF');
     expect(readFileSync(pdf).subarray(0, 5).toString()).toBe('%PDF-');
@@ -260,4 +258,90 @@ test('the printed sheet shows how far the paper moves each page', async ({ page 
   await page.getByRole('button', { name: 'See the shift' }).click();
   await expect(page.locator('.ghost')).toHaveCount(8);
   await expect(page.getByText(/times larger/)).toBeVisible();
+});
+
+test('several projects live side by side', async ({ page, context }) => {
+  await add(page, 3);
+  await open(page, 'Front');
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Roma');
+  await page.getByRole('button', { name: 'New zine' }).click();
+  await expect(page.getByRole('heading', { name: /Add your photos/ })).toBeVisible();
+  await add(page, 2);
+  await page.getByRole('button', { name: /^Projects/ }).click();
+  await page.getByRole('textbox', { name: 'Name of Untitled zine' }).fill('Milano');
+  await page.getByRole('button', { name: 'Open Roma' }).click();
+  await expect(page.getByText('3 photos', { exact: true })).toBeVisible();
+  // A second tab opens the other one, and each stays on its own after a reload.
+  const other = await context.newPage();
+  await other.goto('http://localhost:5174/');
+  await other.getByRole('button', { name: /^Projects/ }).click();
+  await other.getByRole('button', { name: 'Open Milano' }).click();
+  await expect(other.getByText('2 photos', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('3 photos', { exact: true })).toBeVisible();
+  await other.reload();
+  await expect(other.getByText('2 photos', { exact: true })).toBeVisible();
+  await expect(other.locator('.page image').first()).toHaveAttribute('href', /^blob:/);
+  // Deleting one leaves the other.
+  await other.getByRole('button', { name: /^Projects/ }).click();
+  await other.getByRole('button', { name: 'Delete Milano' }).click();
+  await other.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(other.getByRole('button', { name: 'Open Milano' })).toHaveCount(0);
+  await expect(other.getByRole('button', { name: 'Open Roma' })).toBeVisible();
+});
+
+test('a copy of a project keeps its photos when the first one is deleted', async ({ page }) => {
+  await add(page, 2);
+  await page.getByRole('button', { name: /^Projects/ }).click();
+  await page.getByRole('button', { name: 'Copy Untitled zine' }).click();
+  await expect(page.getByRole('button', { name: 'Open Untitled zine copy' })).toBeVisible();
+  await page.getByRole('button', { name: 'Delete Untitled zine', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete for good' }).click();
+  await page.getByRole('button', { name: 'Open Untitled zine copy' }).click();
+  await page.reload();
+  await expect(page.getByText('2 photos')).toBeVisible();
+  await download(page, 'Download PDF');
+});
+
+test('photos can be deleted a few at a time, or all at once', async ({ page }) => {
+  await add(page, 5);
+  await page.getByRole('button', { name: 'Choose photos to delete' }).click();
+  await page.getByRole('button', { name: /photo-2/ }).click();
+  await page.getByRole('button', { name: /photo-4/ }).click();
+  await page.getByRole('button', { name: 'Delete 2' }).click();
+  await expect(page.getByText('3 photos', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('5 photos', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Choose photos to delete' }).click();
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete 5' }).click();
+  await expect(page.getByRole('heading', { name: /Add your photos/ })).toBeVisible();
+});
+
+test('a custom sheet prints at its size', async ({ page }) => {
+  test.skip(!hasPoppler, 'needs pdftoppm');
+  await add(page, 1);
+  await page.getByRole('button', { name: 'Paper size' }).click();
+  await page.getByRole('radio', { name: 'Custom' }).click();
+  await page.getByRole('textbox', { name: 'Width, mm' }).fill('254');
+  await page.getByRole('textbox', { name: 'Height, mm' }).fill('508');
+  await page.keyboard.press('Escape');
+  const info = execFileSync('pdfinfo', [await download(page, 'Download PDF')]).toString();
+  expect(info).toMatch(/Page size:\s+1440 x 720/);
+});
+
+test('words go in the empty places of a layout, and stay off the photo', async ({ page }) => {
+  await add(page, 8);
+  await open(page, 'Page 2');
+  await page.getByRole('radio', { name: '2', exact: true }).check();
+  await page.getByRole('radio', { name: 'Two, offset', exact: true }).click();
+  await words(page).fill('Upper');
+  await page.getByRole('textbox', { name: 'Words, place 2' }).fill('Lower');
+  const stage = page.getByRole('img', { name: /^Page 2/ });
+  await expect(stage).toContainText('Upper');
+  await expect(stage).toContainText('Lower');
+  await page.getByRole('radio', { name: 'Beside the photo' }).check();
+  await page.getByRole('radio', { name: 'Left of the photo' }).check();
+  await page.getByRole('radio', { name: 'Middle', exact: true }).check();
+  await expect(page.getByRole('radio', { name: 'Beside the photo' })).toBeChecked();
 });

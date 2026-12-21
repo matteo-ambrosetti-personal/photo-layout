@@ -110,3 +110,11 @@ export const WordsOver = () => (
     <path className="g-over" d="M7.5 9.5h9M9 13h6" />
   </G>
 );
+export const WordsInGaps = () => (
+  <G>
+    <Hills x={6} y={4} w={6} h={7.5} />
+    <Hills x={12.5} y={12.5} w={5.5} h={7.5} />
+    <PageEdge />
+    <path className="g-page" d="M14 6.5h3.5M14 9h2.5M6.5 14.5h3.5M6.5 17h2.5" />
+  </G>
+);

@@ -36,31 +36,38 @@ export function Segments<T extends string>({ label, value, options, onChange }: 
   );
 }
 
-/** A bar to drag, and a box to type the exact number. */
-export function Range({ label, what, icon: I, value, min, max, step, unit, onChange }: { label: string; what?: string; icon?: Icon; value: number; min: number; max: number; step: number; unit: string; onChange: (v: number) => void }) {
+/** A box to type a number in. It takes effect while typing, and stays between its limits. */
+export function NumberBox({ label, value, min, max, step, unit, onChange }: { label: string; value: number; min: number; max: number; step: number; unit: string; onChange: (v: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const digits = step < 0.1 ? 2 : step < 1 ? 1 : 0;
-  const clamp = (v: number) => Math.min(max, Math.max(min, v));
+  return (
+    <label className="box">
+      <input
+        type="text"
+        inputMode="decimal"
+        aria-label={`${label}, ${unit}`}
+        value={draft ?? String(Number(value.toFixed(digits)))}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const v = Number(e.target.value.replace(',', '.'));
+          if (e.target.value.trim() && Number.isFinite(v)) onChange(Math.min(max, Math.max(min, v)));
+        }}
+        onBlur={() => setDraft(null)}
+        onKeyDown={(e) => e.key === 'Enter' && setDraft(null)}
+      />
+      <span aria-hidden>{unit}</span>
+    </label>
+  );
+}
+
+/** A bar to drag, and a box to type the exact number. */
+export function Range({ label, what, icon: I, ...number }: { label: string; what?: string; icon?: Icon; value: number; min: number; max: number; step: number; unit: string; onChange: (v: number) => void }) {
+  const { value, min, max, step, onChange } = number;
   return (
     <div className="range" role="group" aria-label={label} {...tip(label, what)}>
       {I && <I />}
       <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
-      <label className="box">
-        <input
-          type="text"
-          inputMode="decimal"
-          aria-label={`${label}, ${unit}`}
-          value={draft ?? String(Number(value.toFixed(digits)))}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            const v = Number(e.target.value.replace(',', '.'));
-            if (e.target.value.trim() && Number.isFinite(v)) onChange(clamp(v));
-          }}
-          onBlur={() => setDraft(null)}
-          onKeyDown={(e) => e.key === 'Enter' && setDraft(null)}
-        />
-        <span aria-hidden>{unit}</span>
-      </label>
+      <NumberBox label={label} {...number} />
     </div>
   );
 }
@@ -107,5 +114,30 @@ export function Block({ icon: I, label, end, children }: { icon: Icon; label: st
       </header>
       {children}
     </section>
+  );
+}
+
+/** A choice of colour with a small page beside it, on which only the part it changes is in colour. */
+export function ColourRow({ part, colour, page, children }: { part: 'Text' | 'Shape'; colour: string; page: string; children: ReactNode }) {
+  return (
+    <div className="colour-row">
+      <span className="colour-part">
+        <svg viewBox="0 0 30 40" aria-hidden>
+          <rect className="colour-page" x="0.5" y="0.5" width="29" height="39" style={{ fill: part === 'Text' ? page : undefined }} />
+          {part === 'Text' ? (
+            <text x="15" y="26" textAnchor="middle" style={{ fill: colour }}>
+              Aa
+            </text>
+          ) : (
+            <>
+              <rect x="4" y="11" width="22" height="18" style={{ fill: colour }} />
+              <path className="colour-lines" d="M9 18h12M11 22h8" />
+            </>
+          )}
+        </svg>
+        {part}
+      </span>
+      {children}
+    </div>
   );
 }

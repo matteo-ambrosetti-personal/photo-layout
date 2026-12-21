@@ -52,6 +52,9 @@ export type StepArt =
   | { kind: 'zigzag' }
   | { kind: 'nest' }
   | { kind: 'staple' }
+  | { kind: 'join' }
+  | { kind: 'stack' }
+  | { kind: 'sew' }
   | { kind: 'book' };
 
 export interface Step {
@@ -61,6 +64,8 @@ export interface Step {
 
 export interface Design {
   id: string;
+  /** The heading it is listed under. Designs of a group are listed together. */
+  group: string;
   name: string;
   /** One short line: what you get. */
   summary: string;
@@ -74,6 +79,8 @@ export interface Design {
   twoSided: boolean;
   /** How the paper is held: pages are laid out on the sheet this way round. */
   orientation: 'landscape' | 'portrait';
+  /** How much of each page the binding hides beside the spine, in mm. The pictures move clear of it. */
+  gutterMm?: number;
   pageSize(sheet: Size): Size;
   sheets(sheet: Size, pages: number): PrintSheet[];
   /** What the folds wrap, to correct for the paper's thickness. Leave out when no fold wraps others. */
@@ -108,6 +115,8 @@ export interface PhotoFrame {
   turn: 0 | 90 | 180 | 270;
 }
 
+export type Side = 'top' | 'bottom' | 'left' | 'right';
+
 /** What the person put on one page. */
 export interface PageContent {
   /** At least as many as the layout shows. Photos past the end wait for a layout with more places. */
@@ -129,10 +138,14 @@ export interface PageContent {
   bold: boolean;
   italic: boolean;
   align: 'left' | 'center' | 'right';
-  /** Null puts captions at the bottom and pages of words in the middle. */
+  /** Where the words sit in their space. Null picks for you. */
   valign: 'top' | 'middle' | 'bottom' | null;
-  /** Beside the photos, which make room, or on top of them. */
-  place: 'below' | 'over';
+  /** Beside the photos, which make room, on top of them, or in the empty places the layout leaves. */
+  place: 'below' | 'over' | 'gaps';
+  /** Which side of the photos the words are on, when they are beside them. */
+  side: Side;
+  /** Words for the second and later empty places of the layout. The first one has `text`. */
+  more: string[];
   /** Share of the page kept for words beside the photos, in percent; 0 takes what the words need. */
   room: number;
   /** Null picks white or black, whichever reads best. */
@@ -140,7 +153,7 @@ export interface PageContent {
 }
 
 export type CoverField = 'title' | 'subtitle' | 'author' | 'date' | 'issue' | 'copies' | 'about' | 'link';
-export type CoverStyle = 'middle' | 'top' | 'label' | 'band' | 'frame' | 'side';
+export type CoverStyle = 'middle' | 'top' | 'label' | 'band' | 'frame' | 'side' | 'bottom' | 'giant' | 'stacked' | 'masthead' | 'split' | 'column' | 'rules' | 'corners' | 'ticket' | 'tall';
 
 /** How the front or the back is dressed. What it says is in the book's `info`, typed once for both. */
 export interface CoverLook {
@@ -175,9 +188,12 @@ export interface PhotoInfo {
 }
 
 export interface BookDoc {
-  version: 3;
+  version: 4;
   design: string;
+  /** A size from the list, or 'custom'. */
   paper: string;
+  /** The paper's sides in mm when it is not in the list. */
+  custom: Size;
   /** Pages in the book; the list below may be longer after switching to a shorter design. */
   count: number;
   /** Empty edge around the photos, as a percentage of the page's short side. */

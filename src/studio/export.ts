@@ -9,6 +9,7 @@ import type { Library } from './photos';
 import type { BookDoc, BookKind, PrintSide, Size } from './types';
 
 const DPI = 300;
+const MAX_PIXELS = 1.2e8;
 const PT = 72 / 25.4;
 /** Pages overlap by a hair in the PDF (mm), or a photo across two pages prints with a pale line at the fold. */
 const LAP = 0.04;
@@ -24,7 +25,7 @@ const sidesOf = (plan: Plan) => plan.sheets.flatMap((s, i) => [{ side: s.front, 
 
 export function fileName(kind: BookKind, doc: BookDoc, what: Output): string {
   const title = (doc.info.title.trim() || kind.name).normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase().slice(0, 40) || kind.id;
-  return `${title}-${doc.paper}${what === 'practice' ? '-practice' : ''}`;
+  return `${title}-${doc.paper === 'custom' ? `${doc.custom.w}x${doc.custom.h}mm` : doc.paper}${what === 'practice' ? '-practice' : ''}`;
 }
 
 /** Renders every page once at print size, then places the pages on their sheets. */
@@ -80,7 +81,7 @@ function numberArt(page: number, count: number, size: Size): PageArt {
   const label = page === 0 ? 'Poster' : page === 1 ? '1\nFront' : page === count ? `${page}\nBack` : String(page);
   const lines = label.split('\n');
   const sizePt = Math.min(size.w, size.h) * 0.16 * PT;
-  return { background: '#ffffff', frames: [], photos: [], shapes: [], texts: [{ lines, box: { x: 0, y: 0, ...size }, align: 'center', color: '#111111', sizePt, offset: (size.h - (lines.length * sizePt * 1.25) / PT) / 2, font: 'DM Sans', weight: 400, italic: false, rotation: 0 }] };
+  return { background: '#ffffff', frames: [], gaps: [], photos: [], shapes: [], texts: [{ lines, box: { x: 0, y: 0, ...size }, align: 'center', color: '#111111', sizePt, offset: (size.h - (lines.length * sizePt * 1.25) / PT) / 2, font: 'DM Sans', weight: 400, italic: false, rotation: 0 }] };
 }
 
 /** Every line has a white edge, so it shows on dark photos too. */
@@ -99,7 +100,8 @@ function pdfLines(side: PrintSide, sheet: Size): PdfLine[] {
 }
 
 async function sideJpeg(side: PrintSide, sheet: Size, render: (page: number, size: Size) => Promise<RenderPiece | null>): Promise<Uint8Array> {
-  const k = DPI / 25.4;
+  // Browsers cannot make a picture of any size: very large sheets get fewer dots per inch.
+  const k = Math.min(DPI / 25.4, Math.sqrt(MAX_PIXELS / (sheet.w * sheet.h)));
   const canvas = new OffscreenCanvas(Math.round(sheet.w * k), Math.round(sheet.h * k));
   const ctx = canvas.getContext('2d', { alpha: false })!;
   ctx.fillStyle = '#ffffff';

@@ -111,15 +111,15 @@ Safari and Firefox can open the app and import low-res copies, but they cannot k
 It is built in two parts, so the next kind of book needs little new code:
 
 - **The shared part, `src/studio/`**: adding and storing photos, putting them on pages, page layouts (Album Studio's templates, `layouts.ts`), words, the front and back's title blocks (`coverArt.ts`), automatic numbers, undo, autosave, the pages, single page, sheet and book views, the correction for the paper's thickness, the fold guide, and the PDF, JPG and practice sheet. It knows nothing about zines. It uses Album Studio's decoders, print renderer and PDF writer.
-- **The book part, `books/<name>/`**: `kind.ts` lists the designs. Each design (`Design` in `src/studio/types.ts`) says how many pages it has, how big they are, where each page goes on the printed sheet, where to cut and fold, and the folding steps. `src/studio/designs.ts` has helpers for writing them.
+- **The book part, `books/<name>/`**: `kind.ts` lists the designs, group by group. Each design (`Design` in `src/studio/types.ts`) says how many pages it has, how big they are, where each page goes on the printed sheet, where to cut and fold, and the folding steps. `src/studio/designs.ts` has helpers for writing them.
 
-`books/booklet/` holds the stapled booklet, which is a kind of its own and not a zine. It is tested but has no page yet.
+The zine maker's designs are in `zines.ts`, `booklets.ts`, `foldouts.ts` and `books.ts`. A design's `group` is the heading it is listed under. Books held along the side say how much the binding hides (`gutterMm`), and their pictures move clear of it.
 
 To add a kind of book, copy `books/zine/`, write its `kind.ts`, change `book.json`, the icon and the title in `index.html`, and add `dev:<name>` and `build:<name>` scripts beside the zine ones. Test each design's page order the way `tests/unit/zine-maker.test.ts` does, by folding the sheet in code and reading the pages.
 
 **Paper thickness** (`src/studio/thickness.ts`): a fold that goes round `n` layers of paper `t` mm thick takes `a = π/4 · (n + 1) · t` from each page beside it, so the outer pages of a stapled book end up shorter and the inner ones stick out. A design says how many layers each fold wraps (`folds`), and the printed pages move away from the spine by `a − A/2`, where `A` is the cover's `a`: every picture then sits at the same distance from the spine, centred on the trimmed cover. Zines that are not trimmed centre each picture on its own page instead. A photo across two pages printed on different sheets moves by `a`, so its halves meet. This is the geometry of a tight, round fold; creases pressed by hand differ a little, and the small shifts from the head and side folds of the minibook are left out.
 
-Photos are copied into the browser's storage, so printing never asks for the originals again. Each book maker keeps one book at a time.
+Photos are copied into the browser's storage, so printing never asks for the originals again. Each book maker keeps any number of projects. The address names the open one (`#project=…`), so every tab can have its own. Photos that no project uses are cleared out when the page opens and no other tab is at work.
 
 ```
 npm run dev:zine     # http://localhost:5174

@@ -1,12 +1,12 @@
 import { layoutPlacement, PT_TO_MM, type Box } from '../model/geometry';
 import { fontCss } from '../model/text';
 import type { RenderSpec } from '../export/renderSpec';
-import { contentOf, isCover, isCovered, ownerOf, partnerOf, shownFrames } from './book';
+import { contentOf, hasWords, isCover, isCovered, ownerOf, partnerOf, shownFrames } from './book';
 import { coverArt } from './coverArt';
-import { framesIn } from './layouts';
+import { framesIn, gapsIn, hasGaps } from './layouts';
 import { inkOn, LINE_HEIGHT, setText, textUnitPt, type Measurer, type ShapeArt, type TextArt } from './textArt';
 import { NO_SHIFT, type Shift } from './thickness';
-import type { BookDoc, PageContent, PhotoInfo, Size } from './types';
+import type { BookDoc, PageContent, PhotoInfo, Side, Size } from './types';
 
 /**
  * One page worked out in millimetres. The screen and the print files both draw from this, so what
@@ -16,6 +16,8 @@ export interface PageArt {
   background: string;
   /** Every place for a photo, by its number in the page's list, filled or not. */
   frames: { index: number; box: Box }[];
+  /** Empty places of the layout that take words, in the order of the page's texts. */
+  gaps: Box[];
   photos: { index: number; info: PhotoInfo; clip: Box; display: Box; dst: Box; src: Box; turn: 0 | 90 | 180 | 270; dpi: number; frame: Box }[];
   /** Drawn over the photos and under the words. */
   shapes: ShapeArt[];
@@ -26,10 +28,17 @@ export interface PageArt {
 export const partMm = (percent: number, page: Size): number => (percent / 100) * Math.min(page.w, page.h);
 
 /** Where the words of an inner page go. */
-export function wordsPlace(c: PageContent, hasPhoto: boolean): { over: boolean; at: 'top' | 'middle' | 'bottom' } {
-  if (!hasPhoto) return { over: false, at: c.valign ?? 'middle' };
-  return { over: c.place === 'over' || c.valign === 'middle', at: c.valign ?? 'bottom' };
+export function wordsPlace(c: PageContent, hasPhoto: boolean, across = false): { where: 'page' | 'over' | 'beside' | 'gaps'; side: Side; at: 'top' | 'middle' | 'bottom' } {
+  // A photo over two pages leaves room only above or under it.
+  const side = across && (c.side === 'left' || c.side === 'right') ? 'bottom' : c.side;
+  if (c.place === 'gaps' && !across && hasGaps(c.layout)) return { where: 'gaps', side, at: c.valign ?? 'middle' };
+  if (!hasPhoto) return { where: 'page', side, at: c.valign ?? 'middle' };
+  if (c.place === 'over') return { where: 'over', side, at: c.valign ?? 'bottom' };
+  return { where: 'beside', side, at: c.valign ?? (side === 'left' || side === 'right' ? 'middle' : 'top') };
 }
+
+/** Share of the page's width for words on the left or right of a photo, unless set. */
+const SIDE_ROOM = 40;
 
 /** Home printers leave about 4 mm white, so numbers keep clear of it. */
 const NUMBER_INSET = 4.5;
@@ -58,23 +67,28 @@ export function pageArt(doc: BookDoc, pageNo: number, page: Size, m: Measurer, s
   const width = page.w - 2 * pad;
   const wordsOf = (c: PageContent, h: number, w = width) => setText([{ text: c.text, scale: c.scale, bold: c.bold, italic: c.italic }], c.font ?? doc.font, unit, w, h, m);
   /** Room the photos leave for words beside them. Both halves of a photo that runs across leave the same. */
-  const room = (n: number, at: 'top' | 'bottom') => {
+  const room = (n: number, at: Side) => {
     const c = contentOf(doc, n);
-    const p = wordsPlace(c, hasPhoto);
-    if (!hasPhoto || isCover(doc, n) || !c.text.trim() || p.over || p.at !== at) return 0;
+    const p = wordsPlace(c, hasPhoto, across);
+    if (isCover(doc, n) || !c.text.trim() || p.where !== 'beside' || p.side !== at) return 0;
+    if (at === 'left' || at === 'right') return Math.max(((c.room || SIDE_ROOM) / 100) * page.w, pad + 2);
     const start = Math.max(pad, strip(n, at));
     return c.room ? Math.max((c.room / 100) * page.h, start + 2) : wordsOf(c, page.h * 0.75 - start).height + start + pad * 0.6;
   };
   const top = Math.max(edge, ...both.map((n) => Math.max(room(n, 'top'), src.bleed ? 0 : strip(n, 'top'))));
   const bottom = Math.max(edge, ...both.map((n) => Math.max(room(n, 'bottom'), src.bleed ? 0 : strip(n, 'bottom'))));
 
+  const left = Math.max(edge, room(pageNo, 'left'));
+  const right = Math.max(edge, room(pageNo, 'right'));
+
   const move = across ? shift.across : shift.page;
   // Photos that reach the page's edges grow by what they move, so no bare strip is left.
   const grow = !across && edge === 0 ? Math.abs(move) : 0;
   const rightHalf = across && (pageNo === 1 || (pageNo !== doc.count && pageNo % 2 === 1));
-  const area: Box = { x: edge - grow + move - (rightHalf ? page.w : 0), y: top, w: (across ? 2 : 1) * page.w - 2 * edge + 2 * grow, h: Math.max(1, page.h - top - bottom) };
+  const area: Box = { x: left - grow + move - (rightHalf ? page.w : 0), y: top, w: Math.max(1, (across ? 2 : 1) * page.w - left - right + 2 * grow), h: Math.max(1, page.h - top - bottom) };
   const boxes = across ? [area] : framesIn(src.layout, area, partMm(doc.gap, page));
   const frames = shown.map((index, i) => ({ index, box: boxes[i] }));
+  const gaps = across ? [] : gapsIn(src.layout, area, partMm(doc.gap, page));
   const photos = frames.flatMap(({ index, box }): PageArt['photos'] => {
     const f = src.frames[index];
     const info = f?.photo ? doc.photos.find((p) => p.id === f.photo) : undefined;
@@ -97,19 +111,31 @@ export function pageArt(doc: BookDoc, pageNo: number, page: Size, m: Measurer, s
     const art = coverArt(doc, pageNo === 1 ? doc.front : doc.back, page, { pad: within, clearBottom: Math.max(within, clear('bottom')), onPhoto: photos.length > 0, background, dx: shift.page }, m);
     shapes.push(...art.shapes);
     texts.push(...art.texts);
-  } else if (own.text.trim()) {
-    const { over, at } = wordsPlace(own, photos.length > 0);
-    const beside = photos.length > 0 && !over;
+  } else if (hasWords(own)) {
+    const { where, side, at } = wordsPlace(own, photos.length > 0, across);
     const start = clear('top');
     const end = clear('bottom');
-    // Beside photos the words start at the top of their strip; elsewhere they sit where they are told.
-    const box: Box = !beside
-      ? { x: within, y: Math.max(within, start), w: page.w - 2 * within, h: page.h - Math.max(within, start) - Math.max(within, end) }
-      : at === 'top'
-        ? { x: pad, y: start, w: width, h: Math.max(2, top - start - (own.room ? 0 : pad * 0.6)) }
-        : { x: pad, y: page.h - bottom + pad * 0.6, w: width, h: Math.max(2, bottom - end - pad * 0.6) };
-    const color = own.color ?? (over ? '#ffffff' : inkOn(background));
-    texts.push(...wordsOf(own, box.h, box.w).place({ ...box, x: box.x + shift.page }, own.align, beside ? 'top' : at, color));
+    const color = own.color ?? (where === 'over' ? '#ffffff' : inkOn(background));
+    const write = (text: string, b: Box, valign: typeof at) => texts.push(...wordsOf({ ...own, text }, b.h, b.w).place({ ...b, x: b.x + shift.page }, own.align, valign, color));
+    if (where === 'gaps') {
+      // The gaps have moved with the photos already.
+      gaps.forEach((g, i) => {
+        const text = i ? (own.more[i - 1] ?? '') : own.text;
+        const by = partMm(2, page);
+        if (text.trim()) write(text, { x: g.x - move + by, y: g.y + by, w: g.w - 2 * by, h: g.h - 2 * by }, at);
+      });
+    } else if (own.text.trim()) {
+      const air = pad * 0.6;
+      const tall = { y: start, h: page.h - start - end };
+      const strips: Record<Side, Box> = {
+        top: { x: pad, y: start, w: width, h: Math.max(2, top - start - (own.room ? 0 : air)) },
+        bottom: { x: pad, y: page.h - bottom + air, w: width, h: Math.max(2, bottom - end - air) },
+        left: { x: pad, w: Math.max(2, left - pad - air), ...tall },
+        right: { x: page.w - right + air, w: Math.max(2, right - pad - air), ...tall },
+      };
+      const whole = { x: within, y: Math.max(within, start), w: page.w - 2 * within, h: page.h - Math.max(within, start) - Math.max(within, end) };
+      write(own.text, where === 'beside' ? strips[side] : whole, at);
+    }
   }
 
   if (numbers.on !== 'off' && numbered(pageNo)) {
@@ -128,7 +154,7 @@ export function pageArt(doc: BookDoc, pageNo: number, page: Size, m: Measurer, s
       }
     }
   }
-  return { background, frames, photos, shapes, texts };
+  return { background, frames, gaps, photos, shapes, texts };
 }
 
 /** How many numbered pictures come before a page. */

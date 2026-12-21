@@ -8,7 +8,7 @@ export function SheetDrawing({ side, sheet, doc, shift, label, bare, ghost }: { 
   const id = useId();
   const unit = Math.min(sheet.w, sheet.h) / 100;
   return (
-    <svg className="sheet-drawing" viewBox={`0 0 ${sheet.w} ${sheet.h}`} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
+    <svg className="sheet-drawing" viewBox={bare ? `${-2 * unit} ${-2 * unit} ${sheet.w + 4 * unit} ${sheet.h + 4 * unit}` : `0 0 ${sheet.w} ${sheet.h}`} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
       <rect className="sheet-paper" width={sheet.w} height={sheet.h} />
       {side.slots.map((s) => {
         const flip = s.turned ? ` rotate(180 ${s.w / 2} ${s.h / 2})` : '';
