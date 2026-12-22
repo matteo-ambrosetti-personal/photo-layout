@@ -1,10 +1,10 @@
 import { PT_TO_MM, type Box } from '../model/geometry';
 import { fontCss } from '../model/text';
-import { along, dice, dist, inMm, markArt, n, smooth, type PathArt, type Point } from './pens';
+import { along, dice, dist, inMm, markArt, n, pieceArt, smooth, type PathArt, type PieceArt, type Point } from './pens';
 import { setText, type Measurer, type TextArt } from './textArt';
-import type { Extra, FlickKind, Mark, PageContent, Secret, Size, Tiny } from './types';
+import type { BookDoc, Extra, FlickKind, Mark, PageContent, Secret, Size, Tiny } from './types';
 
-export type { PathArt };
+export type { PathArt, PieceArt };
 
 /** Words too small to read without a magnifier. Each run is written along its own angle from its own start. */
 export interface FineArt {
@@ -97,6 +97,8 @@ function secretArt(s: Secret, page: Size, dx: number, m: Measurer): { paths: Pat
 }
 
 export interface ExtrasArt {
+  /** Pieces of the photos that a pen has moved. */
+  pieces: PieceArt[];
   /** Where the photos keep their colours. */
   reveal: PathArt[];
   paths: PathArt[];
@@ -105,16 +107,19 @@ export interface ExtrasArt {
 }
 
 export function extrasArt(c: PageContent, page: Size, dx: number, m: Measurer): ExtrasArt {
-  const out: ExtrasArt = { reveal: [], paths: [], texts: [], fine: [] };
+  const out: ExtrasArt = { pieces: [], reveal: [], paths: [], texts: [], fine: [] };
   for (const e of c.extras) {
     if (e.kind === 'tiny') out.fine.push(tinyArt(e, page, dx));
     else if (e.kind === 'secret') {
       const s = secretArt(e, page, dx, m);
       out.paths.push(...s.paths);
       out.texts.push(...s.texts);
-    } else if (e.pen === 'colour') out.reveal.push({ ...markArt({ ...e, pen: 'marker', color: '#ffffff' }, page, dx)[0] });
+    } else if (e.pen === 'colour') out.reveal.push(...markArt({ ...e, pen: 'marker', color: '#ffffff' }, page, dx));
     else if (e.pen === 'words') out.fine.push(wordLine(e, page, dx, m));
-    else out.paths.push(...markArt(e, page, dx));
+    else {
+      out.pieces.push(...pieceArt(e, page, dx));
+      out.paths.push(...markArt(e, page, dx));
+    }
   }
   return out;
 }
@@ -148,38 +153,58 @@ function away(p: Point, a: Point, b: Point): number {
   return dist(p, [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]);
 }
 
-/** One picture of a little film, `t` from 0 to 1, in a circle of radius `r`. */
-export function flickArt(kind: FlickKind, t: number, cx: number, cy: number, r: number, ink: string, ground: string): PathArt[] {
-  const line = (d: string, widthMm = r * 0.1): PathArt => ({ d, fill: null, stroke: ink, widthMm, cap: 'round' });
+/** Where the film is on a page, in mm. Mirrored on left pages, so it stays by the edge that the thumb flicks. */
+export function flickPlace(f: BookDoc['flick'], pageNo: number, page: Size): { x: number; y: number; r: number } {
+  const r = ((f.size / 200) * Math.min(page.w, page.h));
+  // The spine is on the left of odd pages.
+  return { x: pageNo % 2 ? page.w * (1 - f.x) : page.w * f.x, y: f.y * page.h, r };
+}
+
+/** One picture of a little film, `t` from 0 to 1. Only lines and shapes: what is under it stays in sight. */
+export function flickArt(f: BookDoc['flick'], t: number, at: { x: number; y: number; r: number }, ink: string | null): PathArt[] {
+  if (f.on === 'off') return [];
+  const group = (over: PathArt[], opacity: number): PathArt => ({ d: '', fill: null, stroke: null, widthMm: 0, cap: 'round', opacity, over });
+  if (ink) return [group(filmShapes(f.on, t, at.x, at.y, at.r, ink), f.opacity)];
+  // Light with a soft shadow, as if pressed into the paper. It shows on dark, light and mixed photos alike.
+  const by = at.r * 0.045;
+  return [group([group(filmShapes(f.on, t, at.x + by, at.y + by, at.r, '#000000'), 0.6), ...filmShapes(f.on, t, at.x, at.y, at.r, '#ffffff')], f.opacity)];
+}
+
+function filmShapes(kind: FlickKind, t: number, cx: number, cy: number, r: number, ink: string): PathArt[] {
+  const line = (d: string, widthMm = r * 0.055): PathArt => ({ d, fill: null, stroke: ink, widthMm, cap: 'round' });
   const solid = (d: string): PathArt => ({ d, fill: ink, stroke: null, widthMm: 0, cap: 'round' });
   const disc = (x: number, y: number, q: number) => `M${n(x - q)} ${n(y)}a${n(q)} ${n(q)} 0 1 0 ${n(2 * q)} 0a${n(q)} ${n(q)} 0 1 0 ${n(-2 * q)} 0z`;
-  const art: PathArt[] = [{ ...solid(disc(cx, cy, r * 1.25)), fill: ground }];
   if (kind === 'moon') {
     // Lit on the right: a half circle, and half an ellipse that goes from thin to full.
+    const q = r * 0.92;
     const k = 1 - 2 * t;
-    art.push(solid(disc(cx, cy, r)));
-    if (t > 0.02) art.push({ ...solid(`M${n(cx)} ${n(cy - r)}A${n(r)} ${n(r)} 0 0 1 ${n(cx)} ${n(cy + r)}A${n(Math.max(0.001, Math.abs(k) * r))} ${n(r)} 0 0 ${k > 0 ? 0 : 1} ${n(cx)} ${n(cy - r)}z`), fill: ground });
-    art.push(line(disc(cx, cy, r), r * 0.08));
-  } else if (kind === 'ball') {
-    const x = cx + (t * 2 - 1) * r * 0.8;
-    const hop = Math.abs(Math.cos(t * Math.PI * 2));
-    art.push(line(`M${n(cx - r)} ${n(cy + r * 0.8)}h${n(2 * r)}`), solid(disc(x, cy + r * 0.8 - r * 0.28 - hop * r * 1.2, r * 0.24)));
-  } else if (kind === 'flower') {
-    const foot = cy + r;
-    const tall = Math.min(1, 0.15 + t * 1.5) * r * 1.35;
-    const open = Math.max(0, (t - 0.35) / 0.65);
-    art.push(line(`M${n(cx)} ${n(foot)}q${n(r * 0.12)} ${n(-tall / 2)} 0 ${n(-tall)}`));
-    if (t > 0.2) art.push(solid(`M${n(cx)} ${n(foot - tall * 0.3)}q${n(r * 0.5 * Math.min(1, t * 1.6))} ${n(-r * 0.05)} ${n(r * 0.55 * Math.min(1, t * 1.6))} ${n(-r * 0.35)}q${n(-r * 0.45 * Math.min(1, t * 1.6))} 0 ${n(-r * 0.55 * Math.min(1, t * 1.6))} ${n(r * 0.35)}z`));
-    for (let i = 0; i < 6 && open > 0; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      art.push(solid(disc(cx + Math.cos(a) * r * 0.3 * open, foot - tall + Math.sin(a) * r * 0.3 * open, r * 0.2 * open)));
-    }
-    art.push(open ? { ...solid(disc(cx, foot - tall, r * 0.14)), fill: ground } : solid(disc(cx, foot - tall, r * 0.12)));
-  } else {
-    // An eye that opens.
-    const h = r * 1.15 * t;
-    art.push({ ...line(`M${n(cx - r)} ${n(cy)}Q${n(cx)} ${n(cy - h)} ${n(cx + r)} ${n(cy)}Q${n(cx)} ${n(cy + Math.max(h, r * 0.35))} ${n(cx - r)} ${n(cy)}z`), fill: t < 0.12 ? ink : null });
-    if (t > 0.2) art.push(solid(disc(cx, cy, Math.min(r * 0.36, h * 0.45))));
+    const lit = `M${n(cx)} ${n(cy - q)}A${n(q)} ${n(q)} 0 0 1 ${n(cx)} ${n(cy + q)}A${n(Math.max(0.001, Math.abs(k) * q))} ${n(q)} 0 0 ${k > 0 ? 0 : 1} ${n(cx)} ${n(cy - q)}z`;
+    return [...(t > 0.02 ? [solid(lit)] : []), line(disc(cx, cy, q), r * 0.03)];
   }
+  if (kind === 'ball') {
+    const x = cx + (t * 2 - 1) * r * 0.75;
+    const hop = Math.abs(Math.cos(t * Math.PI * 2));
+    return [line(`M${n(cx - r)} ${n(cy + r * 0.8)}h${n(2 * r)}`), solid(disc(x, cy + r * 0.8 - r * 0.24 - hop * r * 1.25, r * 0.22))];
+  }
+  if (kind === 'flower') {
+    const foot = cy + r;
+    const tall = Math.min(1, 0.15 + t * 1.5) * r * 1.4;
+    const open = Math.max(0, (t - 0.35) / 0.65);
+    const g = Math.min(1, t * 1.6);
+    const art = [line(`M${n(cx)} ${n(foot)}q${n(r * 0.12)} ${n(-tall / 2)} 0 ${n(-tall + r * 0.13 * open)}`)];
+    if (t > 0.2) art.push(solid(`M${n(cx)} ${n(foot - tall * 0.3)}q${n(r * 0.5 * g)} ${n(-r * 0.05)} ${n(r * 0.55 * g)} ${n(-r * 0.35)}q${n(-r * 0.45 * g)} 0 ${n(-r * 0.55 * g)} ${n(r * 0.35)}z`));
+    if (!open) return [...art, solid(disc(cx, foot - tall, r * 0.1))];
+    // Petals around an open middle.
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 - Math.PI / 2;
+      const p = (far: number, side: number) => `${n(cx + r * open * (Math.cos(a) * far - Math.sin(a) * side))} ${n(foot - tall + r * open * (Math.sin(a) * far + Math.cos(a) * side))}`;
+      art.push(solid(`M${p(0.17, 0)}C${p(0.28, 0.2)} ${p(0.48, 0.17)} ${p(0.55, 0)}C${p(0.48, -0.17)} ${p(0.28, -0.2)} ${p(0.17, 0)}z`));
+    }
+    return [...art, line(disc(cx, foot - tall, r * 0.1), r * 0.04)];
+  }
+  // An eye that opens.
+  const h = r * 1.15 * t;
+  const art = [line(`M${n(cx - r)} ${n(cy)}Q${n(cx)} ${n(cy - h)} ${n(cx + r)} ${n(cy)}Q${n(cx)} ${n(cy + Math.max(h, r * 0.35))} ${n(cx - r)} ${n(cy)}`)];
+  if (t > 0.2) art.push(line(disc(cx, cy, Math.min(r * 0.36, h * 0.45))), solid(disc(cx, cy, Math.min(r * 0.17, h * 0.22))));
   return art;
 }

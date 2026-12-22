@@ -3,7 +3,7 @@ import { fontCss } from '../model/text';
 import type { RenderSpec } from '../export/renderSpec';
 import { contentOf, hasWords, isCover, isCovered, ownerOf, partnerOf, shownFrames } from './book';
 import { coverArt } from './coverArt';
-import { extrasArt, flickArt, type FineArt, type PathArt } from './extras';
+import { extrasArt, flickArt, flickPlace, type FineArt, type PathArt, type PieceArt } from './extras';
 import { framesIn, gapsIn, hasGaps } from './layouts';
 import { inkOn, LINE_HEIGHT, setText, textUnitPt, type Measurer, type ShapeArt, type TextArt } from './textArt';
 import { NO_SHIFT, type Shift } from './thickness';
@@ -24,6 +24,8 @@ export interface PageArt {
   shapes: ShapeArt[];
   /** Where the photos without colours get them back. */
   reveal: PathArt[];
+  /** Pieces of the photos drawn again elsewhere, over the photos and under all the rest. */
+  pieces: PieceArt[];
   /** Drawn lines, under the words. */
   paths: PathArt[];
   texts: TextArt[];
@@ -166,12 +168,11 @@ export function pageArt(doc: BookDoc, pageNo: number, page: Size, m: Measurer, s
   const extras = extrasArt(own, page, shift.page, m);
   const { flick } = doc;
   if (flick.on !== 'off' && pageNo > 0 && !isCover(doc, pageNo)) {
-    const r = Math.max(3, Math.min(page.w, page.h) * 0.06);
-    const x = NUMBER_INSET + r * 1.1;
-    const y = flick.v === 'top' ? x : page.h - x;
-    extras.paths.push(...flickArt(flick.on, (pageNo - 2) / Math.max(1, doc.count - 3), (pageNo % 2 ? page.w - x : x) + shift.page, y, r, flick.color ?? inkOn(background), background));
+    const at = flickPlace(flick, pageNo, page);
+    const onPhoto = photos.some(({ clip: c }) => at.x + at.r > c.x && at.x - at.r < c.x + c.w && at.y + at.r > c.y && at.y - at.r < c.y + c.h);
+    extras.paths.push(...flickArt(flick, (pageNo - 2) / Math.max(1, doc.count - 3), { ...at, x: at.x + shift.page }, flick.color ?? (onPhoto ? null : inkOn(background))));
   }
-  return { background, frames, gaps, photos, shapes, reveal: photos.some((p) => p.tone) ? extras.reveal : [], paths: extras.paths, texts: [...texts, ...extras.texts], fine: extras.fine };
+  return { background, frames, gaps, photos, shapes, reveal: photos.some((p) => p.tone) ? extras.reveal : [], pieces: photos.length ? extras.pieces : [], paths: extras.paths, texts: [...texts, ...extras.texts], fine: extras.fine };
 }
 
 /** How many numbered pictures come before a page. */
@@ -209,6 +210,7 @@ export function pageSpec(art: PageArt, page: Size, dpi: number): RenderSpec {
     images: art.photos.map((p) => ({ photoId: p.info.id, clip: px(p.clip), dst: px(p.dst), src: p.src, rotation: p.turn, flipH: false, filter: 'none', ink: p.tone ? channels(p.tone) : undefined })),
     borders: [],
     shapes: art.shapes.map((s) => ({ kind: 'box', box: px(s.box), fill: s.fill, stroke: s.stroke ?? '#000000', widthPx: s.stroke ? s.widthMm * k : 0, dash: [], cap: 'butt' })),
+    moved: art.pieces.map((p) => ({ ...p, scale: k })),
     reveal: art.reveal.map((p) => ({ ...p, scale: k })),
     paths: art.paths.map((p) => ({ ...p, scale: k })),
     runs: art.fine.flatMap((f) => f.runs.map((r) => ({ ...r, x: r.x * k, y: r.y * k, color: f.color, font: fontCss({ italic: false, weight: 400, fontFamily: f.font }, f.sizePt * PT_TO_MM * k) }))),

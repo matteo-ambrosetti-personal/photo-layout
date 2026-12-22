@@ -1,7 +1,7 @@
-import { Blend, Droplet, Eraser, EyeOff, Highlighter, Search, Sparkles, Trash2, Type, ZoomIn } from 'lucide-react';
+import { Blend, Dices, Droplet, Eraser, EyeOff, Highlighter, Search, Sparkles, Trash2, Type, ZoomIn } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { contentOf } from '../book';
-import { PEN_START } from '../pens';
+import { COLOURLESS, PEN_START, VARIES } from '../pens';
 import type { Brushes, Tool } from '../store';
 import type { Extra, Pen, Secret, Tiny } from '../types';
 import { useStudio, useStudioState } from './context';
@@ -9,7 +9,7 @@ import { Block, IconButton, Range, Segments, Swatches } from './controls';
 import { PenComic, PenHighlighter, PenMarker, PenNegative, PenSample, RedFilm, TinyWords, WordLine } from './glyphs';
 
 const TOOLS: { id: Tool; label: string; what: string; icon: Parameters<typeof IconButton>[0]['icon'] }[] = [
-  { id: 'pen', label: 'Pens', what: 'Draw bright lines over the page', icon: Highlighter },
+  { id: 'pen', label: 'Pens', what: 'Draw over the page. Hold Shift for a straight line.', icon: Highlighter },
   { id: 'colour', label: 'Bring back colour', what: 'The photo turns black and white, and keeps its colours where you paint', icon: Droplet },
   { id: 'words', label: 'A line made of words', what: 'Looks like a thin line until someone takes a magnifier', icon: WordLine },
   { id: 'tiny', label: 'Tiny words', what: 'Click anywhere on the page to hide them there', icon: TinyWords },
@@ -33,6 +33,13 @@ const PENS: { value: Pen; label: string; what?: string; icon: () => React.ReactN
   { value: 'heartbeat', label: 'Heartbeat', icon: () => <PenSample pen="heartbeat" size={38} /> },
   { value: 'stave', label: 'Music', what: 'Five lines and a tune', icon: () => <PenSample pen="stave" size={80} /> },
   { value: 'negative', label: 'Negative', what: 'Turns the photo into its film negative where you paint', icon: PenNegative },
+  { value: 'lightning', label: 'Lightning', what: 'Branches its own way each time', icon: () => <PenSample pen="lightning" size={60} /> },
+  { value: 'smoke', label: 'Smoke', what: 'Threads that drift apart and fold together', icon: () => <PenSample pen="smoke" size={90} /> },
+  { value: 'splash', label: 'Splash', what: 'Ink that spills, flies and runs down', icon: () => <PenSample pen="splash" size={26} /> },
+  { value: 'shatter', label: 'Broken glass', what: 'Cracks the photo into splinters', icon: () => <PenSample pen="shatter" size={90} /> },
+  { value: 'glitch', label: 'Glitch', what: 'Tears the photo into strips that jump sideways', icon: () => <PenSample pen="glitch" size={90} /> },
+  { value: 'melt', label: 'Melt', what: 'The colours of the photo run down from your line', icon: () => <PenSample pen="melt" size={44} /> },
+  { value: 'drops', label: 'Water drops', what: 'Each shows the photo upside down', icon: () => <PenSample pen="drops" size={90} /> },
 ];
 
 export const NEON: [string, string][] = [
@@ -67,6 +74,7 @@ export function SpecialBlock({ page }: { page: number }) {
         <div className="special-item" role="group" aria-label="This line">
           <PenOptions value={{ pen: chosen.pen, size: chosen.size, color: chosen.color, opacity: chosen.opacity ?? PEN_START[chosen.pen].opacity }} onChange={(p, group) => studio.setExtra(page, chosen.id, p, group ?? 'pen')} />
           <div className="tools">
+            {VARIES.includes(chosen.pen) && <IconButton icon={Dices} label="Another version" what="The same line, come out differently" onClick={() => studio.setExtra(page, chosen.id, { seed: crypto.randomUUID() })} />}
             <IconButton icon={Trash2} label="Remove" onClick={() => studio.removeExtra(page, chosen.id)} />
           </div>
         </div>
@@ -95,7 +103,7 @@ function PenOptions({ value, onChange }: { value: PenLook; onChange: (p: Partial
       <Pens value={value.pen} onChange={(pen) => onChange({ pen, ...PEN_START[pen] })} />
       <Range label="Pen width" icon={Highlighter} value={value.size} min={0.5} max={40} step={0.5} unit="%" onChange={(size) => onChange({ size })} />
       <Range label="Transparency" what="0 hides what is underneath, higher lets more of it through" icon={Blend} value={Math.round((1 - value.opacity) * 100)} min={0} max={95} step={1} unit="%" onChange={(v) => onChange({ opacity: 1 - v / 100 })} />
-      {value.pen !== 'negative' && <Swatches label="Pen colour" palette={NEON} value={value.color} onChange={(c, group) => onChange({ color: c ?? '#fff200' }, group)} />}
+      {!COLOURLESS.includes(value.pen) && <Swatches label="Pen colour" palette={NEON} value={value.color} onChange={(c, group) => onChange({ color: c ?? '#fff200' }, group)} />}
     </>
   );
 }

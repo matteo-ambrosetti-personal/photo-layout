@@ -1,9 +1,9 @@
-import { memo } from 'react';
+import { memo, useId } from 'react';
 import { PT_TO_MM } from '../../model/geometry';
 import { fontCss, fontStack, LINE_HEIGHT } from '../../model/text';
 import { contentOf } from '../book';
 import { pageArt } from '../pageArt';
-import type { FineArt, PathArt } from '../extras';
+import type { FineArt, PathArt, PieceArt } from '../extras';
 import type { TextArt } from '../textArt';
 import type { Shift } from '../thickness';
 import type { BookDoc, Size } from '../types';
@@ -12,11 +12,12 @@ import { measurer, useStudio } from './context';
 /** The contents of a page as SVG, in millimetres, to be placed inside any drawing. `hints` marks the empty places. */
 export const PageArtView = memo(function PageArtView({ doc, page, size, id, shift, hints, wordHints, fine: letters }: { doc: BookDoc; page: number; size: Size; id: string; shift?: Shift; hints?: boolean; wordHints?: boolean; /** Draw the tiny words themselves, not only the line they make. */ fine?: boolean }) {
   const { lib } = useStudio();
-  const { background, frames, gaps, photos, shapes, reveal, paths, texts, fine } = pageArt(doc, page, size, measurer(), shift);
+  const { background, frames, gaps, photos, shapes, pieces, reveal, paths, texts, fine } = pageArt(doc, page, size, measurer(), shift);
   const u = Math.min(size.w, size.h) / 100;
   return (
     <g style={{ isolation: 'isolate' }}>
       <rect width={size.w} height={size.h} fill={background} />
+      <g id={`photos-${id}`}>
       {photos.map((p) => (
         <g key={p.index}>
           <clipPath id={`clip-${id}-${p.index}`}>
@@ -38,6 +39,8 @@ export const PageArtView = memo(function PageArtView({ doc, page, size, id, shif
           </g>
         </g>
       ))}
+      </g>
+      <Pieces pieces={pieces} of={id} />
       {hints &&
         frames
           .filter((f) => !photos.some((p) => p.index === f.index))
@@ -95,6 +98,19 @@ function OneInk({ id, ink }: { id: string; ink: string }) {
       <feColorMatrix values={`${rows.join(' ')} 0 0 0 1 0`} />
     </filter>
   );
+}
+
+/** Parts of a page's photos drawn again. `of` is the id the page was drawn with. */
+export function Pieces({ pieces, of }: { pieces: PieceArt[]; of: string }) {
+  const id = useId();
+  return pieces.map((p, i) => (
+    <g key={i} opacity={p.opacity} clipPath={`url(#${id}-${i})`}>
+      <clipPath id={`${id}-${i}`}>
+        <path d={p.d} />
+      </clipPath>
+      <use href={`#photos-${of}`} transform={`matrix(${p.move.join(' ')})`} />
+    </g>
+  ));
 }
 
 /** Each line is clipped by itself: a group with a clip would keep see-through ink from reaching the photo. */

@@ -42,6 +42,8 @@ export interface RenderSpec {
   }[];
   /** Where photos printed in one ink show their own colours. */
   reveal?: PathOp[];
+  /** Parts of the finished photos drawn again: cut to a shape, with the photos moved under it. */
+  moved?: { d: string; scale: number; move: [number, number, number, number, number, number]; opacity?: number }[];
   /** Free lines and shapes, drawn before the text. */
   paths?: PathOp[];
   /** Short pieces of text, each from its own starting point and at its own angle (radians). */

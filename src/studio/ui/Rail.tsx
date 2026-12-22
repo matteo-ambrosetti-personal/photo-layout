@@ -1,4 +1,4 @@
-import { BookCopy, Clapperboard, Columns3, Frame, Hash, Minus, PaintBucket, Plus, StickyNote } from 'lucide-react';
+import { Blend, MoveHorizontal, MoveVertical, Scaling, BookCopy, Clapperboard, Columns3, Frame, Hash, Minus, PaintBucket, Plus, StickyNote } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CUSTOM_MM, PAPERS, paperOf, sheetSize } from '../book';
 import { partMm } from '../pageArt';
@@ -74,7 +74,7 @@ export function Rail() {
           </span>,
         )}
         {opener('numbers', 'Automatic numbers', 'On each page, or on each picture', <Hash />, doc.numbers.on !== 'off')}
-        {opener('flick', 'Flick-book', 'A little film in the corner, played by flicking through the pages', <Clapperboard />, doc.flick.on !== 'off')}
+        {opener('flick', 'Flick-book', 'A little film, played by flicking through the pages', <Clapperboard />, doc.flick.on !== 'off')}
         <hr />
         {design.folds && opener('thickness', 'Paper thickness', 'Moves the pictures to make up for the folds', <Thickness />)}
         {opener('folds', 'Folding lines', 'Thin dashed lines on the print, to show where to fold', FOLDS[folds].icon, folds !== 'none')}
@@ -204,7 +204,7 @@ function NumbersPanel() {
             </div>
           </div>
           <Range label="Size of the numbers" icon={Hash} value={Math.round(n.scale * 100)} min={50} max={400} step={5} unit="%" onChange={(v) => set({ scale: v / 100 }, 'numbers')} />
-          <Swatches label="Number colour" value={n.color} auto={{ label: 'Automatic', colour: '#ffffff' }} onChange={(color, group) => set({ color }, group)} />
+          <Swatches label="Number colour" value={n.color} auto={{ label: 'Pressed into the page', colour: '#ffffff' }} onChange={(color, group) => set({ color }, group)} />
         </>
       )}
     </>
@@ -231,7 +231,10 @@ function FlickPanel() {
       />
       {f.on !== 'off' && (
         <>
-          <Segments label="Corner" value={f.v} options={[{ value: 'top', label: 'Top corner' }, { value: 'bottom', label: 'Bottom corner' }]} onChange={(v) => set({ v })} />
+          <Range label="Transparency" icon={Blend} value={Math.round((1 - f.opacity) * 100)} min={0} max={95} step={1} unit="%" onChange={(v) => set({ opacity: 1 - v / 100 }, 'flick-look')} />
+          <Range label="Size" icon={Scaling} value={f.size} min={5} max={60} step={1} unit="%" onChange={(size) => set({ size }, 'flick-look')} />
+          <Range label="From the outer edge" what="The same on every page. You can also drag the picture on a page." icon={MoveHorizontal} value={Math.round(f.x * 100)} min={2} max={98} step={1} unit="%" onChange={(v) => set({ x: v / 100 }, 'flick-move')} />
+          <Range label="From the top" what="The same on every page. You can also drag the picture on a page." icon={MoveVertical} value={Math.round(f.y * 100)} min={2} max={98} step={1} unit="%" onChange={(v) => set({ y: v / 100 }, 'flick-move')} />
           <Swatches label="Film colour" value={f.color} auto={{ label: 'Automatic', colour: '#ffffff' }} onChange={(color, group) => set({ color }, group)} />
           {count < 16 && <p className="hint">With {count} pages it is a short film. It gets smoother with more.</p>}
         </>

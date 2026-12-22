@@ -91,7 +91,7 @@ function numberArt(page: number, count: number, size: Size): PageArt {
   const label = page === 0 ? 'Poster' : page === 1 ? '1\nFront' : page === count ? `${page}\nBack` : String(page);
   const lines = label.split('\n');
   const sizePt = Math.min(size.w, size.h) * 0.16 * PT;
-  return { background: '#ffffff', frames: [], gaps: [], photos: [], shapes: [], reveal: [], paths: [], fine: [], texts: [{ lines, box: { x: 0, y: 0, ...size }, align: 'center', color: '#111111', sizePt, offset: (size.h - (lines.length * sizePt * 1.25) / PT) / 2, font: 'DM Sans', weight: 400, italic: false, rotation: 0 }] };
+  return { background: '#ffffff', frames: [], gaps: [], photos: [], shapes: [], pieces: [], reveal: [], paths: [], fine: [], texts: [{ lines, box: { x: 0, y: 0, ...size }, align: 'center', color: '#111111', sizePt, offset: (size.h - (lines.length * sizePt * 1.25) / PT) / 2, font: 'DM Sans', weight: 400, italic: false, rotation: 0 }] };
 }
 
 /** Every line has a white edge, so it shows on dark photos too. */

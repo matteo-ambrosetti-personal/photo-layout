@@ -118,7 +118,7 @@ export interface PhotoFrame {
   ink: string;
 }
 
-export type Pen = 'highlighter' | 'marker' | 'comic' | 'dots' | 'zigzag' | 'coil' | 'stitches' | 'zip' | 'tear' | 'vine' | 'ants' | 'heartbeat' | 'stave' | 'negative';
+export type Pen = 'highlighter' | 'marker' | 'comic' | 'dots' | 'zigzag' | 'coil' | 'stitches' | 'zip' | 'tear' | 'vine' | 'ants' | 'heartbeat' | 'stave' | 'negative' | 'lightning' | 'smoke' | 'splash' | 'shatter' | 'glitch' | 'melt' | 'drops';
 
 /** A line drawn by hand. Points are parts of the page's width and height. */
 export interface Mark {
@@ -133,6 +133,8 @@ export interface Mark {
   opacity?: number;
   points: [number, number][];
   text?: string;
+  /** What makes this line come out unlike any other of the same pen. */
+  seed?: string;
 }
 
 /** Words to find with a magnifier. x and y are their top left corner. */
@@ -261,8 +263,12 @@ export interface BookDoc {
   front: CoverLook;
   back: CoverLook;
   numbers: Numbers;
-  /** A little film in the corner of the pages, played by flicking through them. */
-  flick: { on: FlickKind | 'off'; v: 'top' | 'bottom'; color: string | null };
+  /**
+   * A little film played by flicking through the pages, in the same place on each of them. `x` is measured from the
+   * outer edge and `y` from the top, as parts of the page, to the middle of the picture; `size` is its height in percent
+   * of the page's short side. Without a colour it looks pressed into the page.
+   */
+  flick: { on: FlickKind | 'off'; x: number; y: number; size: number; opacity: number; color: string | null };
   pages: PageContent[];
   posterPage: PageContent;
   photos: PhotoInfo[];

@@ -397,6 +397,60 @@ test('pens draw on a page, print, and can be rubbed out', async ({ page }) => {
   await expect(line).toHaveCount(1);
 });
 
+test('Shift draws a straight line, and a changing pen can be rolled again', async ({ page }) => {
+  await page.goto('/');
+  await add(page, 8);
+  await open(page, 'Page 2');
+  await page.getByRole('button', { name: 'Pens', exact: true }).click();
+  await page.getByRole('radio', { name: 'Marker', exact: true }).check();
+  await page.keyboard.down('Shift');
+  await draw(page, [[0.2, 0.3], [0.5, 0.6], [0.8, 0.31]]);
+  await page.keyboard.up('Shift');
+  const d = await stage(page).locator('path[stroke="#fff200"]').getAttribute('d');
+  // From one end to the other, and level, since it was nearly so.
+  const [x1, y1, x2, y2] = d!.match(/[\d.]+/g)!.map(Number);
+  expect(d!.match(/[MLQ]/g)).toEqual(['M', 'L']);
+  expect(x2).toBeGreaterThan(x1);
+  expect(Math.abs(y2 - y1)).toBeLessThan(0.05);
+
+  await page.getByRole('radio', { name: 'Broken glass', exact: true }).check();
+  await draw(page, [[0.2, 0.7], [0.8, 0.7]]);
+  const pieces = stage(page).locator('use');
+  expect(await pieces.count()).toBeGreaterThan(10);
+  const before = await pieces.first().getAttribute('transform');
+  await page.keyboard.press('Escape');
+  const b = (await stage(page).boundingBox())!;
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height * 0.7);
+  await page.getByRole('button', { name: 'Another version', exact: true }).click();
+  await expect(pieces.first()).not.toHaveAttribute('transform', before!);
+});
+
+test('the flick-book picture moves on every page at once', async ({ page }) => {
+  await page.goto('/');
+  await add(page, 8);
+  await open(page, 'Page 2');
+  await page.getByRole('button', { name: 'Flick-book', exact: true }).click();
+  await page.getByRole('radio', { name: 'The moon fills', exact: true }).check();
+  await page.keyboard.press('Escape');
+  const spot = stage(page).locator('.film-place');
+  const width = async () => Number((await stage(page).getAttribute('viewBox'))!.split(' ')[2]);
+  const at = async () => [Number(await spot.getAttribute('cx')), Number(await spot.getAttribute('cy'))];
+  const [x, y] = await at();
+  const b = (await spot.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + 60, b.y + b.height / 2 + 90, { steps: 4 });
+  await page.mouse.up();
+  const [x2, y2] = await at();
+  expect(x2).toBeGreaterThan(x + 3);
+  expect(y2).toBeGreaterThan(y + 3);
+  // The next page has it at the same height, as far from its own outer edge.
+  await page.getByRole('button', { name: 'Next page', exact: true }).click();
+  const [x3, y3] = await at();
+  expect(y3).toBeCloseTo(y2, 1);
+  expect((await width()) - x3).toBeCloseTo(x2, 1);
+});
+
 test('a line already drawn can be picked, made see-through and removed', async ({ page }) => {
   await page.goto('/');
   await add(page, 8);

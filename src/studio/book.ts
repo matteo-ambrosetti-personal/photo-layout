@@ -46,7 +46,7 @@ export function newDoc(kind: BookKind): BookDoc {
     front: { style: 'middle', show: ['title', 'subtitle', 'author', 'date', 'issue'], font: null, scale: 1, color: null, accent: '#f4eddf' },
     back: { style: 'middle', show: ['about', 'link'], font: null, scale: 1, color: null, accent: '#f4eddf' },
     numbers: { on: 'off', h: 'outside', v: 'bottom', scale: 1, color: null, covers: false },
-    flick: { on: 'off', v: 'top', color: null },
+    flick: { on: 'off', x: 0.15, y: 0.12, size: 13, opacity: 0.45, color: null },
     pages: fitPages([], d.pages.start),
     posterPage: emptyPage(),
     photos: [],
@@ -76,7 +76,10 @@ export function upgrade(kind: BookKind, saved: Partial<Omit<BookDoc, 'version' |
     const page = (c: OldPage): PageContent => ({ ...emptyPage(), ...(c.side ? {} : besides(c)), ...c, ...(!c.side && c.valign === 'middle' ? { place: 'over' as const } : {}), frames: (c.frames ?? [emptyFrame()]).map((f) => ({ ...emptyFrame(), ...f })) });
     // The number of copies used to print nothing until it was filled in, and was on the back of every book.
     const look = (l: CoverLook = base.back) => (saved.version < 5 && !saved.info?.copies?.trim() && !saved.byHand ? { ...l, show: l.show.filter((f) => f !== 'copies') } : l);
-    return { ...base, ...(saved as BookDoc), version: 5, front: look(saved.front ?? base.front), back: look(saved.back), pages: saved.pages.map(page), posterPage: page(saved.posterPage) };
+    // The film used to be in one of two corners.
+    const { v, ...film } = (saved.flick ?? {}) as Partial<BookDoc['flick']> & { v?: 'top' | 'bottom' };
+    const flick = { ...base.flick, ...(v === 'bottom' ? { y: 1 - base.flick.y } : {}), ...film };
+    return { ...base, ...(saved as BookDoc), version: 5, flick, front: look(saved.front ?? base.front), back: look(saved.back), pages: saved.pages.map(page), posterPage: page(saved.posterPage) };
   }
   const page = ({ photo = null, fit = 'cover', zoom = 1, cx = 0.5, cy = 0.5, turn = 0, wide = false, size, ink, ...rest }: OldPage): PageContent => {
     const old = size ? { scale: { s: 0.65, m: 1, l: 2 }[size], color: ink === 'dark' && rest.place === 'over' ? '#111111' : null } : {};

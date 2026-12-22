@@ -124,6 +124,26 @@ async function render(req: RenderRequest): Promise<RenderPiece[]> {
     for (const b of decoded.values()) b.close();
   }
 
+  if (spec.moved?.length) {
+    const photos = new OffscreenCanvas(spec.widthPx, spec.heightPx);
+    const from = photos.getContext('2d')!;
+    // Only the photos: where a piece reaches past them, what was there stays.
+    from.beginPath();
+    for (const { clip } of spec.images) from.rect(clip.x, clip.y, clip.w, clip.h);
+    from.clip();
+    from.drawImage(ctx.canvas, 0, 0);
+    for (const p of spec.moved) {
+      ctx.save();
+      ctx.scale(p.scale, p.scale);
+      ctx.clip(new Path2D(p.d));
+      ctx.globalAlpha = p.opacity ?? 1;
+      ctx.transform(...p.move);
+      ctx.scale(1 / p.scale, 1 / p.scale);
+      ctx.drawImage(photos, 0, 0);
+      ctx.restore();
+    }
+  }
+
   drawGraphics(ctx, spec);
   drawPaths(ctx, spec.paths ?? []);
 

@@ -1240,6 +1240,18 @@ button.swatch:hover:not(:disabled) {
   cursor: move;
 }
 
+.film-place {
+  fill: transparent;
+  stroke: #1a9fb0;
+  stroke-dasharray: 1.2 0.9;
+  opacity: 0;
+  cursor: move;
+}
+
+.film-place:hover {
+  opacity: 1;
+}
+
 .picked-line {
   fill: none;
   stroke: #1a9fb0;

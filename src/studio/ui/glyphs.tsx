@@ -1,4 +1,4 @@
-import { markArt } from '../pens';
+import { markArt, pieceArt } from '../pens';
 import type { Mark, Pen } from '../types';
 import { Lines } from './PageArtView';
 
@@ -144,9 +144,15 @@ export const PenNegative = () => (
 /** What the pen draws, by the pen itself. */
 export function PenSample({ pen, size }: { pen: Pen; size: number }) {
   const points: Mark['points'] = Array.from({ length: 13 }, (_, i) => [0.1 + (i / 12) * 0.8, 0.5 - Math.sin((i / 12) * Math.PI * 2) * 0.1]);
+  const mark: Mark = { kind: 'mark', id: '', pen, color: 'currentColor', size, points };
+  const page = { w: 34, h: 26 };
+  const pieces = pieceArt(mark, page);
   return (
     <svg className="pen-icon" viewBox="0 0 34 26" aria-hidden>
-      <Lines paths={markArt({ kind: 'mark', id: '', pen, color: 'currentColor', size, points }, { w: 34, h: 26 })} />
+      {pieces.map((p, i) => (
+        <path key={i} d={p.d} fill="currentColor" opacity={pen === 'shatter' ? 0.35 + ((i * 7) % 10) / 15 : 1} />
+      ))}
+      {pen !== 'melt' && <Lines paths={markArt(mark, page)} />}
     </svg>
   );
 }

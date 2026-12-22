@@ -5,7 +5,8 @@ import { COVER_STYLES } from '../../src/studio/coverArt';
 import { COUNTS, framesIn, gapsIn, hasGaps, LAYOUTS, placesIn } from '../../src/studio/layouts';
 import { pageArt } from '../../src/studio/pageArt';
 import { creepOf } from '../../src/studio/thickness';
-import { PEN_START } from '../../src/studio/pens';
+import { flickPlace } from '../../src/studio/extras';
+import { PEN_START, VARIES } from '../../src/studio/pens';
 import type { BookDoc, Design, Mark, PageContent, Pen, PhotoInfo, PrintSide, Slot } from '../../src/studio/types';
 import { anyFolding, mid, sheetCells, type Face } from './foldsim';
 
@@ -511,7 +512,7 @@ describe('special tools', () => {
       expect(paths.length, pen).toBeGreaterThan(0);
       expect(paths.every((p) => !p.d.includes('NaN')), pen).toBe(true);
       expect(paths.flatMap((p) => p.over ?? []).every((p) => !p.d.includes('NaN')), pen).toBe(true);
-      expect(paths.map((p) => p.blend).filter(Boolean), pen).toEqual(pen === 'highlighter' ? ['multiply'] : pen === 'negative' ? ['difference'] : []);
+      expect(paths.map((p) => p.blend).filter(Boolean), pen).toEqual(pen === 'highlighter' || pen === 'glitch' ? ['multiply'] : pen === 'negative' ? ['difference'] : []);
       // The first touch, before the hand moves.
       expect(() => pageArt(withExtras([line({ pen, points: [[0.5, 0.5]] })]), 2, page, measurer), pen).not.toThrow();
     }
@@ -553,11 +554,47 @@ describe('special tools', () => {
   });
 
   it('plays the corner film from the first inner page to the last, and leaves the covers alone', () => {
-    const doc = { ...withExtras([]), flick: { on: 'moon' as const, v: 'top' as const, color: null } };
+    const doc = { ...withExtras([]), flick: { ...newDoc(photobook).flick, on: 'moon' as const } };
     const film = Array.from({ length: doc.count }, (_, i) => pageArt(doc, i + 1, page, measurer).paths);
     expect(film[0]).toEqual([]);
     expect(film[doc.count - 1]).toEqual([]);
-    expect(new Set(film.slice(1, -1).map((p) => p.map((q) => q.d).join())).size).toBe(doc.count - 2);
+    expect(new Set(film.slice(1, -1).map((p) => JSON.stringify(p))).size).toBe(doc.count - 2);
+  });
+
+  it('keeps the film in one place on every page, by the outer edge, and lets the photo through', () => {
+    const doc = { ...withExtras([]), flick: { ...newDoc(photobook).flick, on: 'eye' as const, x: 0.2, y: 0.3 } };
+    expect(flickPlace(doc.flick, 3, page).x).toBeCloseTo(page.w * 0.8);
+    expect(flickPlace(doc.flick, 4, page).x).toBeCloseTo(page.w * 0.2);
+    expect(flickPlace(doc.flick, 3, page).y).toBe(flickPlace(doc.flick, 4, page).y);
+    for (const n of [2, 3]) {
+      const [film] = pageArt(doc, n, page, measurer).paths;
+      expect(film.opacity).toBeLessThan(0.6);
+      expect(film.d).toBe('');
+    }
+  });
+
+  it('opens a film saved when it could only be in a corner', () => {
+    const old = { ...newDoc(photobook), flick: { on: 'moon', v: 'bottom', color: null } };
+    expect(upgrade(photobook, old as never).flick).toEqual({ ...newDoc(photobook).flick, on: 'moon', y: 0.88 });
+  });
+
+  it('draws a changing pen the same way for the same line, and another way for the next', () => {
+    const look = (pen: Pen, seed: string) => {
+      const { pieces, paths } = pageArt(withExtras([line({ pen, seed })]), 2, page, measurer);
+      return JSON.stringify([pieces, paths]);
+    };
+    for (const pen of VARIES) {
+      expect(look(pen, 'a'), pen).toBe(look(pen, 'a'));
+      expect(look(pen, 'a'), pen).not.toBe(look(pen, 'b'));
+      expect(look(pen, 'a'), pen).not.toMatch(/NaN|null,null/);
+    }
+  });
+
+  it('breaks only what there is: no photo, no pieces', () => {
+    const doc = docWith('mini-8');
+    doc.pages[1] = { ...emptyPage(), extras: [line({ pen: 'shatter' })] };
+    expect(pageArt(doc, 2, page, measurer).pieces).toEqual([]);
+    expect(pageArt(withExtras([line({ pen: 'shatter' })]), 2, page, measurer).pieces.length).toBeGreaterThan(5);
   });
 
   it('leaves both numbers blank when there is no total', () => {

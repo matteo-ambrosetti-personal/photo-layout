@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type CSSProperties, type PointerEvent } from 'react';
 import { contentOf, inPair, isCover, ownerOf, partnerOf } from '../book';
-import { extraAt, extraBox, extrasArt, thin } from '../extras';
+import { extraAt, extraBox, extrasArt, flickPlace, thin } from '../extras';
 import { frameAt, pageArt } from '../pageArt';
 import { smooth } from '../pens';
 import type { Brushes, Tool } from '../store';
@@ -9,7 +9,7 @@ import type { Extra, Mark } from '../types';
 import { measurer, usePlan, useStudio, useStudioState } from './context';
 import { IconButton } from './controls';
 import { DRAG_ORDER, dragOrder, pageName } from './Flatplan';
-import { Fine, Lines, PageArtView } from './PageArtView';
+import { Fine, Lines, PageArtView, Pieces } from './PageArtView';
 import { tip } from './Tip';
 import { PagePanel } from './PagePanel';
 
@@ -59,6 +59,16 @@ export function SingleView() {
 const brush = (tool: Tool | null, b: Brushes): Pick<Mark, 'pen' | 'color' | 'size' | 'opacity' | 'text'> =>
   tool === 'words' ? { pen: 'words', color: b.wordsColor, size: b.wordsPt, text: b.words.trim() || 'Look closer' } : tool === 'colour' ? { pen: 'colour', color: '#ffffff', size: b.reveal } : { pen: b.pen, color: b.color, size: b.size, opacity: b.opacity };
 
+/** The end of a straight line. It settles on level, upright and diagonal when it is nearly so. */
+function straight(a: [number, number], b: [number, number]): [number, number] {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const angle = Math.atan2(dy, dx);
+  const even = (Math.round(angle / (Math.PI / 4)) * Math.PI) / 4;
+  if (Math.abs(angle - even) > 0.06) return b;
+  const long = Math.hypot(dx, dy);
+  return [a[0] + Math.cos(even) * long, a[1] + Math.sin(even) * long];
+}
+
 /** Width of the paper seen under the magnifier: with its size in the styles, about eight times life size. */
 const LOUPE_MM = 7;
 
@@ -70,7 +80,10 @@ function PageStage({ page }: { page: number }) {
   const [line, setLine] = useState<[number, number][] | null>(null);
   const [loupe, setLoupe] = useState<{ x: number; y: number; mmX: number; mmY: number } | null>(null);
   const item = useRef<{ page: number; id: string; dx: number; dy: number } | { page: number; id: string; x: number; y: number; points: Mark['points'] } | null>(null);
+  const playing = useRef<{ dx: number; dy: number; side: number } | null>(null);
   const rubbing = useRef(false);
+  /** Kept while a line grows, so it does not change its looks under the hand or when it is let go. */
+  const [seed, setSeed] = useState('');
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; frame: number } | null>(null);
   const size = page === 0 ? plan.sheet : plan.page;
   const src = contentOf(doc, ownerOf(doc, page));
@@ -83,8 +96,8 @@ function PageStage({ page }: { page: number }) {
   const chosen = art.frames.length > 1 ? art.frames.find((f) => f.index === frame)?.box : undefined;
 
   const drawing = useMemo(
-    () => line && extrasArt({ ...contentOf(doc, page), extras: [{ kind: 'mark', id: 'now', points: line.map(([x, y]) => [x / size.w, y / size.h]), ...brush(tool, brushes) }] }, size, 0, measurer()),
-    [line, doc, page, size, tool, brushes],
+    () => line && extrasArt({ ...contentOf(doc, page), extras: [{ kind: 'mark', id: 'now', points: line.map(([x, y]) => [x / size.w, y / size.h]), seed, ...brush(tool, brushes) }] }, size, 0, measurer()),
+    [line, doc, page, size, tool, brushes, seed],
   );
 
   const point = (e: PointerEvent<SVGSVGElement>) => {
@@ -97,11 +110,18 @@ function PageStage({ page }: { page: number }) {
   const wordsAt = (x: number, y: number) => (page > 0 && isCover(doc, page) ? -1 : contentOf(doc, page).place === 'gaps' ? art.gaps.findIndex((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) : -1);
   // Both pages under a photo that runs across can be drawn on. `off` is how far each lies from the one being edited.
   const shown = across ? [left, right].map((p) => ({ p, off: (p === right ? size.w : 0) - (page === right ? size.w : 0) })) : [{ p: page, off: 0 }];
+  const short = Math.min(size.w, size.h);
+  /** The flick-book's picture on the pages in view. Moving one moves it on every page. */
+  const films = doc.flick.on === 'off' ? [] : shown.filter(({ p }) => p > 0 && !isCover(doc, p)).map(({ p, off }) => {
+    const at = flickPlace(doc.flick, p, size);
+    return { p, at: { ...at, x: at.x + off } };
+  });
   /** The line being drawn, as it would be kept on a page. */
   const mark = (points: [number, number][], off = 0): Mark => ({
     kind: 'mark',
     id: crypto.randomUUID(),
     points: thin(points.map(([x, y]) => [(x - off) / size.w, y / size.h]), 0.004),
+    seed,
     ...brush(tool, brushes),
   });
   const find = (x: number, y: number, only?: 'items') => {
@@ -132,6 +152,7 @@ function PageStage({ page }: { page: number }) {
     if (tool === 'loupe') return look(e);
     if (tool === 'pen' || tool === 'colour' || tool === 'words') {
       e.currentTarget.setPointerCapture(e.pointerId);
+      setSeed(crypto.randomUUID());
       return setLine([[x, y]]);
     }
     if (tool === 'erase') {
@@ -151,6 +172,12 @@ function PageStage({ page }: { page: number }) {
     }
     if (tool === 'tiny' || tool === 'secret') return place(x, y);
     if (extra) studio.pickExtra(null);
+    const held = films.find(({ at }) => Math.hypot(at.x - x, at.y - y) <= at.r);
+    if (held) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      playing.current = { dx: held.at.x - x, dy: held.at.y - y, side: held.p };
+      return;
+    }
     if (wordsAt(x, y) >= 0) return;
     const index = frameAt(art, x, y);
     studio.select(page, index);
@@ -163,9 +190,19 @@ function PageStage({ page }: { page: number }) {
     if (tool === 'loupe') return look(e);
     if (line) {
       const { x, y, mm } = point(e);
+      if (e.shiftKey) return setLine([line[0], straight(line[0], [x, y])]);
       const last = line[line.length - 1];
       if (Math.hypot(x - last[0], y - last[1]) > 2 * mm) setLine([...line, [x, y]]);
       return;
+    }
+    if (playing.current) {
+      const { x, y } = point(e);
+      const { dx, dy, side } = playing.current;
+      const { off } = shown.find((s) => s.p === side)!;
+      const part = (x + dx - off) / size.w;
+      const r = doc.flick.size / 200;
+      const inside = (v: number, long: number) => Math.min(1 - (r * short) / long, Math.max((r * short) / long, v));
+      return studio.edit((d) => ({ ...d, flick: { ...d.flick, x: inside(side % 2 ? 1 - part : part, size.w), y: inside((y + dy) / size.h, size.h) } }), 'flick-move');
     }
     if (rubbing.current) {
       const { x, y } = point(e);
@@ -207,6 +244,7 @@ function PageStage({ page }: { page: number }) {
         onPointerLeave={() => setLoupe(null)}
         onPointerUp={(e) => {
           drag.current = null;
+          playing.current = null;
           rubbing.current = false;
           if (item.current) return void (item.current = null);
           if (line) {
@@ -222,6 +260,7 @@ function PageStage({ page }: { page: number }) {
         onPointerCancel={() => {
           drag.current = null;
           item.current = null;
+          playing.current = null;
           rubbing.current = false;
           setLine(null);
         }}
@@ -246,6 +285,7 @@ function PageStage({ page }: { page: number }) {
               })}
             {p === page && drawing && (
               <g opacity={tool === 'colour' ? 0.45 : 1}>
+                <Pieces pieces={drawing.pieces} of={`${id}-${across && p === right ? 'r' : 'l'}`} />
                 <Lines paths={[...drawing.paths, ...drawing.reveal]} />
                 {drawing.fine.map((f, i) => (
                   <Fine key={i} art={f} letters />
@@ -254,6 +294,9 @@ function PageStage({ page }: { page: number }) {
             )}
           </g>
         ))}
+        {!film &&
+          !tool &&
+          films.map(({ p, at }) => <circle key={p} className="film-place" cx={at.x + (across && page === right ? size.w : 0)} cy={at.y} r={at.r * 1.15} strokeWidth={size.h / 400} />)}
         {film && <rect className="film" width={w} height={size.h} />}
       </svg>
       {loupe && (

@@ -119,7 +119,7 @@ To add a kind of book, copy `books/photobook/`, write its `kind.ts`, change `boo
 
 **Words in the PDF** (`src/studio/ink.ts`): photos are printed at up to 300 dots per inch, words separately as one-bit stencils at 600 to 2400, so even 2 pt letters keep their shape. The JPG export mixes both, at 600 dots per inch when a page has tiny words.
 
-**Special tools** (`src/studio/extras.ts`): pens (`src/studio/pens.ts`), each with its own transparency, a brush that brings colour back to a black and white photo, lines made of words, tiny words, words hidden for a red film, and a flick-book corner. All are worked out in millimetres on the page, so the screen and the print draw the same thing.
+**Special tools** (`src/studio/extras.ts`): pens (`src/studio/pens.ts`), each with its own transparency, a brush that brings colour back to a black and white photo, lines made of words, tiny words, words hidden for a red film, and a flick-book film that sits in the same place on every page. Some pens move the photos themselves (broken glass, glitch, melt, water drops): they are `PieceArt`, a shape to cut and how the photos move under it. Pens that change (`VARIES`) roll dice from the line's `seed`. All are worked out in millimetres on the page, so the screen and the print draw the same thing.
 
 **Music fonts** (`scripts/music-fonts/`): Pop, Jazz, Blues, Indie, Rock, Metal, Disco and Techno were drawn for this app. Each follows a rule taken from its music, explained at the top of `make_fonts.py`: Metal is iron filings around a magnet, Jazz never plays the same letter twice in a row. The script builds them from shared centre lines (`skeletons.py`) and writes `src/studio/music-fonts/`. Run it again after changing a letter; the app only needs the finished files.
 
