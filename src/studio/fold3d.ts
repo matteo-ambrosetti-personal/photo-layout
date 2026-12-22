@@ -618,9 +618,9 @@ export class FoldStage {
       const { spine, wide, foot, high, table, pages } = this.reading;
       const open = pages.turned > 0 || pages.busy;
       const aspect = Math.max(1, this.canvas.width / Math.max(1, this.canvas.height));
-      const centre = new Vector3(spine + (open ? 0 : wide * 0.45), foot + high / 2, table + wide * 0.14);
+      const centre = new Vector3(spine + (open ? 0 : wide * 0.45), foot + high / 2, table + wide * 0.24);
       // Room for a page that stands up halfway, and for both pages side by side.
-      return { low: table, centre, radius: Math.max(high * 0.5 + wide * 0.32, (wide * (open ? 1.35 : 0.8)) / aspect) };
+      return { low: table, centre, radius: Math.max(high * 0.5 + wide * 0.4, (wide * (open ? 1.35 : 0.8)) / aspect) };
     }
     const [lo, hi] = [new Vector3(Infinity, Infinity, Infinity), new Vector3(-Infinity, -Infinity, -Infinity)];
     const p = new Vector3();
