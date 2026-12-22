@@ -118,7 +118,9 @@ export class FoldStage {
     this.findCover();
     this.findStaples();
     this.findTrim();
-    this.setPictures(null);
+    // The last pictures stay on until the new ones are drawn.
+    if (this.textures.length === made.length) this.dress();
+    else this.setPictures(null);
     this.view.radius = 0;
     this.show(this.where);
   }
