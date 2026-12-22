@@ -1,3 +1,5 @@
+import type { FoldPlan } from './folding';
+
 /**
  * The contract between the two halves of a book maker.
  *
@@ -86,13 +88,15 @@ export interface Design {
   /** What the folds wrap, to correct for the paper's thickness. Leave out when no fold wraps others. */
   folds?(pages: number): Folds;
   steps(pages: number): Step[];
+  /** The same, movement by movement, to follow on a model. */
+  folding?(pages: number): FoldPlan;
 }
 
 export interface Folds {
   /** The finished book is trimmed along its open side. */
   trimmed: boolean;
   /** For each page, how many layers of paper lie inside the fold at its spine, and at its open side (null: a cut edge). */
-  pages: { spine: number; open: number | null }[];
+  pages: { spine: number | null; open: number | null }[];
 }
 
 export interface BookKind {
@@ -160,7 +164,23 @@ export interface Secret {
 
 export type Extra = Mark | Tiny | Secret;
 export type PaperSort = 'plain' | 'photo' | 'art';
-export type FlickKind = 'moon' | 'flower' | 'ball' | 'eye';
+export type FilmKind = 'tree' | 'moon' | 'shutter' | 'jelly' | 'flock' | 'ink' | 'butterfly';
+
+/**
+ * A little film played by flicking through the pages, in the same place on each of them. `x` is measured from the
+ * outer edge and `y` from the top, as parts of the page, to the middle of the picture; `size` is its height in percent
+ * of the page's short side. Without a colour it looks pressed into the page.
+ */
+export interface Film {
+  kind: FilmKind;
+  x: number;
+  y: number;
+  size: number;
+  opacity: number;
+  color: string | null;
+  /** What makes this one grow, fly or fall unlike any other. */
+  seed: string;
+}
 
 export type Side = 'top' | 'bottom' | 'left' | 'right';
 
@@ -220,7 +240,8 @@ export interface Numbers {
   on: 'off' | 'page' | 'photo';
   /** Outside is away from the spine, so it changes side from page to page. */
   h: 'outside' | 'centre' | 'inside';
-  v: 'top' | 'bottom';
+  /** From the top of the page, 0, to the bottom, 1. */
+  y: number;
   scale: number;
   color: string | null;
   /** Number the front and back too. */
@@ -245,10 +266,11 @@ export interface BookDoc {
   custom: Size;
   /** Pages in the book; the list below may be longer after switching to a shorter design. */
   count: number;
-  /** Empty edge around the photos, as a percentage of the page's short side. */
+  /** Empty edge around the photos, and the space between photos on the same page. */
   border: number;
-  /** Space between photos on the same page, in the same percentage. */
   gap: number;
+  /** What those two are measured in: percent of the page's short side, or millimetres that stay the same on any paper. */
+  edgeUnit: '%' | 'mm';
   background: string;
   /** The paper as its packet names it: its weight in g/m² and what sort it is. */
   paperGsm: number;
@@ -259,6 +281,8 @@ export interface BookDoc {
   /** Print the folding lines on the front, and on the back, of the sheet. */
   foldFront: boolean;
   foldBack: boolean;
+  /** Where the printer puts the back, read on its test sheet in mm: to the right and down as seen from the front. */
+  backShift: { x: number; y: number };
   poster: boolean;
   font: string;
   info: Record<CoverField, string>;
@@ -267,12 +291,8 @@ export interface BookDoc {
   front: CoverLook;
   back: CoverLook;
   numbers: Numbers;
-  /**
-   * A little film played by flicking through the pages, in the same place on each of them. `x` is measured from the
-   * outer edge and `y` from the top, as parts of the page, to the middle of the picture; `size` is its height in percent
-   * of the page's short side. Without a colour it looks pressed into the page.
-   */
-  flick: { on: FlickKind | 'off'; x: number; y: number; size: number; opacity: number; color: string | null };
+  /** One film on the right-hand pages, played from the front, and one on the left-hand ones, played from the back. */
+  films: { odd: Film | null; even: Film | null };
   pages: PageContent[];
   posterPage: PageContent;
   photos: PhotoInfo[];

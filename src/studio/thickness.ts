@@ -1,5 +1,5 @@
-import { foldLossMm } from '../model/foldShift';
-import type { BookDoc, Design, PaperSort, PrintSheet, Slot } from './types';
+import { creasesOf, lossMm as loss } from './folding';
+import type { BookDoc, Design, PaperSort, PrintSheet, Size, Slot } from './types';
 
 /**
  * Paper has thickness, so a fold that goes round other layers uses some of the page. A page whose
@@ -11,7 +11,8 @@ import type { BookDoc, Design, PaperSort, PrintSheet, Slot } from './types';
  * - Trimmed books (a stack cut flush): by a − A/2, where A is the outermost page's a. Every picture
  *   then sits at the same distance from the spine, and in the middle of the trimmed cover.
  * - Books that keep their edges: by (a − f)/2, where f is what a fold at the open edge takes. Each
- *   picture sits in the middle of what is seen of its own page.
+ *   picture sits in the middle of what is seen of its own page. In books made of one winding strip the folds
+ *   move too (creasesOf in folding.ts), so that every page ends up as wide as the next.
  * - One photo across two separate sheets: by a, so its halves meet where the pages meet. When both
  *   pages are side by side on the paper it is already whole and does not move.
  * Books held along the side (`gutterMm`) have no folds round each other: there the content moves clear
@@ -22,6 +23,10 @@ export interface Shift {
   page: number;
   /** The same for a photo that runs across this page and its neighbour. */
   across: number;
+  /** How much wider than the others the page is printed, on each side, in mm. */
+  inset?: number;
+  /** What a photo across two pages needs more at its ends to reach the edge of every page, in mm. */
+  spill?: number;
 }
 
 export const NO_SHIFT: Shift = { page: 0, across: 0 };
@@ -39,22 +44,30 @@ function joined(sheets: PrintSheet[], a: number, b: number): boolean {
   );
 }
 
-export function shiftsOf(design: Design, doc: Pick<BookDoc, 'compensate' | 'paperMm' | 'count'>, sheets: PrintSheet[], partner: (page: number) => number): (page: number) => Shift {
+export function shiftsOf(design: Design, doc: Pick<BookDoc, 'compensate' | 'paperMm' | 'count'>, sheet: Size, sheets: PrintSheet[], partner: (page: number) => number): (page: number) => Shift {
   const held = design.gutterMm ?? 0;
   // Clear of the binding: half of what it hides, so each picture is centred on what is seen.
   if (held) return (page) => (page < 1 ? NO_SHIFT : { page: ((page % 2 ? 1 : -1) * held) / 2, across: (page % 2 ? 1 : -1) * held });
   const folds = design.folds?.(doc.count);
   if (!folds || !doc.compensate) return () => NO_SHIFT;
-  const loss = (layers: number | null) => (layers === null ? 0 : foldLossMm(layers, doc.paperMm));
-  const most = Math.max(...folds.pages.map((p) => loss(p.spine)));
-  return (page) => {
+  const creases = creasesOf(design, doc.count, sheet, sheets, doc.paperMm);
+  const most = Math.max(...folds.pages.map((p) => loss(p.spine, doc.paperMm)));
+  const at = (page: number): Shift => {
     const f = folds.pages[page - 1];
     if (!f) return NO_SHIFT;
-    const a = loss(f.spine);
+    const [a, open] = [loss(f.spine, doc.paperMm), loss(f.open, doc.paperMm)];
     // Odd pages are right-hand pages: their spine is on the left, so away from it is to the right.
     const out = page % 2 ? 1 : -1;
-    return { page: out * (folds.trimmed ? a - most / 2 : (a - loss(f.open)) / 2), across: joined(sheets, page, partner(page)) ? 0 : out * a };
+    const across = joined(sheets, page, partner(page)) ? 0 : out * a;
+    if (creases) {
+      // The page is printed as wide as the paper it needs. Its picture keeps the size of all the others.
+      return { page: (out * (a - open)) / 2, across, inset: (creases.width(page) - sheets[0].front.slots[0].w) / 2 };
+    }
+    return { page: out * (folds.trimmed ? a - most / 2 : (a - open) / 2), across };
   };
+  if (!creases) return at;
+  const spill = Math.max(0, ...folds.pages.map((_, i) => at(i + 1)).map((s) => 2 * s.inset! - Math.abs(s.across)));
+  return (page) => ({ ...at(page), spill });
 }
 
 /**
@@ -66,6 +79,6 @@ export const thicknessOf = (gsm: number, sort: PaperSort) => Math.round(gsm * MM
 
 /** How far the innermost pages stick out past the cover before trimming, in mm. */
 export function creepOf(design: Design, doc: Pick<BookDoc, 'paperMm' | 'count'>): number {
-  const spine = design.folds?.(doc.count).pages.map((p) => foldLossMm(p.spine, doc.paperMm)) ?? [0];
+  const spine = design.folds?.(doc.count).pages.map((p) => loss(p.spine, doc.paperMm)) ?? [0];
   return Math.max(...spine) - Math.min(...spine);
 }

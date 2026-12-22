@@ -176,36 +176,14 @@ export const RedFilm = () => (
     <path className="g-red" d="M9 9h13v11H9z" />
   </G>
 );
-const Flick = ({ children }: { children?: React.ReactNode }) => (
+/** An open book with a film on one side: a frame, filled when a film is chosen there. */
+const FilmSideGlyph = ({ right, on }: { right?: boolean; on?: boolean }) => (
   <G>
-    <PageEdge />
-    {children}
+    <path className="g-page" d="M12 6q-4-2-9-1v13q5-1 9 1q4-2 9-1V5q-5-1-9 1zM12 6v13" />
+    <circle className={on ? 'g-hill' : 'g-page'} cx={right ? 17.5 : 6.5} cy="10" r="2.2" />
   </G>
 );
-export const FlickOff = () => <Flick />;
-export const FlickMoon = () => (
-  <Flick>
-    <path className="g-photo" d="M13.5 7a5 5 0 1 0 2.5 7.5A4.5 4.5 0 0 1 13.5 7z" />
-  </Flick>
-);
-export const FlickFlower = () => (
-  <Flick>
-    <path className="g-page" d="M12 19v-7" />
-    {[0, 1, 2, 3, 4].map((i) => (
-      <circle key={i} className="g-photo" cx={12 + 2.6 * Math.sin((i * 2 * Math.PI) / 5)} cy={9 - 2.6 * Math.cos((i * 2 * Math.PI) / 5)} r="1.6" />
-    ))}
-  </Flick>
-);
-export const FlickBall = () => (
-  <Flick>
-    <path className="g-page" d="M7 18h10" />
-    <path className="g-dash" d="M8 17q2-10 4-1q2-7 4-6" />
-    <circle className="g-photo" cx="15.5" cy="8.5" r="2" />
-  </Flick>
-);
-export const FlickEye = () => (
-  <Flick>
-    <path className="g-page" d="M7 12q5-6 10 0q-5 6-10 0z" />
-    <circle className="g-photo" cx="12" cy="12" r="1.7" />
-  </Flick>
-);
+export const FilmRight = () => <FilmSideGlyph right />;
+export const FilmRightOn = () => <FilmSideGlyph right on />;
+export const FilmLeft = () => <FilmSideGlyph />;
+export const FilmLeftOn = () => <FilmSideGlyph on />;

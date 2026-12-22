@@ -1,12 +1,12 @@
 import { createStore, type StoreApi } from 'zustand';
 import { contentOf, designOf, emptyFrame, fillEmpty, fitPages, hasWords, isCover, movePage, newDoc, ownerOf, partnerOf, planOf, shownFrames, withFrame, withPhoto } from './book';
-import { exportBook, saveFile, type Output } from './export';
+import { bookName, exportBook, saveFile, type Output } from './export';
 import { hasGaps } from './layouts';
 import { Library, photoKey, type Project } from './photos';
 import { PEN_START } from './pens';
 import type { BookDoc, BookKind, Extra, PageContent, Pen, PhotoFrame } from './types';
 
-export type View = 'pages' | 'single' | 'sheets' | 'book';
+export type View = 'pages' | 'single' | 'sheets' | 'book' | 'fold';
 export interface Spot {
   page: number;
   frame: number;
@@ -86,6 +86,9 @@ export interface Studio {
   renameProject(id: string, name: string): Promise<void>;
   copyProject(id: string): Promise<void>;
   deleteProject(id: string): Promise<void>;
+  /** Saves a project with its photos as a file, and opens such a file. */
+  saveProject(id?: string): Promise<void>;
+  openFile(file: File): Promise<void>;
   /** Every project as it stands, the open one included. */
   projects(): Promise<Project[]>;
   select(page: number | null, frame?: number): void;
@@ -96,6 +99,8 @@ export interface Studio {
 }
 
 const HISTORY = 60;
+/** The ending of a saved project's file name. */
+export const BOOK_FILE = '.photobook';
 
 /** What a project is called: its name, or its title. */
 export const projectName = (p: Pick<Project, 'name' | 'doc'>, noun: string) => p.name.trim() || p.doc.info.title.trim() || `Untitled ${noun}`;
@@ -212,9 +217,9 @@ export function createStudio(kind: BookKind): Studio {
     if (saveTimer) await flush();
   };
   const fresh = (): Project => {
-    const { design, paper, custom, paperGsm, paperSort, paperMm, compensate, foldFront, foldBack, count } = get().doc;
-    // The same paper and design as the last one: most people print the same way each time.
-    return { id: crypto.randomUUID(), name: '', doc: { ...newDoc(kind), design, paper, custom, paperGsm, paperSort, paperMm, compensate, foldFront, foldBack, count, pages: fitPages([], count) } };
+    const { design, paper, custom, paperGsm, paperSort, paperMm, compensate, foldFront, foldBack, backShift, count } = get().doc;
+    // The same paper, printer and design as the last one: most people print the same way each time.
+    return { id: crypto.randomUUID(), name: '', doc: { ...newDoc(kind), design, paper, custom, paperGsm, paperSort, paperMm, compensate, foldFront, foldBack, backShift, count, pages: fitPages([], count) } };
   };
   /** Saving projects can fail, when the browser is out of space for example. */
   const safely = async (work: () => Promise<void>) => {
@@ -223,6 +228,21 @@ export function createStudio(kind: BookKind): Studio {
       await work();
     } catch {
       set({ notice: 'Your browser could not do this. It may be out of space, or in private mode.' });
+    }
+  };
+
+  const openFile: Studio['openFile'] = async (file) => {
+    if (get().busy) return;
+    set({ busy: { label: 'Opening your work', done: 0, total: 1 }, notice: null });
+    try {
+      await leave();
+      const { id } = await lib.unpack(file);
+      const next = await lib.open(id);
+      if (next) showProject(next);
+    } catch (e) {
+      set({ notice: `Could not open ${file.name}: ${e instanceof DOMException && e.name === 'QuotaExceededError' ? 'no space left in the browser.' : e instanceof Error && !(e instanceof SyntaxError) ? e.message : 'This is not a saved book.'}` });
+    } finally {
+      set({ busy: null });
     }
   };
 
@@ -345,6 +365,8 @@ export function createStudio(kind: BookKind): Studio {
       set({ notice: `${gone.size === 1 ? 'Photo' : `${gone.size} photos`} deleted. Undo brings ${gone.size === 1 ? 'it' : 'them'} back.` });
     },
     addPhotos: async (files) => {
+      const saved = files.find((f) => f.name.toLowerCase().endsWith(BOOK_FILE));
+      if (saved) return openFile(saved);
       if (get().busy || !files.length) return;
       const known = new Set(get().doc.photos.map((p) => p.key));
       const list = files.filter((f) => !known.has(photoKey(f))).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -408,6 +430,21 @@ export function createStudio(kind: BookKind): Studio {
         await lib.remove(id);
         if (open) showProject((await lib.open()) ?? fresh());
       }),
+    saveProject: async (id) => {
+      if (get().busy) return;
+      const label = 'Saving your work to a file';
+      set({ busy: { label, done: 0, total: 1 }, notice: null });
+      try {
+        const now = { ...get().project, doc: get().doc };
+        const p = !id || id === now.id ? now : (await lib.list()).find((x) => x.id === id);
+        if (p) saveFile({ name: `${bookName(kind, p)}${BOOK_FILE}`, blob: await lib.pack(p, (done, total) => set({ busy: { label, done, total } })) });
+      } catch (e) {
+        set({ notice: `The file could not be made: ${e instanceof Error ? e.message : 'unknown problem'}` });
+      } finally {
+        set({ busy: null });
+      }
+    },
+    openFile,
     projects: async () => {
       const { project, doc } = get();
       const saved = await lib.list();
@@ -420,7 +457,7 @@ export function createStudio(kind: BookKind): Studio {
     dismiss: () => set({ notice: null }),
     download: async (what) => {
       if (get().busy) return;
-      const label = what === 'practice' ? 'Making the practice sheet' : 'Making your file';
+      const label = what === 'practice' ? 'Making the practice sheet' : what === 'test' ? 'Making the test sheet' : 'Making your file';
       set({ busy: { label, done: 0, total: 1 }, notice: null });
       try {
         saveFile(await exportBook(kind, get().doc, lib, what, (done, total) => set({ busy: { label, done, total } })));

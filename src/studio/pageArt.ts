@@ -3,7 +3,8 @@ import { fontCss } from '../model/text';
 import type { RenderSpec } from '../export/renderSpec';
 import { contentOf, hasWords, isCover, isCovered, ownerOf, partnerOf, shownFrames } from './book';
 import { coverArt } from './coverArt';
-import { extrasArt, flickArt, flickPlace, type FineArt, type PathArt, type PieceArt } from './extras';
+import { extrasArt, type FineArt, type PathArt, type PieceArt } from './extras';
+import { filmArt, filmPages, filmPlace } from './films';
 import { framesIn, gapsIn, hasGaps } from './layouts';
 import { inkOn, LINE_HEIGHT, setText, textUnitPt, type Measurer, type ShapeArt, type TextArt } from './textArt';
 import { NO_SHIFT, type Shift } from './thickness';
@@ -37,6 +38,8 @@ export const SOFT_DPI = 150;
 
 /** A percentage of the page's short side, in mm. */
 export const partMm = (percent: number, page: Size): number => (percent / 100) * Math.min(page.w, page.h);
+/** The border, or the space between photos, in mm. A border in mm leaves at least a little of a small page. */
+export const edgeMm = (doc: Pick<BookDoc, 'edgeUnit' | 'border' | 'gap'>, which: 'border' | 'gap', page: Size): number => Math.min(doc.edgeUnit === 'mm' ? doc[which] : partMm(doc[which], page), partMm(45, page));
 
 /** Where the words of an inner page go. */
 export function wordsPlace(c: PageContent, hasPhoto: boolean, across = false): { where: 'page' | 'over' | 'beside' | 'gaps'; side: Side; at: 'top' | 'middle' | 'bottom' } {
@@ -55,7 +58,11 @@ const SIDE_ROOM = 40;
 const NUMBER_INSET = 4.5;
 
 /** Pages are drawn as they will be read; `shift` is for the printed sheet, where they move to make up for the paper. */
-export function pageArt(doc: BookDoc, pageNo: number, page: Size, m: Measurer, shift: Shift = NO_SHIFT): PageArt {
+export function pageArt(doc: BookDoc, pageNo: number, paper: Size, m: Measurer, shift: Shift = NO_SHIFT): PageArt {
+  // A page printed a little wider or narrower than the others holds the same picture as on screen, in its middle.
+  const inset = shift.inset ?? 0;
+  const page = { w: paper.w - 2 * inset, h: paper.h };
+  const dx = shift.page + inset;
   const own = contentOf(doc, pageNo);
   const owner = ownerOf(doc, pageNo);
   const src = contentOf(doc, owner);
@@ -63,16 +70,21 @@ export function pageArt(doc: BookDoc, pageNo: number, page: Size, m: Measurer, s
   const across = pageNo > 0 && src.across !== null && !!src.frames[src.across]?.photo;
   const hasPhoto = shown.some((i) => src.frames[i]?.photo);
   const unit = textUnitPt(page);
-  const edge = src.bleed ? 0 : partMm(doc.border, page);
-  const pad = Math.max(partMm(doc.border, page), partMm(5, page));
+  const edge = src.bleed ? 0 : edgeMm(doc, 'border', page);
+  const pad = Math.max(edgeMm(doc, 'border', page), partMm(5, page));
   const both = across ? [pageNo, partnerOf(pageNo, doc.count)] : [pageNo];
 
   const { numbers } = doc;
   const numbered = (n: number) => n > 0 && (numbers.covers || !isCover(doc, n));
   const numberPt = 0.75 * numbers.scale * unit;
   const numberMm = numberPt * PT_TO_MM * LINE_HEIGHT;
-  /** A page number has a strip of its own, unless the photos reach the edges. */
-  const strip = (n: number, at: 'top' | 'bottom') => (numbers.on === 'page' && numbers.v === at && numbered(n) ? NUMBER_INSET + numberMm + 1 : 0);
+  const numberY = NUMBER_INSET + numbers.y * Math.max(0, page.h - 2 * NUMBER_INSET - numberMm);
+  /** Near the top or bottom a page number has a strip of its own, unless the photos reach the edges. Further in it lies on them. */
+  const strip = (n: number, at: 'top' | 'bottom') => {
+    if (numbers.on !== 'page' || !numbered(n) || (numbers.y < 0.5) !== (at === 'top')) return 0;
+    const deep = (at === 'top' ? numberY : page.h - numberY - numberMm) + numberMm + 1;
+    return deep <= Math.max(0.2 * page.h, NUMBER_INSET + numberMm + 1.01) ? deep : 0;
+  };
   const clear = (at: 'top' | 'bottom') => Math.max(pad, strip(pageNo, at));
 
   const width = page.w - 2 * pad;
@@ -92,14 +104,14 @@ export function pageArt(doc: BookDoc, pageNo: number, page: Size, m: Measurer, s
   const left = Math.max(edge, room(pageNo, 'left'));
   const right = Math.max(edge, room(pageNo, 'right'));
 
-  const move = across ? shift.across : shift.page;
-  // Photos that reach the page's edges grow by what they move, so no bare strip is left.
-  const grow = !across && edge === 0 ? Math.abs(move) : 0;
   const rightHalf = across && (pageNo === 1 || (pageNo !== doc.count && pageNo % 2 === 1));
+  const move = across ? shift.across + (rightHalf ? 0 : 2 * inset) : dx;
+  // Photos that reach the page's edges grow by what they move, so no bare strip is left.
+  const grow = edge > 0 ? 0 : across ? (shift.spill ?? 0) : Math.abs(shift.page) + Math.max(0, inset);
   const area: Box = { x: left - grow + move - (rightHalf ? page.w : 0), y: top, w: Math.max(1, (across ? 2 : 1) * page.w - left - right + 2 * grow), h: Math.max(1, page.h - top - bottom) };
-  const boxes = across ? [area] : framesIn(src.layout, area, partMm(doc.gap, page));
+  const boxes = across ? [area] : framesIn(src.layout, area, edgeMm(doc, 'gap', page));
   const frames = shown.map((index, i) => ({ index, box: boxes[i] }));
-  const gaps = across ? [] : gapsIn(src.layout, area, partMm(doc.gap, page));
+  const gaps = across ? [] : gapsIn(src.layout, area, edgeMm(doc, 'gap', page));
   const photos = frames.flatMap(({ index, box }): PageArt['photos'] => {
     const f = src.frames[index];
     const info = f?.photo ? doc.photos.find((p) => p.id === f.photo) : undefined;
@@ -108,18 +120,18 @@ export function pageArt(doc: BookDoc, pageNo: number, page: Size, m: Measurer, s
     const place = (b: Box): Box => ({ x: b.x + box.x, y: b.y + box.y, w: b.w, h: b.h });
     const vis = place(l.visible);
     const x0 = Math.max(0, vis.x);
-    const x1 = Math.min(page.w, vis.x + vis.w);
+    const x1 = Math.min(paper.w, vis.x + vis.w);
     const long = f.turn % 180 ? info.height : info.width;
     return [{ index, info, clip: { x: x0, y: vis.y, w: Math.max(0, x1 - x0), h: vis.h }, display: place(l.display), dst: vis, src: l.src, turn: f.turn, dpi: (long * 25.4) / l.display.w, frame: box, tone: f.tone === 'colour' ? null : f.tone === 'mono' ? '#000000' : f.ink }];
   });
 
   const background = own.background ?? doc.background;
   // Words on a photo keep clear of its edges, not only of the page's.
-  const within = photos.length ? partMm(doc.border, page) + partMm(5, page) : pad;
+  const within = photos.length ? edgeMm(doc, 'border', page) + partMm(5, page) : pad;
   const shapes: ShapeArt[] = [];
   const texts: TextArt[] = [];
   if (isCover(doc, pageNo)) {
-    const art = coverArt(doc, pageNo === 1 ? doc.front : doc.back, page, { pad: within, clearBottom: Math.max(within, clear('bottom')), onPhoto: photos.length > 0, background, dx: shift.page }, m);
+    const art = coverArt(doc, pageNo === 1 ? doc.front : doc.back, page, { pad: within, clearBottom: Math.max(within, clear('bottom')), onPhoto: photos.length > 0, background, dx }, m);
     shapes.push(...art.shapes);
     texts.push(...art.texts);
   } else if (hasWords(own)) {
@@ -127,7 +139,7 @@ export function pageArt(doc: BookDoc, pageNo: number, page: Size, m: Measurer, s
     const start = clear('top');
     const end = clear('bottom');
     const color = own.color ?? (where === 'over' ? '#ffffff' : inkOn(background));
-    const write = (text: string, b: Box, valign: typeof at) => texts.push(...wordsOf({ ...own, text }, b.h, b.w).place({ ...b, x: b.x + shift.page }, own.align, valign, color));
+    const write = (text: string, b: Box, valign: typeof at) => texts.push(...wordsOf({ ...own, text }, b.h, b.w).place({ ...b, x: b.x + dx }, own.align, valign, color));
     if (where === 'gaps') {
       // The gaps have moved with the photos already.
       gaps.forEach((g, i) => {
@@ -153,24 +165,29 @@ export function pageArt(doc: BookDoc, pageNo: number, page: Size, m: Measurer, s
     // The spine is on the left of odd pages.
     const spineLeft = pageNo % 2 === 1;
     const align = numbers.h === 'centre' ? 'center' : (numbers.h === 'outside') === spineLeft ? 'right' : 'left';
-    const put = (n: number, box: Box, color: string) => texts.push(...setText([{ text: String(n), scale: 0.75 * numbers.scale }], doc.font, unit, box.w, box.h, m).place(box, align, numbers.v, numbers.color ?? color));
+    const put = (n: number, box: Box, color: string) => texts.push(...setText([{ text: String(n), scale: 0.75 * numbers.scale }], doc.font, unit, box.w, box.h, m).place(box, align, 'middle', numbers.color ?? color));
     if (numbers.on === 'page') {
       const side = Math.max(NUMBER_INSET, edge || pad);
-      put(pageNo, { x: side + shift.page, y: NUMBER_INSET, w: page.w - 2 * side, h: page.h - 2 * NUMBER_INSET }, src.bleed && photos.length ? '#ffffff' : inkOn(background));
+      const box = { x: side + dx, y: numberY, w: page.w - 2 * side, h: numberMm };
+      const at = box.x + { left: numberMm, center: box.w / 2, right: box.w - numberMm }[align];
+      const mid = numberY + numberMm / 2;
+      put(pageNo, box, photos.some(({ clip: c }) => at > c.x && at < c.x + c.w && mid > c.y && mid < c.y + c.h) ? '#ffffff' : inkOn(background));
     } else if (owner === pageNo) {
       let n = photosBefore(doc, pageNo);
       for (const p of photos) {
-        const gap = Math.max(1.2, NUMBER_INSET - Math.min(p.clip.x, page.w - p.clip.x - p.clip.w, p.clip.y, page.h - p.clip.y - p.clip.h));
-        put(++n, { x: p.clip.x + gap, y: p.clip.y + gap, w: p.clip.w - 2 * gap, h: p.clip.h - 2 * gap }, '#ffffff');
+        const gap = Math.max(1.2, NUMBER_INSET - Math.min(p.clip.x, paper.w - p.clip.x - p.clip.w, p.clip.y, page.h - p.clip.y - p.clip.h));
+        put(++n, { x: p.clip.x + gap, y: p.clip.y + gap + numbers.y * Math.max(0, p.clip.h - 2 * gap - numberMm), w: p.clip.w - 2 * gap, h: numberMm }, '#ffffff');
       }
     }
   }
-  const extras = extrasArt(own, page, shift.page, m);
-  const { flick } = doc;
-  if (flick.on !== 'off' && pageNo > 0 && !isCover(doc, pageNo)) {
-    const at = flickPlace(flick, pageNo, page);
+  const extras = extrasArt(own, page, dx, m);
+  const side = pageNo % 2 ? 'odd' : 'even';
+  const film = doc.films[side];
+  if (film && pageNo > 0 && !isCover(doc, pageNo)) {
+    const at = filmPlace(film, pageNo, page);
     const onPhoto = photos.some(({ clip: c }) => at.x + at.r > c.x && at.x - at.r < c.x + c.w && at.y + at.r > c.y && at.y - at.r < c.y + c.h);
-    extras.paths.push(...flickArt(flick, (pageNo - 2) / Math.max(1, doc.count - 3), { ...at, x: at.x + shift.page }, flick.color ?? (onPhoto ? null : inkOn(background))));
+    const roll = filmPages(side, doc.count);
+    extras.paths.push(...filmArt(film, roll.indexOf(pageNo) / Math.max(1, roll.length - 1), { ...at, x: at.x + dx }, film.color ?? (onPhoto ? null : inkOn(background))));
   }
   return { background, frames, gaps, photos, shapes, reveal: photos.some((p) => p.tone) ? extras.reveal : [], pieces: photos.length ? extras.pieces : [], paths: extras.paths, texts: [...texts, ...extras.texts], fine: extras.fine };
 }

@@ -1,5 +1,6 @@
 import { gridLines, gridSlots } from '../../src/studio/book';
 import { bothSides, grid, lines, nested } from '../../src/studio/designs';
+import { foldAll } from '../../src/studio/folding';
 import type { Design, PrintSheet, Size, Step } from '../../src/studio/types';
 
 /** Sheets folded in half inside each other and stapled through the fold. */
@@ -36,6 +37,16 @@ const booklet: Design = {
     { text: 'Fold each sheet in half, with its lowest page number on the outside.', art: lines(2, 1, [['fold', 1, 0, 1, 1]], false, [1, 0]) },
     ...closing('sheets'),
   ],
+  folding: () => ({
+    cols: 2,
+    rows: 1,
+    steps: [
+      { text: 'Slip the sheets inside each other, page 1 on top, and put two staples on the middle line.', moves: [{ kind: 'staple' }] },
+      { text: 'Fold them all together along the staples, the back page going behind.', moves: [foldAll('x', 1, [0])] },
+      { text: 'Trim the open side, where the inner pages stick out.', moves: [{ kind: 'trim', open: true }] },
+      { text: 'Let it go. The folds spring back a little: a night under heavy books keeps it shut.', moves: [{ kind: 'rest' }] },
+    ],
+  }),
 };
 
 /** Two small folded sheets on each sheet of paper, cut apart first. */

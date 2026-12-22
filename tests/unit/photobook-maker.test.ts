@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { photobook } from '../../books/photobook/kind';
-import { contentOf, emptyPage, fillEmpty, fitPages, isCovered, movePage, newDoc, ownerOf, PAPERS, planOf, sheetSize, spreadsOf, upgrade, usedPhotos, withPhoto } from '../../src/studio/book';
+import { contentOf, emptyPage, fillEmpty, fitPages, isCovered, movePage, newDoc, newFilm, ownerOf, PAPERS, planOf, sheetSize, spreadsOf, upgrade, usedPhotos, withPhoto } from '../../src/studio/book';
 import { COVER_STYLES } from '../../src/studio/coverArt';
 import { COUNTS, framesIn, gapsIn, hasGaps, LAYOUTS, placesIn } from '../../src/studio/layouts';
 import { pageArt } from '../../src/studio/pageArt';
 import { creepOf, thicknessOf } from '../../src/studio/thickness';
-import { flickPlace } from '../../src/studio/extras';
+import { FILM_NAMES, filmPages, filmPlace } from '../../src/studio/films';
 import { PEN_START, VARIES } from '../../src/studio/pens';
 import type { BookDoc, Design, Mark, PageContent, Pen, PhotoInfo, PrintSide, Slot } from '../../src/studio/types';
 import { anyFolding, mid, sheetCells, type Face } from './foldsim';
@@ -346,10 +346,30 @@ describe('paper thickness', () => {
 
   it('moves the cover of a mini zine away from its thick spine, and does nothing when switched off', () => {
     const mini = { ...docWith('mini-8'), paperMm: t };
-    expect(planOf(photobook, mini).shift(1).page).toBeCloseTo(((Math.PI / 4) * 7 * t) / 2);
-    expect(planOf(photobook, mini).shift(8).page).toBeLessThan(0);
-    expect(planOf(photobook, { ...mini, compensate: false }).shift(1).page).toBe(0);
-    expect(planOf(photobook, docWith('snake-18')).shift(5).page).toBe(0);
+    const { shift, sheets, sheet } = planOf(photobook, mini);
+    expect(shift(1).page).toBeCloseTo(((Math.PI / 4) * 7 * t) / 2);
+    expect(shift(8).page).toBeLessThan(0);
+    // The pages next to the cover's fold get the paper it takes, and each row still fills the sheet.
+    const wide = (p: number) => sheets[0].front.slots.find((s) => s.page === p)!.w;
+    expect(wide(1) - wide(3)).toBeCloseTo((Math.PI / 4) * 5 * t);
+    for (const row of [0, sheet.h / 2]) expect(sheets[0].front.slots.filter((s) => s.y === row).reduce((sum, s) => sum + s.w, 0)).toBeCloseTo(sheet.w);
+    // Every picture keeps its size.
+    const full = { ...mini, photos: [photo('a')], pages: mini.pages.map((c) => withPhoto(c, 'a')) };
+    const widths = [1, 2, 3, 4, 5, 6].map((p) => picture(full, p, { w: wide(p), h: 105 }, measurer, shift(p)).clip.w);
+    for (const w of widths) expect(w).toBeCloseTo(widths[0]);
+    // Photos to the edge still cover every page, also one that runs across two.
+    for (const across of [null, 0]) {
+      const bare = { ...full, border: 0, pages: full.pages.map((c, i) => ({ ...c, across: i % 2 ? across : null })) };
+      for (let p = 1; p <= 8; p++) {
+        const { x, w } = picture(bare, p, { w: wide(p), h: 105 }, measurer, shift(p)).clip;
+        expect(x).toBeCloseTo(0);
+        expect(w).toBeCloseTo(wide(p));
+      }
+    }
+    const off = planOf(photobook, { ...mini, compensate: false });
+    expect(off.shift(1).page).toBe(0);
+    expect(off.sheets[0].front.slots[0].w).toBe(297 / 4);
+    expect(planOf(photobook, docWith('snake-18')).shift(4).page).toBeCloseTo(0);
   });
 
   it('still covers the whole page when a photo without a border moves', () => {
@@ -365,9 +385,9 @@ describe('folding lines', () => {
     const lines = (over: object) => planOf(photobook, { ...docWith('mini-8'), ...over }).sheets[0];
     expect(lines({}).front.lines.map((l) => l.kind)).toEqual(['cut']);
     expect(lines({}).back).toBeNull();
-    expect(lines({ foldFront: true }).front.lines.length).toBe(6);
+    expect(lines({ foldFront: true }).front.lines.length).toBe(9);
     const back = lines({ foldBack: true }).back!;
-    expect(back.lines).toHaveLength(6);
+    expect(back.lines).toHaveLength(9);
     const side = lines({ foldFront: true }).front.lines.find((l) => l.kind === 'fold')!;
     expect(back.lines.some((l) => l.x1 === 297 - side.x1 && l.x2 === 297 - side.x2 && l.y1 === side.y1)).toBe(true);
   });
@@ -437,7 +457,7 @@ describe('automatic numbers', () => {
 
   it('number the inner pages at their outside corners', () => {
     const doc = docWith('mini-8');
-    doc.numbers = { ...doc.numbers, on: 'page', h: 'outside', v: 'bottom', covers: false };
+    doc.numbers = { ...doc.numbers, on: 'page', h: 'outside', y: 1, covers: false };
     expect(words(doc, 2)).toEqual([['2', 'left']]);
     expect(words(doc, 3)).toEqual([['3', 'right']]);
     expect(words(doc, 1)).toEqual([]);
@@ -553,29 +573,48 @@ describe('special tools', () => {
     for (const c of art.paths.map((p) => p.stroke ?? p.fill!)) expect(red(c), c).toBe(255);
   });
 
-  it('plays the corner film from the first inner page to the last, and leaves the covers alone', () => {
-    const doc = { ...withExtras([]), flick: { ...newDoc(photobook).flick, on: 'moon' as const } };
-    const film = Array.from({ length: doc.count }, (_, i) => pageArt(doc, i + 1, page, measurer).paths);
-    expect(film[0]).toEqual([]);
-    expect(film[doc.count - 1]).toEqual([]);
-    expect(new Set(film.slice(1, -1).map((p) => JSON.stringify(p))).size).toBe(doc.count - 2);
+  it('plays a film on one side of the book only, and leaves the covers alone', () => {
+    const drawn = (films: Partial<BookDoc['films']>) => {
+      const doc = { ...withExtras([]), films: { odd: null, even: null, ...films } };
+      return Array.from({ length: doc.count }, (_, i) => JSON.stringify(pageArt(doc, i + 1, page, measurer).paths));
+    };
+    const pages = (list: string[]) => list.flatMap((p, i) => (p === '[]' ? [] : [i + 1]));
+    const [moon, tree] = [newFilm('moon'), newFilm('tree')];
+    expect(pages(drawn({ odd: moon }))).toEqual([3, 5, 7]);
+    expect(pages(drawn({ even: tree }))).toEqual([2, 4, 6]);
+    const both = drawn({ odd: moon, even: tree });
+    expect(pages(both)).toEqual([2, 3, 4, 5, 6, 7]);
+    expect(new Set(both.slice(1, -1)).size).toBe(6);
+    // Left pages are flicked from the back of the book.
+    expect(filmPages('odd', 8)).toEqual([3, 5, 7]);
+    expect(filmPages('even', 8)).toEqual([6, 4, 2]);
   });
 
-  it('keeps the film in one place on every page, by the outer edge, and lets the photo through', () => {
-    const doc = { ...withExtras([]), flick: { ...newDoc(photobook).flick, on: 'eye' as const, x: 0.2, y: 0.3 } };
-    expect(flickPlace(doc.flick, 3, page).x).toBeCloseTo(page.w * 0.8);
-    expect(flickPlace(doc.flick, 4, page).x).toBeCloseTo(page.w * 0.2);
-    expect(flickPlace(doc.flick, 3, page).y).toBe(flickPlace(doc.flick, 4, page).y);
-    for (const n of [2, 3]) {
-      const [film] = pageArt(doc, n, page, measurer).paths;
-      expect(film.opacity).toBeLessThan(0.6);
-      expect(film.d).toBe('');
-    }
+  it.each(FILM_NAMES.map(([k]) => k))('draws the %s film in the same way every time, and differently for another seed', (kind) => {
+    const art = (seed: string) => {
+      const doc = { ...withExtras([]), films: { odd: { ...newFilm(kind), seed }, even: null } };
+      return [3, 5, 7].map((p) => JSON.stringify(pageArt(doc, p, page, measurer).paths));
+    };
+    expect(art('a')).toEqual(art('a'));
+    expect(art('a')).not.toEqual(art('b'));
+    expect(new Set(art('a')).size).toBe(3);
+    expect(art('a').join('')).not.toMatch(/NaN|Infinity/);
   });
 
-  it('opens a film saved when it could only be in a corner', () => {
-    const old = { ...newDoc(photobook), flick: { on: 'moon', v: 'bottom', color: null } };
-    expect(upgrade(photobook, old as never).flick).toEqual({ ...newDoc(photobook).flick, on: 'moon', y: 0.88 });
+  it('keeps a film in one place by the outer edge', () => {
+    const film = { ...newFilm('shutter'), x: 0.2, y: 0.3 };
+    expect(filmPlace(film, 3, page).x).toBeCloseTo(page.w * 0.8);
+    expect(filmPlace(film, 4, page).x).toBeCloseTo(page.w * 0.2);
+  });
+
+  it('opens a film and numbers saved by an earlier version', () => {
+    const { films: _, ...rest } = newDoc(photobook);
+    const { y: __, ...numbers } = rest.numbers;
+    const now = upgrade(photobook, { ...rest, numbers: { ...numbers, v: 'top' }, flick: { on: 'moon', v: 'bottom', color: null } } as never);
+    expect(now.films.odd).toMatchObject({ kind: 'moon', y: 0.85 });
+    expect(now.films.even).toBeNull();
+    expect(now.numbers.y).toBe(0);
+    expect(now.numbers).not.toHaveProperty('v');
   });
 
   it('draws a changing pen the same way for the same line, and another way for the next', () => {

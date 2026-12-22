@@ -1,5 +1,6 @@
 import { gridLines, gridSlots } from '../../src/studio/book';
-import { actualSize, bothSides, fixed, grid, lines, nested } from '../../src/studio/designs';
+import { actualSize, bothSides, fixed, grid, lines, nested, strip } from '../../src/studio/designs';
+import { alongStrip, foldAll, type FoldStep } from '../../src/studio/folding';
 import type { Design } from '../../src/studio/types';
 
 /**
@@ -8,6 +9,9 @@ import type { Design } from '../../src/studio/types';
  */
 
 const oneSide = (noun: string): string => `Print ${noun} on one side, ${actualSize}. If the file has a second page, print it on the back.`;
+
+/** Every one ends the same way. */
+const letGo: FoldStep = { text: 'Let it go. The folds spring back a little: a night under heavy books keeps it shut.', moves: [{ kind: 'rest' }] };
 
 const mini: Design = {
   id: 'mini-8',
@@ -48,6 +52,17 @@ const mini: Design = {
     { text: 'Fold it the long way with the pictures outside. Hold both ends and push them together until the cut opens into a cross.', art: { kind: 'plus' } },
     { text: 'Wrap the pages round so the cover is in front, and press the zine flat.', art: { kind: 'book' } },
   ],
+  folding: () => ({
+    cols: 4,
+    rows: 2,
+    steps: [
+      { text: 'Cut along the line in the middle, across the two centre panels only.', moves: [{ kind: 'cut' }] },
+      { text: 'Fold it the long way, pictures outside.', moves: [foldAll('y', 1, [0])] },
+      { text: 'Hold both ends and push them together, until the cut opens into a cross.', moves: [{ kind: 'push' }] },
+      { text: 'Turn the pages round in order, so the back page goes last and the cover ends in front. Press it flat.', moves: [{ kind: 'wrap' }] },
+      letGo,
+    ],
+  }),
 };
 
 const french: Design = {
@@ -84,6 +99,15 @@ const french: Design = {
     { text: 'Fold the left half behind the right, so the cover stays in front.', art: lines(2, 1, [['fold', 1, 0, 1, 1]], false, [1, 0]) },
     { text: 'Press the folds flat. Open it out fully to see the poster, if you made one.', art: { kind: 'book' } },
   ],
+  folding: () => ({
+    cols: 2,
+    rows: 2,
+    steps: [
+      { text: 'Fold the top half behind the bottom half, pictures outside.', moves: [foldAll('y', 1, [0])] },
+      { text: 'Fold the left half behind the right, so the cover stays in front.', moves: [foldAll('x', 1, [0])] },
+      letGo,
+    ],
+  }),
 };
 
 /**
@@ -91,6 +115,7 @@ const french: Design = {
  * opening is two pages side by side; the row ends fall between pages that are back to back, where
  * the turn does not show. The covers are on the back of the first and last panels.
  */
+const SNAKE = [0, 1, 2, 3].flatMap((r) => (r % 2 ? [3, 2, 1, 0] : [0, 1, 2, 3]).map((c): [number, number] => [r, c]));
 const snake: Design = {
   id: 'snake-18',
   group: 'Zines',
@@ -144,6 +169,22 @@ const snake: Design = {
       { text: 'Put a little glue between the blank backs so each pair becomes one leaf. Press the book flat.', art: { kind: 'book' } },
     ];
   },
+  folds: () => strip(18, true),
+  folding: () => {
+    const path = SNAKE;
+    return {
+      cols: 4,
+      rows: 4,
+      steps: [
+        { text: 'Cut along the three lines. Each one stops one panel before the edge, so the paper becomes one long winding strip.', moves: [{ kind: 'cut' }] },
+        { text: 'Fold pages 2 and 3 face to face, then go on back and forth to the end of the row.', moves: alongStrip(path, 2, 0, 3) },
+        { text: 'Fold the stack down behind the next row, and go on along it.', moves: alongStrip(path, 2, 3, 7) },
+        { text: 'Down again, and back along the third row.', moves: alongStrip(path, 2, 7, 11) },
+        { text: 'Down once more, and along the last row. Glue the blank backs together, two by two.', moves: alongStrip(path, 2, 11, 15) },
+        letGo,
+      ],
+    };
+  },
 };
 
 const minibook: Design = {
@@ -191,6 +232,18 @@ const minibook: Design = {
     { text: 'Put two staples on the line between the back page and the cover, then fold along them.', art: { kind: 'staple' } },
     { text: 'Trim a thin strip off the top and the open side, so the pages come apart.', art: { kind: 'book' } },
   ],
+  folding: () => ({
+    cols: 4,
+    rows: 2,
+    steps: [
+      { text: 'Fold the top half behind the bottom half, the cover facing you.', moves: [foldAll('y', 1, [0])] },
+      { text: 'Fold the right half behind the left half.', moves: [foldAll('x', 2, [2, 3])] },
+      { text: 'Put two staples on the line between the back page and the cover.', moves: [{ kind: 'staple' }] },
+      { text: 'Fold along the staples, the back page going behind.', moves: [foldAll('x', 1, [0, 3])] },
+      { text: 'Trim a thin strip off the top and the open side, so the pages come apart.', moves: [{ kind: 'trim', top: true, open: true }] },
+      letGo,
+    ],
+  }),
 };
 
 /** A strip of six pages, cut almost apart and folded back and forth. */
@@ -228,6 +281,21 @@ const zigzag6: Design = {
     { text: 'Fold pages 2 and 3 face to face, then fold back and forth along the strip, following the page numbers.', art: { kind: 'zigzag' } },
     { text: 'Press it flat, with the front on top. It stands up like a screen too.', art: { kind: 'book' } },
   ],
+  folds: () => strip(6, false),
+  folding: () => {
+    const path: [number, number][] = [[0, 0], [0, 1], [0, 2], [1, 2], [1, 1], [1, 0]];
+    return {
+      cols: 3,
+      rows: 2,
+      steps: [
+        { text: 'Cut along the middle line. Stop one panel before the edge, so the paper becomes one long strip.', moves: [{ kind: 'cut' }] },
+        { text: 'Fold the front behind page 2, then pages 2 and 3 face to face.', moves: alongStrip(path, 1, 0, 2) },
+        { text: 'Fold the stack down behind page 4.', moves: alongStrip(path, 1, 2, 3) },
+        { text: 'Pages 4 and 5 face to face, then behind the back page.', moves: alongStrip(path, 1, 3, 5) },
+        letGo,
+      ],
+    };
+  },
 };
 
 /** The snake book with fewer, larger pages. */
@@ -272,6 +340,20 @@ const zigzag10: Design = {
     { text: 'Start at pages 2 and 3 and fold them face to face. Then fold back and forth along the strip.', art: { kind: 'zigzag' } },
     { text: 'Put a little glue between the blank backs so each pair becomes one leaf. Press the book flat.', art: { kind: 'book' } },
   ],
+  folds: () => strip(10, true),
+  folding: () => {
+    const path: [number, number][] = [[0, 0], [0, 1], [0, 2], [0, 3], [1, 3], [1, 2], [1, 1], [1, 0]];
+    return {
+      cols: 4,
+      rows: 2,
+      steps: [
+        { text: 'Cut along the middle line. Stop one panel before the edge, so the paper becomes one long strip.', moves: [{ kind: 'cut' }] },
+        { text: 'Fold pages 2 and 3 face to face, then go on back and forth to the end of the row.', moves: alongStrip(path, 2, 0, 3) },
+        { text: 'Fold the stack down behind the other row, and go on along it. Glue the blank backs together, two by two.', moves: alongStrip(path, 2, 3, 7) },
+        letGo,
+      ],
+    };
+  },
 };
 
 /** A quarto: the sheet folded twice, then opened along its folded edge. */
@@ -317,6 +399,17 @@ const quarto: Design = {
     { text: 'Put two staples on the line between the back page and the cover, then fold along them.', art: { kind: 'staple' } },
     { text: 'Trim a thin strip off the top, so the pages come apart.', art: { kind: 'book' } },
   ],
+  folding: () => ({
+    cols: 2,
+    rows: 2,
+    steps: [
+      { text: 'Fold the top half behind the bottom half, the cover facing you.', moves: [foldAll('y', 1, [0])] },
+      { text: 'Put two staples on the line between the back page and the cover.', moves: [{ kind: 'staple' }] },
+      { text: 'Fold along the staples, the back page going behind.', moves: [foldAll('x', 1, [0])] },
+      { text: 'Trim a thin strip off the top, so the pages come apart.', moves: [{ kind: 'trim', top: true }] },
+      letGo,
+    ],
+  }),
 };
 
 export const zines = [mini, french, zigzag6, quarto, zigzag10, minibook, snake];

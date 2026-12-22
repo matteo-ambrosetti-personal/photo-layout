@@ -3,6 +3,7 @@ import { decodeFile, encodeJpeg, readMeta, resizeBitmap } from '../imaging/decod
 import { kindFromName } from '../imaging/kinds';
 import type { PhotoKind } from '../model/types';
 import { emptyFrame, upgrade } from './book';
+import { packFile, textEntry, unpackFile } from './projectFile';
 import type { BookDoc, BookKind, PageContent, PhotoInfo } from './types';
 
 interface FileRow {
@@ -110,6 +111,48 @@ export class Library {
     await this.db.files.put({ id: info.id, kind, orientation: meta.orientation, original, preview });
     this.urls.set(info.id, URL.createObjectURL(preview));
     return info;
+  }
+
+  /** Everything a project needs, to open it again in any browser. */
+  async pack({ name, doc }: Project, onPhoto: (done: number, total: number) => void): Promise<Blob> {
+    const files: Omit<FileRow, 'original' | 'preview'>[] = [];
+    const entries = [];
+    for (const [i, { id }] of doc.photos.entries()) {
+      onPhoto(i, doc.photos.length);
+      const f = await this.db.files.get(id);
+      if (!f) continue;
+      files.push({ id, kind: f.kind, orientation: f.orientation });
+      entries.push({ name: `photos/${id}`, data: f.original }, { name: `previews/${id}.jpg`, data: f.preview });
+    }
+    return packFile([textEntry('book.json', { format: 1, kind: this.kind.id, name, doc, files }), ...entries]);
+  }
+
+  /** Puts a packed project back, beside the others. */
+  async unpack(file: Blob): Promise<Project> {
+    const parts = await unpackFile(file);
+    const text = await parts.get('book.json')?.text();
+    const book = text ? (JSON.parse(text) as { kind: string; name: string; doc: BookDoc; files: Omit<FileRow, 'original' | 'preview'>[] }) : null;
+    if (!book?.doc || book.kind !== this.kind.id) throw new Error('This is not a saved book.');
+    for (const f of book.files) {
+      const [original, preview] = [parts.get(`photos/${f.id}`), parts.get(`previews/${f.id}.jpg`)];
+      if (!original || !preview || (await this.db.files.get(f.id))) continue;
+      // Copied, so that nothing depends on the file staying where it is.
+      const copy = async (b: Blob, type: string) => new Blob([await b.arrayBuffer()], { type });
+      await this.db.files.put({ ...f, original: await copy(original, ''), preview: await copy(preview, 'image/jpeg') });
+    }
+    const project = { id: crypto.randomUUID(), name: book.name, doc: upgrade(this.kind, book.doc) };
+    await this.save(project);
+    return project;
+  }
+
+  /** The small copy, for the screen. */
+  async preview(id: string): Promise<{ source: { file: Blob; kind: PhotoKind; orientation: number }; width: number; height: number }> {
+    const f = await this.db.files.get(id);
+    if (!f) throw new Error('A photo is missing. Add it again.');
+    const bmp = await createImageBitmap(f.preview);
+    const { width, height } = bmp;
+    bmp.close();
+    return { source: { file: f.preview, kind: 'jpeg', orientation: 1 }, width, height };
   }
 
   async source(id: string): Promise<{ file: Blob; kind: PhotoKind; orientation: number }> {

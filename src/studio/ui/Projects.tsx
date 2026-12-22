@@ -1,11 +1,12 @@
-import { Copy, FilePlus2, Trash2 } from 'lucide-react';
+import { Copy, FilePlus2, FolderInput, HardDriveDownload, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { planOf } from '../book';
 import type { Project } from '../photos';
-import { projectName } from '../store';
+import { BOOK_FILE, projectName } from '../store';
 import { useStudio, useStudioState } from './context';
 import { IconButton } from './controls';
 import { PageArtView } from './PageArtView';
+import { tip } from './Tip';
 
 /** Every project, to go from one to another. */
 export function Projects({ onClose }: { onClose: () => void }) {
@@ -41,12 +42,25 @@ export function Projects({ onClose }: { onClose: () => void }) {
             >
               <FilePlus2 /> New {noun}
             </button>
+            <label className="project-new" {...tip('Open a file', `A ${noun} you saved to a file before. You can also drop it on the page.`)}>
+              <FolderInput /> Open a file
+              <input
+                type="file"
+                className="visually-hidden"
+                accept={BOOK_FILE}
+                data-testid="book-file"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void studio.openFile(file).then(close);
+                }}
+              />
+            </label>
           </li>
           {list.map((p) => (
             <Card key={p.id} project={p} current={p.id === open} onOpen={() => void studio.openProject(p.id).then(close)} onChanged={refresh} />
           ))}
         </ul>
-        <p className="hint">Kept in this browser, on this device. Each tab can have a different one open.</p>
+        <p className="hint">Kept in this browser, on this device. Save one to a file to keep it safe, or to go on elsewhere.</p>
       </div>
     </dialog>
   );
@@ -87,6 +101,7 @@ function Card({ project: p, current, onOpen, onChanged }: { project: Project; cu
           <p className="hint">
             {design.name}, {p.doc.photos.length === 1 ? '1 photo' : `${p.doc.photos.length} photos`}
           </p>
+          <IconButton icon={HardDriveDownload} className="small" label={`Save ${name} to a file`} what="With all its photos, to open again later or on another computer" onClick={() => void studio.saveProject(p.id)} />
           <IconButton icon={Copy} className="small" label={`Copy ${name}`} onClick={() => void studio.copyProject(p.id).then(onChanged)} />
           <IconButton icon={Trash2} className="small" label={`Delete ${name}`} onClick={() => setSure(true)} />
         </div>

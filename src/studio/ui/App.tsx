@@ -1,4 +1,4 @@
-import { BookOpen, ChevronDown, CircleHelp, FileDown, FileImage, FilePlus2, FolderOpen, ImagePlus, LayoutGrid, Printer, Redo2, RectangleVertical, Undo2 } from 'lucide-react';
+import { BookOpen, ChevronDown, Origami, CircleHelp, FileDown, FileImage, FilePlus2, FolderOpen, HardDriveDownload, ImagePlus, LayoutGrid, Printer, Redo2, RectangleVertical, Undo2 } from 'lucide-react';
 import { useEffect, useState, type DragEvent } from 'react';
 import { projectName, type Studio, type View } from '../store';
 import { BookView } from './BookView';
@@ -6,6 +6,7 @@ import { StudioContext, useStudio, useStudioState } from './context';
 import { IconButton, Segments } from './controls';
 import { Flatplan } from './Flatplan';
 import { FoldGuide } from './FoldGuide';
+import { FoldView } from './FoldView';
 import { PhotoStrip, useFilePicker } from './PhotoStrip';
 import { Projects } from './Projects';
 import { Rail } from './Rail';
@@ -81,6 +82,7 @@ function Screen() {
             { value: 'pages', label: 'Pages', what: 'Put your photos on the pages', icon: LayoutGrid },
             { value: 'single', label: 'Single page', what: 'Change anything on one page', icon: RectangleVertical },
             { value: 'sheets', label: 'Printed sheet', what: 'What comes out of the printer', icon: Printer },
+            { value: 'fold', label: 'Folding', what: 'Cut and fold it step by step, on a model of your paper', icon: Origami },
             { value: 'book', label: 'Book', what: `Leaf through the finished ${noun}`, icon: BookOpen },
           ]}
           onChange={studio.show}
@@ -89,6 +91,7 @@ function Screen() {
           <IconButton icon={Undo2} label="Undo" disabled={!s.canUndo} onClick={studio.undo} />
           <IconButton icon={Redo2} label="Redo" disabled={!s.canRedo} onClick={studio.redo} />
           <IconButton icon={FilePlus2} label={`New ${noun}`} what="This one stays in your projects" disabled={s.photos === 0 || !!s.busy} onClick={studio.newProject} />
+          <IconButton icon={HardDriveDownload} label="Save to a file" what="Your work and its photos in one file, to go on later or on another computer" disabled={s.photos === 0 || !!s.busy} onClick={() => void studio.saveProject()} />
           <IconButton icon={CircleHelp} label="How to fold" onClick={() => setGuide(true)} />
           <Download />
         </div>
@@ -101,7 +104,7 @@ function Screen() {
         ) : (
           <main>
             {view === 'pages' && s.photos === 0 && <Welcome noun={noun} />}
-            {view === 'pages' ? <Flatplan /> : view === 'sheets' ? <SheetView /> : <BookView />}
+            {view === 'pages' ? <Flatplan /> : view === 'sheets' ? <SheetView /> : view === 'fold' ? <FoldView onGuide={() => setGuide(true)} /> : <BookView />}
           </main>
         )}
         {s.photos > 0 && view === 'pages' && <PhotoStrip />}

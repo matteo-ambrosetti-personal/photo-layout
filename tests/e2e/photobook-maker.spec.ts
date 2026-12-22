@@ -237,7 +237,7 @@ test('the book view turns page by page', async ({ page }) => {
 
 test('symbols say what they do on hover', async ({ page }) => {
   await page.getByRole('button', { name: 'Paper thickness' }).hover();
-  await expect(page.getByText('Moves the pictures to make up for the folds')).toBeVisible();
+  await expect(page.getByText('Moves the pictures and the folds to make up for it')).toBeVisible();
 });
 
 test('menus open beside the button they come from', async ({ page }) => {
@@ -430,15 +430,15 @@ test('Shift draws a straight line, and a changing pen can be rolled again', asyn
   await expect(pieces.first()).not.toHaveAttribute('transform', before!);
 });
 
-test('the flick-book picture moves on every page at once', async ({ page }) => {
+test('a flick-book film runs on one side, and moves on all its pages at once', async ({ page }) => {
   await page.goto('/');
   await add(page, 8);
   await open(page, 'Page 2');
   await page.getByRole('button', { name: 'Flick-book', exact: true }).click();
-  await page.getByRole('radio', { name: 'The moon fills', exact: true }).check();
+  await page.getByRole('radio', { name: 'Left pages', exact: true }).check();
+  await page.getByRole('radio', { name: 'The moon, in dots', exact: true }).click();
   await page.keyboard.press('Escape');
   const spot = stage(page).locator('.film-place');
-  const width = async () => Number((await stage(page).getAttribute('viewBox'))!.split(' ')[2]);
   const at = async () => [Number(await spot.getAttribute('cx')), Number(await spot.getAttribute('cy'))];
   const [x, y] = await at();
   const b = (await spot.boundingBox())!;
@@ -449,11 +449,12 @@ test('the flick-book picture moves on every page at once', async ({ page }) => {
   const [x2, y2] = await at();
   expect(x2).toBeGreaterThan(x + 3);
   expect(y2).toBeGreaterThan(y + 3);
-  // The next page has it at the same height, as far from its own outer edge.
+  // The page on the right has none. The next one on the left has it in the same place.
+  await page.getByRole('button', { name: 'Next page', exact: true }).click();
+  await expect(spot).toHaveCount(0);
   await page.getByRole('button', { name: 'Next page', exact: true }).click();
   const [x3, y3] = await at();
-  expect(y3).toBeCloseTo(y2, 1);
-  expect((await width()) - x3).toBeCloseTo(x2, 1);
+  expect([x3, y3].map(Math.round)).toEqual([x2, y2].map(Math.round));
 });
 
 test('a line already drawn can be picked, made see-through and removed', async ({ page }) => {
@@ -521,4 +522,66 @@ test('the music lettering is used on the front and in the file', async ({ page }
   await page.getByRole('radio', { name: 'Metal', exact: true }).click();
   await expect(stage(page).locator('text', { hasText: 'Loud' })).toHaveAttribute('font-family', /Music Metal/);
   expect(await page.evaluate(() => [...document.fonts].filter((f) => f.family.includes('Music') && f.status === 'loaded').length)).toBe(8);
+});
+
+test('saves the work to a file and opens it again as a new project', async ({ page }) => {
+  await page.goto('/');
+  await add(page, 3);
+  const path = await download(page, 'Save to a file');
+  expect(path).toMatch(/\.photobook$/);
+  await page.getByRole('button', { name: /^Projects/ }).click();
+  await page.getByTestId('book-file').setInputFiles(path);
+  await expect(page.getByText(/^3 photos/)).toBeVisible();
+  await page.getByRole('button', { name: /^Projects/ }).click();
+  await expect(page.locator('.project-front')).toHaveCount(2);
+});
+
+test('folds the zine step by step on a model with its pictures', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await add(page, 8);
+  await page.getByRole('radio', { name: 'Folding', exact: true }).check();
+  const model = page.locator('canvas[data-printed]');
+  await expect(model).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('1/5')).toBeVisible();
+  await page.getByRole('button', { name: 'Next step' }).click();
+  await expect(model).toHaveAttribute('data-place', '2.00');
+  await page.getByRole('slider', { name: 'Place in the folding' }).fill('5');
+  await expect(page.getByText('5/5')).toBeVisible();
+  // The finished book shows its front, in the colour of the first photo.
+  const red = async () => {
+    const png = (await model.screenshot()).toString('base64');
+    return page.evaluate(async (b64) => {
+      const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+      const g = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
+      g.drawImage(bmp, 0, 0);
+      const [r, gr, b] = g.getImageData(bmp.width / 2, bmp.height / 2, 1, 1).data;
+      return r - Math.max(gr, b);
+    }, png);
+  };
+  await expect.poll(red, { timeout: 30_000 }).toBeGreaterThan(90);
+  // A press on what can go wrong deals with it.
+  await page.getByRole('button', { name: /^The folds are not at equal distances/ }).click();
+  await expect(page.getByRole('button', { name: /Fold along the printed lines/ })).toBeVisible();
+});
+
+test('moves the back by what the test sheet says', async ({ page }) => {
+  test.skip(!hasPoppler, 'needs pdftoppm');
+  await page.goto('/');
+  await add(page, 8);
+  await page.locator('.rail button').first().click();
+  await page.getByRole('radio', { name: 'Stapled booklet', exact: true }).check();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Border', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Border, %' }).fill('0');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Printer', exact: true }).click();
+  const test_ = await download(page, 'Test sheet');
+  expect(readFileSync(test_).toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(2);
+  await page.getByRole('textbox', { name: 'Across, mm' }).fill('5');
+  await page.keyboard.press('Escape');
+  const pdf = await download(page, 'Download PDF');
+  // 5 mm of 297: the front stays, the left edge of the back is bare.
+  expect(near(sampler(pdf, 1)(0.99, 0.5), [255, 255, 255])).toBe(false);
+  expect(near(sampler(pdf, 2)(0.008, 0.5), [255, 255, 255])).toBe(true);
 });

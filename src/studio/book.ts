@@ -1,6 +1,7 @@
 import { placesIn, SINGLE } from './layouts';
+import { creasesOf, placeOnCreases } from './folding';
 import { shiftsOf, type Shift } from './thickness';
-import type { BookDoc, BookKind, CoverLook, Design, PageContent, Paper, PhotoFrame, PrintSheet, PrintSide, Size, Slot, SheetLine } from './types';
+import type { BookDoc, BookKind, CoverLook, Design, Film, FilmKind, PageContent, Paper, PhotoFrame, PrintSheet, PrintSide, Size, Slot, SheetLine } from './types';
 
 export const PAPERS: Paper[] = [
   { id: 'a5', name: 'A5', w: 210, h: 148 },
@@ -34,6 +35,7 @@ export function newDoc(kind: BookKind): BookDoc {
     count: d.pages.start,
     border: 7,
     gap: 3,
+    edgeUnit: '%',
     background: '#ffffff',
     paperGsm: 80,
     paperSort: 'plain',
@@ -41,19 +43,23 @@ export function newDoc(kind: BookKind): BookDoc {
     compensate: true,
     foldFront: false,
     foldBack: false,
+    backShift: { x: 0, y: 0 },
     poster: false,
     font: 'DM Sans',
     info: { title: '', subtitle: '', author: '', date: '', issue: '', copies: '', about: '', link: '' },
     byHand: false,
     front: { style: 'middle', show: ['title', 'subtitle', 'author', 'date', 'issue'], font: null, scale: 1, color: null, accent: '#f4eddf' },
     back: { style: 'middle', show: ['about', 'link'], font: null, scale: 1, color: null, accent: '#f4eddf' },
-    numbers: { on: 'off', h: 'outside', v: 'bottom', scale: 1, color: null, covers: false },
-    flick: { on: 'off', x: 0.15, y: 0.12, size: 13, opacity: 0.45, color: null },
+    numbers: { on: 'off', h: 'outside', y: 1, scale: 1, color: null, covers: false },
+    films: { odd: null, even: null },
     pages: fitPages([], d.pages.start),
     posterPage: emptyPage(),
     photos: [],
   };
 }
+
+export const newFilm = (kind: FilmKind): Film => ({ kind, x: 0.2, y: 0.2, size: 30, opacity: 0.6, color: null, seed: crypto.randomUUID() });
+const OLD_FILMS: Record<string, FilmKind> = { moon: 'moon', flower: 'tree', ball: 'butterfly', eye: 'shutter' };
 
 interface OldPage extends Partial<PageContent> {
   photo?: string | null;
@@ -81,10 +87,12 @@ export function upgrade(kind: BookKind, saved: Partial<Omit<BookDoc, 'version' |
     const page = (c: OldPage): PageContent => ({ ...emptyPage(), ...(c.side ? {} : besides(c)), ...c, ...(!c.side && c.valign === 'middle' ? { place: 'over' as const } : {}), frames: (c.frames ?? [emptyFrame()]).map((f) => ({ ...emptyFrame(), ...f })) });
     // The number of copies used to print nothing until it was filled in, and was on the back of every book.
     const look = (l: CoverLook = base.back) => (saved.version < 5 && !saved.info?.copies?.trim() && !saved.byHand ? { ...l, show: l.show.filter((f) => f !== 'copies') } : l);
-    // The film used to be in one of two corners.
-    const { v, ...film } = (saved.flick ?? {}) as Partial<BookDoc['flick']> & { v?: 'top' | 'bottom' };
-    const flick = { ...base.flick, ...(v === 'bottom' ? { y: 1 - base.flick.y } : {}), ...film };
-    return { ...base, ...(saved as BookDoc), version: 5, flick, paperGsm: saved.paperGsm ?? gsmOf(saved.paperMm ?? base.paperMm), front: look(saved.front ?? base.front), back: look(saved.back), pages: saved.pages.map(page), posterPage: page(saved.posterPage) };
+    // There used to be one film, on every page, from a shorter list.
+    const { flick, ...book } = saved as BookDoc & { flick?: Partial<Film> & { on: string; v?: string } };
+    const film = OLD_FILMS[flick?.on ?? ''];
+    const films = book.films ?? (film ? { odd: { ...newFilm(film), y: flick!.y ?? (flick!.v === 'bottom' ? 0.85 : 0.15), ...(flick!.x ? { x: flick!.x } : {}), color: flick!.color ?? null }, even: null } : base.films);
+    const { v: edge, ...numbers } = (saved.numbers ?? {}) as Partial<BookDoc['numbers']> & { v?: 'top' | 'bottom' };
+    return { ...base, ...book, version: 5, films, numbers: { ...base.numbers, ...(edge ? { y: edge === 'top' ? 0 : 1 } : {}), ...numbers }, paperGsm: saved.paperGsm ?? gsmOf(saved.paperMm ?? base.paperMm), front: look(saved.front ?? base.front), back: look(saved.back), pages: saved.pages.map(page), posterPage: page(saved.posterPage) };
   }
   const page = ({ photo = null, fit = 'cover', zoom = 1, cx = 0.5, cy = 0.5, turn = 0, wide = false, size, ink, ...rest }: OldPage): PageContent => {
     const old = size ? { scale: { s: 0.65, m: 1, l: 2 }[size], color: ink === 'dark' && rest.place === 'over' ? '#111111' : null } : {};
@@ -134,7 +142,9 @@ export function planOf(kind: BookKind, doc: BookDoc): Plan {
   const design = designOf(kind, doc);
   const sheet = sheetSize(design, paperOf(doc));
   const poster = doc.poster && design.posterBack;
-  const made = design.sheets(sheet, doc.count);
+  const even = design.sheets(sheet, doc.count);
+  const creases = doc.compensate ? creasesOf(design, doc.count, sheet, even, doc.paperMm) : null;
+  const made = creases ? [placeOnCreases(sheet, even[0], creases.at)] : even;
   const sheets = made.map(({ front, back }) => {
     const blank: PrintSide = { slots: poster ? [{ page: 0, x: 0, y: 0, ...sheet, turned: false }] : [], lines: [] };
     const other = back ?? (poster || doc.foldBack ? blank : null);
@@ -144,7 +154,7 @@ export function planOf(kind: BookKind, doc: BookDoc): Plan {
       back: other && { ...other, lines: doc.foldBack ? front.lines.map((l) => ({ ...l, x1: sheet.w - l.x1, x2: sheet.w - l.x2 })) : [] },
     };
   });
-  return { design, sheet, page: design.pageSize(sheet), sheets, poster, shift: shiftsOf(design, doc, made, (p) => partnerOf(p, doc.count)) };
+  return { design, sheet, page: design.pageSize(sheet), sheets, poster, shift: shiftsOf(design, doc, sheet, even, (p) => partnerOf(p, doc.count)) };
 }
 
 /** A sheet divided into equal panels. `turned` rows are written as negative page numbers. */

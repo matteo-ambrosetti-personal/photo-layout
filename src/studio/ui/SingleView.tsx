@@ -1,7 +1,8 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type CSSProperties, type PointerEvent } from 'react';
 import { contentOf, inPair, isCover, ownerOf, partnerOf } from '../book';
-import { extraAt, extraBox, extrasArt, flickPlace, thin } from '../extras';
+import { filmPlace } from '../films';
+import { extraAt, extraBox, extrasArt, thin } from '../extras';
 import { frameAt, pageArt } from '../pageArt';
 import { smooth } from '../pens';
 import type { Brushes, Tool } from '../store';
@@ -112,9 +113,12 @@ function PageStage({ page }: { page: number }) {
   const shown = across ? [left, right].map((p) => ({ p, off: (p === right ? size.w : 0) - (page === right ? size.w : 0) })) : [{ p: page, off: 0 }];
   const short = Math.min(size.w, size.h);
   /** The flick-book's picture on the pages in view. Moving one moves it on every page. */
-  const films = doc.flick.on === 'off' ? [] : shown.filter(({ p }) => p > 0 && !isCover(doc, p)).map(({ p, off }) => {
-    const at = flickPlace(doc.flick, p, size);
-    return { p, at: { ...at, x: at.x + off } };
+  const films = shown.flatMap(({ p, off }) => {
+    const side = p % 2 ? ('odd' as const) : ('even' as const);
+    const film = doc.films[side];
+    if (!film || p < 1 || isCover(doc, p)) return [];
+    const at = filmPlace(film, p, size);
+    return [{ p, side, film, at: { ...at, x: at.x + off } }];
   });
   /** The line being drawn, as it would be kept on a page. */
   const mark = (points: [number, number][], off = 0): Mark => ({
@@ -200,9 +204,10 @@ function PageStage({ page }: { page: number }) {
       const { dx, dy, side } = playing.current;
       const { off } = shown.find((s) => s.p === side)!;
       const part = (x + dx - off) / size.w;
-      const r = doc.flick.size / 200;
+      const which = side % 2 ? ('odd' as const) : ('even' as const);
+      const r = (doc.films[which]?.size ?? 0) / 200;
       const inside = (v: number, long: number) => Math.min(1 - (r * short) / long, Math.max((r * short) / long, v));
-      return studio.edit((d) => ({ ...d, flick: { ...d.flick, x: inside(side % 2 ? 1 - part : part, size.w), y: inside((y + dy) / size.h, size.h) } }), 'flick-move');
+      return studio.edit((d) => ({ ...d, films: { ...d.films, [which]: d.films[which] && { ...d.films[which], x: inside(side % 2 ? 1 - part : part, size.w), y: inside((y + dy) / size.h, size.h) } } }), 'film-move');
     }
     if (rubbing.current) {
       const { x, y } = point(e);
