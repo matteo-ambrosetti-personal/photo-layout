@@ -546,8 +546,11 @@ test('folds the zine step by step on a model with its pictures', async ({ page }
   await expect(page.getByText('1/5')).toBeVisible();
   await page.getByRole('button', { name: 'Next step' }).click();
   await expect(model).toHaveAttribute('data-place', '2.00');
+  // A small window: without a graphics card every picture takes its time.
+  await page.setViewportSize({ width: 760, height: 520 });
   await page.getByRole('slider', { name: 'Place in the folding' }).fill('5');
   await expect(page.getByText('5/5')).toBeVisible();
+  await expect(model).toHaveAttribute('data-still', 'true', { timeout: 60_000 });
   // The finished book shows its front, in the colour of the first photo.
   const red = async () => {
     const png = (await model.screenshot()).toString('base64');
@@ -560,8 +563,6 @@ test('folds the zine step by step on a model with its pictures', async ({ page }
     }, png);
   };
   await expect.poll(red, { timeout: 30_000 }).toBeGreaterThan(90);
-  // A small window: without a graphics card every picture takes its time.
-  await page.setViewportSize({ width: 760, height: 520 });
   // Its pages turn: with a button, a key, or by dragging one over.
   await page.getByRole('button', { name: 'Turn the page' }).click();
   await expect(model).toHaveAttribute('data-turned', '1', { timeout: 20_000 });
