@@ -4,7 +4,7 @@ import { contentOf, emptyPage, fillEmpty, fitPages, isCovered, movePage, newDoc,
 import { COVER_STYLES } from '../../src/studio/coverArt';
 import { COUNTS, framesIn, gapsIn, hasGaps, LAYOUTS, placesIn } from '../../src/studio/layouts';
 import { pageArt } from '../../src/studio/pageArt';
-import { creepOf } from '../../src/studio/thickness';
+import { creepOf, thicknessOf } from '../../src/studio/thickness';
 import { flickPlace } from '../../src/studio/extras';
 import { PEN_START, VARIES } from '../../src/studio/pens';
 import type { BookDoc, Design, Mark, PageContent, Pen, PhotoInfo, PrintSide, Slot } from '../../src/studio/types';
@@ -595,6 +595,14 @@ describe('special tools', () => {
     doc.pages[1] = { ...emptyPage(), extras: [line({ pen: 'shatter' })] };
     expect(pageArt(doc, 2, page, measurer).pieces).toEqual([]);
     expect(pageArt(withExtras([line({ pen: 'shatter' })]), 2, page, measurer).pieces.length).toBeGreaterThan(5);
+  });
+
+  it('knows how thick a paper is from its weight, and reads books that only knew the thickness', () => {
+    expect(thicknessOf(80, 'plain')).toBe(0.1);
+    expect(thicknessOf(170, 'photo')).toBe(0.17);
+    expect(thicknessOf(300, 'art')).toBeGreaterThan(thicknessOf(300, 'plain'));
+    const { paperGsm: _gsm, paperSort: _sort, ...old } = { ...newDoc(photobook), paperMm: 0.15 };
+    expect(upgrade(photobook, old as never)).toMatchObject({ paperGsm: 120, paperSort: 'plain', paperMm: 0.15 });
   });
 
   it('leaves both numbers blank when there is no total', () => {

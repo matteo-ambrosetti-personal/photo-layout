@@ -256,7 +256,12 @@ test('the printed sheet shows how far the paper moves each page', async ({ page 
   await add(page, 8);
   await page.getByRole('button', { name: 'Paper thickness' }).click();
   await page.getByRole('button', { name: 'See the shift' }).click();
-  await expect(page.locator('.ghost')).toHaveCount(8);
+  await expect(page.locator('.push')).toHaveCount(8);
+  await expect(page.locator('.push').filter({ hasText: '0.27 mm' })).toHaveCount(1);
+  // Heavier paper moves more. 160 g/m² of plain paper is twice as thick as 80.
+  await page.getByRole('textbox', { name: 'Paper weight' }).fill('160');
+  await expect(page.getByRole('textbox', { name: 'Paper thickness' })).toHaveValue('0.2');
+  await expect(page.locator('.push').filter({ hasText: '0.55 mm' })).toHaveCount(1);
   await expect(page.getByText(/times larger/)).toBeVisible();
 });
 

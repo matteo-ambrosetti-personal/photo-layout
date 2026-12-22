@@ -1,5 +1,5 @@
 import { foldLossMm } from '../model/foldShift';
-import type { BookDoc, Design, PrintSheet, Slot } from './types';
+import type { BookDoc, Design, PaperSort, PrintSheet, Slot } from './types';
 
 /**
  * Paper has thickness, so a fold that goes round other layers uses some of the page. A page whose
@@ -56,6 +56,13 @@ export function shiftsOf(design: Design, doc: Pick<BookDoc, 'compensate' | 'pape
     return { page: out * (folds.trimmed ? a - most / 2 : (a - loss(f.open)) / 2), across: joined(sheets, page, partner(page)) ? 0 : out * a };
   };
 }
+
+/**
+ * How thick a sheet is for its weight, in mm for each g/m². Smooth coatings are denser than plain paper, cotton is
+ * looser. These are typical values (80 g/m² copy paper is 0.10 mm); a given paper can be a tenth more or less.
+ */
+const MM_PER_GSM: Record<PaperSort, number> = { plain: 0.00125, photo: 0.001, art: 0.00138 };
+export const thicknessOf = (gsm: number, sort: PaperSort) => Math.round(gsm * MM_PER_GSM[sort] * 1000) / 1000;
 
 /** How far the innermost pages stick out past the cover before trimming, in mm. */
 export function creepOf(design: Design, doc: Pick<BookDoc, 'paperMm' | 'count'>): number {

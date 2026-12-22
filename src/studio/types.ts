@@ -159,6 +159,7 @@ export interface Secret {
 }
 
 export type Extra = Mark | Tiny | Secret;
+export type PaperSort = 'plain' | 'photo' | 'art';
 export type FlickKind = 'moon' | 'flower' | 'ball' | 'eye';
 
 export type Side = 'top' | 'bottom' | 'left' | 'right';
@@ -249,7 +250,10 @@ export interface BookDoc {
   /** Space between photos on the same page, in the same percentage. */
   gap: number;
   background: string;
-  /** Thickness of the paper in mm, and whether pages are moved to make up for it. */
+  /** The paper as its packet names it: its weight in g/m² and what sort it is. */
+  paperGsm: number;
+  paperSort: PaperSort;
+  /** Its thickness in mm, worked out from those two unless it was measured, and whether pages are moved to make up for it. */
   paperMm: number;
   compensate: boolean;
   /** Print the folding lines on the front, and on the back, of the sheet. */

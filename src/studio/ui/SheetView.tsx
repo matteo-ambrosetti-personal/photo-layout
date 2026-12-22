@@ -1,9 +1,9 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useState, type CSSProperties } from 'react';
-import { partMm } from '../pageArt';
 import { usePlan, useStudio, useStudioState } from './context';
 import { IconButton, Segments } from './controls';
 import { ShiftArrow } from './glyphs';
+import { NestDrawing } from './Rail';
 import { SheetDrawing } from './SheetDrawing';
 
 const TIMES = [1, 2, 5, 10, 20, 50, 100];
@@ -19,10 +19,10 @@ export function SheetView() {
   const index = Math.min(Number(at), sides.length - 1);
   const now = sides[index];
   const held = plan.design.gutterMm;
-  // Real shifts are fractions of a millimetre: enlarge the largest to about a tenth of the page.
+  // Real shifts are fractions of a millimetre: enlarge the largest to under a tenth of the page.
   const most = Math.max(...Array.from({ length: doc.count }, (_, i) => Math.abs(plan.shift(i + 1).page)));
-  const times = most > 0 ? [...TIMES].reverse().find((t) => t * most <= plan.page.w * 0.1) ?? 1 : 1;
-  const ghost = showShift && most > 0 ? { times, inset: Math.max(3, partMm(doc.border, plan.page)) } : undefined;
+  const times = most > 0 ? [...TIMES].reverse().find((t) => t * most <= plan.page.w * 0.08) ?? 1 : 1;
+  const ghost = showShift && most > 0 ? { times } : undefined;
   return (
     <section className="stage-view" aria-label="Printed sheet">
       <div className="stage-fit">
@@ -41,9 +41,24 @@ export function SheetView() {
         )}
         {most > 0 && <IconButton icon={ShiftArrow} label={held ? 'Show the shift' : 'Show the paper shift'} what={`How far each picture moves to ${held ? 'keep clear of the binding' : "make up for the paper's thickness"}`} pressed={showShift} onClick={() => studio.setShowShift(!showShift)} />}
         {ghost && (
-          <p className="hint">
-            Dashed: {held ? 'before moving clear of the binding' : 'without paper thickness'}. {times > 1 && `The shift is drawn ${times} times larger.`}
-          </p>
+          <div className="shift-why">
+            <p className="hint">
+              <span className="shift-key" aria-hidden />
+              Each picture moves this far{held ? ', clear of the binding' : ''}{times > 1 && `, drawn ${times} times larger`}.
+            </p>
+            {plan.design.folds?.(doc.count).trimmed && (
+              <>
+                <figure>
+                  <NestDrawing layers={4} corrected={false} />
+                  <figcaption>Without the shift</figcaption>
+                </figure>
+                <figure>
+                  <NestDrawing layers={4} corrected />
+                  <figcaption>With it</figcaption>
+                </figure>
+              </>
+            )}
+          </div>
         )}
       </div>
     </section>

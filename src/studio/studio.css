@@ -1525,31 +1525,91 @@ main:has(> .is-single) {
   justify-content: safe center;
 }
 
-.ghost {
+.push {
   fill: none;
-  --shift: #c2185b;
 }
 
-.ghost-before {
-  stroke: #4b5a5c;
+.push-band {
+  fill: #e0218a;
+  opacity: 0.8;
 }
 
-.ghost-after,
-.ghost-arrow {
-  stroke: var(--shift);
+.push-arrow {
+  stroke: #e0218a;
 }
 
-.ghost-halo {
+.push-halo {
   stroke: #fff;
 }
 
-.ghost-tag {
+.push path {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.push-tag {
   fill: #fff;
 }
 
-.ghost text {
+.push text {
   fill: #20292b;
-  font-family: 'JetBrains Mono', monospace;
+  font-weight: 600;
+}
+
+/* What the shift is for: the open edge of the book, seen from above. */
+.shift-why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem 1.2rem;
+}
+
+.shift-why figure {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.shift-why .nest {
+  width: 7.5rem;
+  margin: 0;
+}
+
+.shift-key {
+  display: inline-block;
+  width: 0.7em;
+  height: 1em;
+  margin-right: 0.35em;
+  background: #e0218a;
+  vertical-align: -0.12em;
+}
+
+.flyout.is-thickness {
+  grid-template-columns: minmax(0, 1fr);
+  width: 18rem;
+}
+
+.is-thickness .box {
+  width: 5.4rem;
+}
+
+.with-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.measured {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 0.9rem;
 }
 
 /* ---- photos ---- */

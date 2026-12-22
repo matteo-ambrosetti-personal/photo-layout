@@ -212,9 +212,9 @@ export function createStudio(kind: BookKind): Studio {
     if (saveTimer) await flush();
   };
   const fresh = (): Project => {
-    const { design, paper, custom, paperMm, compensate, foldFront, foldBack, count } = get().doc;
+    const { design, paper, custom, paperGsm, paperSort, paperMm, compensate, foldFront, foldBack, count } = get().doc;
     // The same paper and design as the last one: most people print the same way each time.
-    return { id: crypto.randomUUID(), name: '', doc: { ...newDoc(kind), design, paper, custom, paperMm, compensate, foldFront, foldBack, count, pages: fitPages([], count) } };
+    return { id: crypto.randomUUID(), name: '', doc: { ...newDoc(kind), design, paper, custom, paperGsm, paperSort, paperMm, compensate, foldFront, foldBack, count, pages: fitPages([], count) } };
   };
   /** Saving projects can fail, when the browser is out of space for example. */
   const safely = async (work: () => Promise<void>) => {

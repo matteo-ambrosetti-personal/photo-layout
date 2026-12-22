@@ -2,8 +2,8 @@ import { Blend, MoveHorizontal, MoveVertical, Scaling, BookCopy, Clapperboard, C
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CUSTOM_MM, PAPERS, paperOf, sheetSize } from '../book';
 import { partMm } from '../pageArt';
-import { creepOf } from '../thickness';
-import type { BookDoc, Design, Numbers } from '../types';
+import { creepOf, thicknessOf } from '../thickness';
+import type { BookDoc, Design, Numbers, PaperSort } from '../types';
 import { usePlan, useStudio, useStudioState } from './context';
 import { IconButton, NumberBox, Range, Segments, Swatches } from './controls';
 import { Border, FlickBall, FlickEye, FlickFlower, FlickMoon, FlickOff, FoldBack, FoldBoth, FoldFront, FoldNone, NumberOff, NumberOnPage, NumberOnPhoto, Poster, ShiftArrow, Thickness } from './glyphs';
@@ -243,17 +243,33 @@ function FlickPanel() {
   );
 }
 
+const SORTS: { value: PaperSort; label: string }[] = [
+  { value: 'plain', label: 'Plain' },
+  { value: 'photo', label: 'Photo' },
+  { value: 'art', label: 'Cotton' },
+];
+
 function ThicknessPanel({ design }: { design: Design }) {
   const studio = useStudio();
   const doc = useStudioState((s) => s.doc);
   const creep = creepOf(design, doc);
+  const paper = (patch: Partial<Pick<BookDoc, 'paperGsm' | 'paperSort'>>) =>
+    studio.edit((d) => {
+      const next = { ...d, ...patch };
+      return { ...next, paperMm: thicknessOf(next.paperGsm, next.paperSort) };
+    }, 'paper');
   const trimmed = design.folds?.(doc.count).trimmed;
   return (
     <>
       <NestDrawing layers={Math.min(6, Math.max(2, doc.count / 4))} corrected={doc.compensate} />
-      <Range label="Paper thickness" icon={StickyNote} value={doc.paperMm} min={0.05} max={0.5} step={0.01} unit="mm" onChange={(paperMm) => studio.edit((d) => ({ ...d, paperMm }), 'paper')} />
+      <Segments<PaperSort> label="Kind of paper" value={doc.paperSort} options={SORTS} onChange={(paperSort) => paper({ paperSort })} />
+      <Range label="Paper weight" what="It is printed on the packet" icon={StickyNote} value={doc.paperGsm} min={40} max={350} step={1} unit="g/m²" onChange={(paperGsm) => paper({ paperGsm })} />
+      <div className="measured" {...tip('Thickness', 'Worked out from the weight. If you have measured your paper, type it here.')}>
+        <span>Thickness</span>
+        <NumberBox label="Paper thickness" value={doc.paperMm} min={0.03} max={0.6} step={0.01} unit="mm" onChange={(paperMm) => studio.edit((d) => ({ ...d, paperMm }), 'paper')} />
+      </div>
       <p className="hint">
-        About {Math.round((doc.paperMm * 800) / 10) * 10} g/m² for plain paper. Inner pages {trimmed ? `stick out ${creep.toFixed(1)} mm` : `sit up to ${creep.toFixed(1)} mm off`}.
+        Inner pages {trimmed ? `stick out ${creep.toFixed(1)} mm` : `sit up to ${creep.toFixed(1)} mm off`}.
       </p>
       <label className="toggle">
         <input type="checkbox" role="switch" checked={doc.compensate} onChange={(e) => studio.edit((d) => ({ ...d, compensate: e.target.checked }))} />
@@ -262,6 +278,7 @@ function ThicknessPanel({ design }: { design: Design }) {
       {doc.compensate && (
         <button
           type="button"
+          className="with-icon"
           onClick={() => {
             studio.setShowShift(true);
             studio.show('sheets');
@@ -275,7 +292,7 @@ function ThicknessPanel({ design }: { design: Design }) {
 }
 
 /** Folded sheets from the end, with a dot for the middle of each picture: in line once corrected. */
-function NestDrawing({ layers, corrected }: { layers: number; corrected: boolean }) {
+export function NestDrawing({ layers, corrected }: { layers: number; corrected: boolean }) {
   const gap = 5;
   const mid = 40;
   return (

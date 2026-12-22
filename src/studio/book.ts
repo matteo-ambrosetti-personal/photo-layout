@@ -35,6 +35,8 @@ export function newDoc(kind: BookKind): BookDoc {
     border: 7,
     gap: 3,
     background: '#ffffff',
+    paperGsm: 80,
+    paperSort: 'plain',
     paperMm: 0.1,
     compensate: true,
     foldFront: false,
@@ -68,6 +70,9 @@ interface OldPage extends Partial<PageContent> {
 const besides = (c: OldPage): Pick<PageContent, 'side'> => ({ side: c.valign === 'top' ? 'top' : 'bottom' });
 
 /** Opens work saved by earlier versions: one photo per page, words on the covers, an on/off border. */
+/** Books from before the weight was asked for only knew the thickness: the plain paper that comes that thick. */
+const gsmOf = (mm: number) => Math.round((mm * 800) / 5) * 5;
+
 export function upgrade(kind: BookKind, saved: Partial<Omit<BookDoc, 'version' | 'border' | 'pages' | 'posterPage'>> & { version: number; border?: number | boolean; pages: OldPage[]; posterPage: OldPage }): BookDoc {
   const base = newDoc(kind);
   const border = typeof saved.border === 'number' ? saved.border : saved.border === false ? 0 : 7;
@@ -79,7 +84,7 @@ export function upgrade(kind: BookKind, saved: Partial<Omit<BookDoc, 'version' |
     // The film used to be in one of two corners.
     const { v, ...film } = (saved.flick ?? {}) as Partial<BookDoc['flick']> & { v?: 'top' | 'bottom' };
     const flick = { ...base.flick, ...(v === 'bottom' ? { y: 1 - base.flick.y } : {}), ...film };
-    return { ...base, ...(saved as BookDoc), version: 5, flick, front: look(saved.front ?? base.front), back: look(saved.back), pages: saved.pages.map(page), posterPage: page(saved.posterPage) };
+    return { ...base, ...(saved as BookDoc), version: 5, flick, paperGsm: saved.paperGsm ?? gsmOf(saved.paperMm ?? base.paperMm), front: look(saved.front ?? base.front), back: look(saved.back), pages: saved.pages.map(page), posterPage: page(saved.posterPage) };
   }
   const page = ({ photo = null, fit = 'cover', zoom = 1, cx = 0.5, cy = 0.5, turn = 0, wide = false, size, ink, ...rest }: OldPage): PageContent => {
     const old = size ? { scale: { s: 0.65, m: 1, l: 2 }[size], color: ink === 'dark' && rest.place === 'over' ? '#111111' : null } : {};
@@ -93,7 +98,7 @@ export function upgrade(kind: BookKind, saved: Partial<Omit<BookDoc, 'version' |
   const front = { ...base.front, font: pages[0]?.font ?? null, color: pages[0]?.color ?? null };
   for (const i of [0, count - 1]) if (pages[i]) pages[i] = { ...pages[i], text: '' };
   const { title: _title, ...rest } = saved as typeof saved & { title?: string };
-  return { ...base, ...(rest as Partial<BookDoc>), version: 5, border, info, front, pages, posterPage: page(saved.posterPage) };
+  return { ...base, ...(rest as Partial<BookDoc>), version: 5, paperGsm: gsmOf(saved.paperMm ?? base.paperMm), border, info, front, pages, posterPage: page(saved.posterPage) };
 }
 
 /** At least `count` pages; content past the end is kept so switching designs loses nothing. */

@@ -4,7 +4,7 @@ import type { BookDoc, PrintSide, Size } from '../types';
 import { PageArtView } from './PageArtView';
 
 /** One side of a printed sheet: panels with the cover marked and numbers unless `bare`, or the real pages when a book is given. */
-export function SheetDrawing({ side, sheet, doc, shift, label, bare, ghost }: { side: PrintSide; sheet: Size; doc?: BookDoc; shift?: (page: number) => Shift; label?: string; bare?: boolean; ghost?: { times: number; inset: number } }) {
+export function SheetDrawing({ side, sheet, doc, shift, label, bare, ghost }: { side: PrintSide; sheet: Size; doc?: BookDoc; shift?: (page: number) => Shift; label?: string; bare?: boolean; ghost?: { times: number } }) {
   const id = useId();
   const unit = Math.min(sheet.w, sheet.h) / 100;
   return (
@@ -16,10 +16,8 @@ export function SheetDrawing({ side, sheet, doc, shift, label, bare, ghost }: { 
           <g key={s.page} transform={`translate(${s.x} ${s.y})${flip}`}>
             {doc ? (
               <>
-                <g opacity={ghost ? 0.4 : undefined}>
-                  <PageArtView doc={doc} page={s.page} size={s} id={`${id}-${s.page}`} shift={shift?.(s.page)} />
-                </g>
-                {ghost && shift && s.page > 0 && <Ghost size={s} turned={s.turned} mm={shift(s.page).page} {...ghost} />}
+                <PageArtView doc={doc} page={s.page} size={s} id={`${id}-${s.page}`} shift={shift?.(s.page)} />
+                {ghost && shift && s.page > 0 && <Push size={s} turned={s.turned} mm={shift(s.page).page} u={Math.min(s.w, s.h, Math.min(sheet.w, sheet.h) * 0.45) / 100} {...ghost} />}
               </>
             ) : (
               <>
@@ -43,31 +41,32 @@ export function SheetDrawing({ side, sheet, doc, shift, label, bare, ghost }: { 
 }
 
 /**
- * How the paper's thickness moves a page's pictures. The solid outline is where they are printed;
- * the dashed one is where they would have been, with the distance drawn `times` larger than it is.
+ * How far a page's picture is pushed, and which way: a band as wide as the move, `times` larger than it is, along
+ * the edge the picture moves away from, with an arrow and the distance.
  */
-function Ghost({ size, turned, mm, times, inset }: { size: Size; turned: boolean; mm: number; times: number; inset: number }) {
-  const u = Math.min(size.w, size.h) / 100;
-  const box = { y: inset, width: size.w - 2 * inset, height: size.h - 2 * inset };
-  const move = mm * times;
-  const [cx, cy] = [size.w / 2, size.h / 2];
-  const from = cx - move + mm;
-  const to = cx + mm;
-  const head = Math.sign(mm) * Math.min(Math.abs(move), 3.5 * u);
+function Push({ size, u, turned, mm, times }: { size: Size; u: number; turned: boolean; mm: number; times: number }) {
+  const still = Math.abs(mm) < 0.005;
+  const way = Math.sign(mm);
+  const wide = Math.abs(mm) * times;
+  const [x, y] = [way > 0 ? 0 : size.w - wide, size.h / 2];
+  const from = way > 0 ? wide : size.w - wide;
+  const tip = from + way * 20 * u;
+  const arrow = `M${from} ${y}H${tip}m${-way * 6 * u} ${-6 * u}l${way * 6 * u} ${6 * u}l${-way * 6 * u} ${6 * u}`;
+  // The number stands beside the arrow, upright on the sheet.
+  const at = still ? size.w / 2 : tip + way * 21 * u;
   return (
-    <g className="ghost" strokeWidth={u * 0.9}>
-      {Math.abs(mm) >= 0.005 && (
+    <g className="push">
+      {!still && (
         <>
-          <rect className="ghost-before" x={inset + mm - move} {...box} strokeDasharray={`${3 * u} ${2 * u}`} />
-          <rect className="ghost-after" x={inset + mm} {...box} />
-          <path className="ghost-halo" strokeWidth={u * 3.2} d={`M${from} ${cy}H${to}m${-head} ${-3 * u}l${head} ${3 * u}l${-head} ${3 * u}`} />
-          <path className="ghost-arrow" strokeWidth={u * 1.4} d={`M${from} ${cy}H${to}m${-head} ${-3 * u}l${head} ${3 * u}l${-head} ${3 * u}`} />
+          <rect className="push-band" x={x} width={wide} height={size.h} />
+          <path className="push-halo" strokeWidth={6 * u} d={arrow} />
+          <path className="push-arrow" strokeWidth={2.6 * u} d={arrow} />
         </>
       )}
-      <g transform={`translate(${cx} ${cy + 13 * u})${turned ? ' rotate(180)' : ''}`}>
-        <rect className="ghost-tag" x={-15 * u} y={-5.5 * u} width={30 * u} height={11 * u} rx={2 * u} />
-        <text textAnchor="middle" dominantBaseline="central" fontSize={7 * u}>
-          {Math.abs(mm).toFixed(2)} mm
+      <g transform={`translate(${at} ${y})${turned ? ' rotate(180)' : ''}`}>
+        <rect className="push-tag" x={-17 * u} y={-7 * u} width={34 * u} height={14 * u} rx={7 * u} />
+        <text textAnchor="middle" dominantBaseline="central" fontSize={8 * u}>
+          {still ? 'stays' : `${Math.abs(mm).toFixed(2)} mm`}
         </text>
       </g>
     </g>
