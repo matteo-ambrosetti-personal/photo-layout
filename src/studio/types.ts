@@ -118,7 +118,7 @@ export interface PhotoFrame {
   ink: string;
 }
 
-export type Pen = 'highlighter' | 'marker' | 'comic' | 'zigzag' | 'dots';
+export type Pen = 'highlighter' | 'marker' | 'comic' | 'dots' | 'zigzag' | 'coil' | 'stitches' | 'zip' | 'tear' | 'vine' | 'ants' | 'heartbeat' | 'stave' | 'negative';
 
 /** A line drawn by hand. Points are parts of the page's width and height. */
 export interface Mark {
@@ -129,6 +129,8 @@ export interface Mark {
   color: string;
   /** Percent of the page's short side, or points for words. */
   size: number;
+  /** 1 covers what is underneath. Without it, the pen's own. */
+  opacity?: number;
   points: [number, number][];
   text?: string;
 }

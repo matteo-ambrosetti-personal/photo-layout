@@ -5,7 +5,8 @@ import { COVER_STYLES } from '../../src/studio/coverArt';
 import { COUNTS, framesIn, gapsIn, hasGaps, LAYOUTS, placesIn } from '../../src/studio/layouts';
 import { pageArt } from '../../src/studio/pageArt';
 import { creepOf } from '../../src/studio/thickness';
-import type { BookDoc, Design, Mark, PageContent, PhotoInfo, PrintSide, Slot } from '../../src/studio/types';
+import { PEN_START } from '../../src/studio/pens';
+import type { BookDoc, Design, Mark, PageContent, Pen, PhotoInfo, PrintSide, Slot } from '../../src/studio/types';
 import { anyFolding, mid, sheetCells, type Face } from './foldsim';
 
 const design = (id: string): Design => photobook.designs.find((d) => d.id === id)!;
@@ -505,14 +506,26 @@ describe('special tools', () => {
   const line = (over: Partial<Mark> = {}): Mark => ({ kind: 'mark', id: 'm', pen: 'marker', color: '#ff3ea5', size: 5, points: [[0.1, 0.5], [0.5, 0.5], [0.9, 0.5]], ...over });
 
   it('draws every pen inside the width it was given', () => {
-    for (const pen of ['highlighter', 'marker', 'comic', 'zigzag', 'dots'] as const) {
+    for (const pen of Object.keys(PEN_START) as Pen[]) {
       const { paths } = pageArt(withExtras([line({ pen })]), 2, page, measurer);
       expect(paths.length, pen).toBeGreaterThan(0);
       expect(paths.every((p) => !p.d.includes('NaN')), pen).toBe(true);
-      expect(paths.some((p) => p.multiply), pen).toBe(pen === 'highlighter');
+      expect(paths.flatMap((p) => p.over ?? []).every((p) => !p.d.includes('NaN')), pen).toBe(true);
+      expect(paths.map((p) => p.blend).filter(Boolean), pen).toEqual(pen === 'highlighter' ? ['multiply'] : pen === 'negative' ? ['difference'] : []);
       // The first touch, before the hand moves.
       expect(() => pageArt(withExtras([line({ pen, points: [[0.5, 0.5]] })]), 2, page, measurer), pen).not.toThrow();
     }
+  });
+
+  it('lets the photo show through a highlighter, and through any pen on request', () => {
+    const [ink, stain] = pageArt(withExtras([line({ pen: 'highlighter' })]), 2, page, measurer).paths;
+    expect(ink.opacity).toBeLessThan(0.3);
+    expect(stain).toMatchObject({ blend: 'multiply' });
+    // A pen made of several shapes fades as one, so its black edge does not show through its colour.
+    const comic = pageArt(withExtras([line({ pen: 'comic', opacity: 0.3 })]), 2, page, measurer).paths;
+    expect(comic).toHaveLength(1);
+    expect(comic[0].opacity).toBe(0.3);
+    expect(comic[0].over?.every((p) => p.opacity === undefined)).toBe(true);
   });
 
   it('brings colours back only in a photo that has none', () => {

@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type CSSPr
 import { contentOf, inPair, isCover, ownerOf, partnerOf } from '../book';
 import { extraAt, extraBox, extrasArt, thin } from '../extras';
 import { frameAt, pageArt } from '../pageArt';
+import { smooth } from '../pens';
 import type { Brushes, Tool } from '../store';
 import type { Extra, Mark } from '../types';
 import { measurer, usePlan, useStudio, useStudioState } from './context';
@@ -55,8 +56,8 @@ export function SingleView() {
 }
 
 /** The line a tool draws, but for where it goes. */
-const brush = (tool: Tool | null, b: Brushes): Pick<Mark, 'pen' | 'color' | 'size' | 'text'> =>
-  tool === 'words' ? { pen: 'words', color: b.wordsColor, size: b.wordsPt, text: b.words.trim() || 'Look closer' } : tool === 'colour' ? { pen: 'colour', color: '#ffffff', size: b.reveal } : { pen: b.pen, color: b.color, size: b.size };
+const brush = (tool: Tool | null, b: Brushes): Pick<Mark, 'pen' | 'color' | 'size' | 'opacity' | 'text'> =>
+  tool === 'words' ? { pen: 'words', color: b.wordsColor, size: b.wordsPt, text: b.words.trim() || 'Look closer' } : tool === 'colour' ? { pen: 'colour', color: '#ffffff', size: b.reveal } : { pen: b.pen, color: b.color, size: b.size, opacity: b.opacity };
 
 /** Width of the paper seen under the magnifier: with its size in the styles, about eight times life size. */
 const LOUPE_MM = 7;
@@ -68,7 +69,7 @@ function PageStage({ page }: { page: number }) {
   const id = useId();
   const [line, setLine] = useState<[number, number][] | null>(null);
   const [loupe, setLoupe] = useState<{ x: number; y: number; mmX: number; mmY: number } | null>(null);
-  const item = useRef<{ page: number; id: string; dx: number; dy: number } | null>(null);
+  const item = useRef<{ page: number; id: string; dx: number; dy: number } | { page: number; id: string; x: number; y: number; points: Mark['points'] } | null>(null);
   const rubbing = useRef(false);
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; frame: number } | null>(null);
   const size = page === 0 ? plan.sheet : plan.page;
@@ -139,12 +140,13 @@ function PageStage({ page }: { page: number }) {
       return rub(x, y);
     }
     const hit = find(x, y, 'items');
-    if (hit && hit.e.kind !== 'mark') {
+    if (hit) {
       if (hit.page !== page) studio.select(hit.page);
       studio.take(null);
       studio.pickExtra(hit.e.id);
       e.currentTarget.setPointerCapture(e.pointerId);
-      item.current = { page: hit.page, id: hit.e.id, dx: hit.e.x * size.w + hit.off - x, dy: hit.e.y * size.h - y };
+      if (hit.e.kind === 'mark') item.current = { page: hit.page, id: hit.e.id, x, y, points: hit.e.points };
+      else item.current = { page: hit.page, id: hit.e.id, dx: hit.e.x * size.w + hit.off - x, dy: hit.e.y * size.h - y };
       return;
     }
     if (tool === 'tiny' || tool === 'secret') return place(x, y);
@@ -171,7 +173,14 @@ function PageStage({ page }: { page: number }) {
     }
     if (item.current) {
       const { x, y } = point(e);
-      const { page: p, id: which, dx, dy } = item.current;
+      const held = item.current;
+      if ('points' in held) {
+        const [mx, my] = [(x - held.x) / size.w, (y - held.y) / size.h];
+        // A click with a shaky hand picks the line and leaves it where it is.
+        if (Math.hypot(mx, my) > 0.01) studio.setExtra(held.page, held.id, { points: held.points.map(([a, b]) => [a + mx, b + my]) }, 'extra-move');
+        return;
+      }
+      const { page: p, id: which, dx, dy } = held;
       const own = (p === right ? size.w : 0) - (page === right ? size.w : 0);
       const inside = (v: number) => Math.min(0.99, Math.max(0.01, v));
       return studio.setExtra(p, which, { x: inside((x + dx - (across ? own : 0)) / size.w), y: inside((y + dy) / size.h) }, 'extra-move');
@@ -227,6 +236,8 @@ function PageStage({ page }: { page: number }) {
         {chosen && <rect className="chosen-place" x={chosen.x} y={chosen.y} width={chosen.w} height={chosen.h} strokeWidth={size.h / 200} />}
         {shown.map(({ p }) => (
           <g key={p} transform={across && p === right ? `translate(${size.w} 0)` : undefined}>
+            {!film &&
+              contentOf(doc, p).extras.map((e) => e.id === extra && e.kind === 'mark' && <path key={e.id} className="picked-line" d={smooth(e.points.map(([x, y]) => [x * size.w, y * size.h]))} strokeWidth={size.h / 250} />)}
             {!film &&
               contentOf(doc, p).extras.map((e) => {
                 const b = extraBox(e, size, measurer());

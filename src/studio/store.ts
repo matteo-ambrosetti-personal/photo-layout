@@ -3,6 +3,7 @@ import { contentOf, designOf, emptyFrame, fillEmpty, fitPages, hasWords, isCover
 import { exportBook, saveFile, type Output } from './export';
 import { hasGaps } from './layouts';
 import { Library, photoKey, type Project } from './photos';
+import { PEN_START } from './pens';
 import type { BookDoc, BookKind, Extra, PageContent, Pen, PhotoFrame } from './types';
 
 export type View = 'pages' | 'single' | 'sheets' | 'book';
@@ -15,6 +16,8 @@ export type Tool = 'pen' | 'colour' | 'words' | 'tiny' | 'secret' | 'erase' | 'l
 /** How the drawing tools are set. Kept between pages, not with the book. */
 export interface Brushes {
   pen: Pen;
+  /** How much the pen covers, from 0 to 1. */
+  opacity: number;
   color: string;
   /** Widths, in percent of the page's short side. */
   size: number;
@@ -99,7 +102,7 @@ export const projectName = (p: Pick<Project, 'name' | 'doc'>, noun: string) => p
 
 export function createStudio(kind: BookKind): Studio {
   const lib = new Library(kind);
-  const store = createStore<StudioState>(() => ({ ready: false, project: { id: crypto.randomUUID(), name: '' }, doc: newDoc(kind), past: [], future: [], selected: null, frame: 0, view: 'pages', tool: null, extra: null, brushes: { pen: 'highlighter', color: '#fff200', size: 7, reveal: 14, words: '', wordsPt: 2, wordsColor: '#111111' }, film: false, showShift: false, busy: null, notice: null }));
+  const store = createStore<StudioState>(() => ({ ready: false, project: { id: crypto.randomUUID(), name: '' }, doc: newDoc(kind), past: [], future: [], selected: null, frame: 0, view: 'pages', tool: null, extra: null, brushes: { pen: 'highlighter', color: '#fff200', ...PEN_START.highlighter, reveal: 14, words: '', wordsPt: 2, wordsColor: '#111111' }, film: false, showShift: false, busy: null, notice: null }));
   const { getState: get, setState: set } = store;
   let lastGroup: string | undefined;
   const hasPoster = (d: BookDoc) => d.poster && designOf(kind, d).posterBack;

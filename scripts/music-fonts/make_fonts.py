@@ -4,7 +4,17 @@
   pip install fonttools brotli shapely numpy
   python scripts/music-fonts/make_fonts.py [name ...]
 
-Every font starts from the same centre lines (skeletons.py) and has its own pen, proportions and tricks.
+No font here is a style of lettering. Each has a rule taken from its music, and the letters are what
+the rule makes of the same centre lines (skeletons.py):
+
+  Pop     fizz: letters filled with bubbles that rise and escape
+  Jazz    a quartet: every stroke is played by another instrument, and a letter that returns is played anew
+  Blues   twelve strings run through the whole line, and bend and swell where a letter is
+  Indie   tape that runs from reel to reel
+  Rock    strummed with plectrums
+  Metal   iron filings around a magnet in the shape of the letter
+  Disco   every letter is on a mirror ball, turned a little further
+  Techno  one endless pulse, out of phase inside the letters
 """
 import math
 import random
@@ -14,8 +24,8 @@ from pathlib import Path
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
-from shapely import affinity
-from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
+from shapely import affinity, contains_xy, distance, points, prepare
+from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, Polygon, box
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
@@ -24,38 +34,11 @@ import skeletons as sk
 UPM = 2000
 S = UPM / 1000
 OUT = Path(__file__).resolve().parents[2] / 'src/studio/music-fonts'
+SMALL = 'abcdefghijklmnopqrstuvwxyz\u00e6\u00f8'
 
 
-# ---- pens -------------------------------------------------------------------------------------
-
-def rounded(pts, w):
-    return LineString(pts).buffer(w / 2, quad_segs=12)
-
-
-def sharp(pts, w, limit=3.0, cap='flat'):
-    return LineString(pts).buffer(w / 2, join_style='mitre', mitre_limit=limit, cap_style=cap)
-
-
-def nib(pts, shape):
-    """Drags a flat pen along a line. `shape(i)` gives its corners at each point."""
-    if len(pts) < 2:
-        pts = pts * 2
-    out = []
-    for i in range(len(pts) - 1):
-        a = [(pts[i][0] + x, pts[i][1] + y) for x, y in shape(i)]
-        b = [(pts[i + 1][0] + x, pts[i + 1][1] + y) for x, y in shape(i + 1)]
-        out.append(MultiPoint(a + b).convex_hull)
-    return unary_union(out)
-
-
-def rect(w, h):
-    return [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)]
-
-
-def dense(pts, step):
-    line = LineString(pts)
-    n = max(2, round(line.length / step))
-    return [line.interpolate(i / n, normalized=True).coords[0] for i in range(n + 1)]
+def polygons(shape):
+    return [g for g in getattr(shape, 'geoms', [shape]) if g.geom_type == 'Polygon' and not g.is_empty]
 
 
 def ends(pts):
@@ -68,411 +51,482 @@ def ends(pts):
     return [(pts[0], way(pts[1], pts[0])), (pts[-1], way(pts[-2], pts[-1]))]
 
 
-# ---- the fonts --------------------------------------------------------------------------------
+class Path_:
+    """A stroke by distance: where it is and which way it runs."""
 
-class Font:
-    steps, power = 14, 1.0
-    weight = 80.0
-    width = 1.0  # of the letters, before the pen
-    side = 45.0  # space on each side
-    space = 260
-    small = None  # small letters are small capitals of this size
-    accent_gap = 60
-    snug = True  # spaced by the ink, not by the centre lines
+    def __init__(self, pts):
+        self.line = LineString(pts)
+        self.length = self.line.length
 
-    def __init__(self):
-        self.rng = random.Random(self.name)
-        sk.ARC.update(steps=self.steps, power=self.power)
-        self.letters = sk.letters()
-        self.accents = sk.accents()
-        if self.weight > 110:
-            # A thick pen hides a short tail.
-            self.letters['Q'] = (520, [self.letters['Q'][1][0], sk.line(300, 170, 540, -140)])
+    def at(self, s):
+        p = self.line.interpolate(s)
+        a, b = self.line.interpolate(max(0, s - 6)), self.line.interpolate(min(self.length, s + 6))
+        return p.x, p.y, math.atan2(b.y - a.y, b.x - a.x)
 
-    # Fits the pen between the baseline and the top of the capitals.
-    def at(self, p, k=1.0):
-        w = self.weight
-        return (p[0] * self.width * k + w / 2, w / 2 + p[1] * (700 * k - w) / 700)
-
-    def stroke(self, pts, ch):
-        raise NotImplementedError
-
-    def dot(self, x, y, ch):
-        return Point(x, y).buffer(self.weight * 0.62, quad_segs=12)
-
-    def finish(self, shape, ch):
-        return shape
-
-    def draw(self, ch, strokes, k=1.0):
-        parts = []
-        for s in strokes:
-            if s[0] == sk.DOT:
-                parts.append(self.dot(*self.at(s[1:], k), ch))
-            else:
-                parts.append(self.stroke([self.at(p, k) for p in s], ch))
+    def ribbon(self, width, off=lambda k: 0, step=9):
+        """A band whose width, and distance from the line, change along the way (k from 0 to 1)."""
+        n = max(2, round(self.length / step))
+        parts, last = [], None
+        for i in range(n + 1):
+            k = i / n
+            x, y, a = self.at(self.length * k)
+            o, r = off(k), max(1.0, width(k) / 2)
+            dot = Point(x - math.sin(a) * o, y + math.cos(a) * o).buffer(r, quad_segs=6)
+            if last is not None:
+                parts.append(unary_union([last, dot]).convex_hull)
+            last = dot
         return unary_union(parts)
 
-    def base(self, ch):
-        """A letter without its finish, with its width."""
-        if self.small and ch in 'abcdefghijklmnopqrstuvwxyz\u0131\u0237\u00e6\u00f8':
-            big = {'\u0131': 'I', '\u0237': 'J'}.get(ch, ch.upper())
-            w, strokes = self.letters[big]
-            return self.draw(ch, strokes, self.small), w * self.width * self.small + self.weight
-        w, strokes = self.letters[ch]
-        return self.draw(ch, strokes), w * self.width + self.weight
 
-    def glyph(self, ch):
-        mark = None
-        if ch in sk.ACCENTED:
-            stem, mark = sk.ACCENTED[ch]
-            stem = {'i': '\u0131'}.get(stem, stem)
-        else:
-            stem = ch
-        shape, w = self.base(stem)
-        if mark:
-            thin = self.weight
-            self.weight = min(thin, 120)
-            m = self.draw(ch, self.accents[mark])
-            x0, y0, x1, y1 = m.bounds
-            self.weight = thin
-            sx0, _, sx1, top = shape.bounds
-            m = affinity.translate(m, (sx0 + sx1) / 2 - (x0 + x1) / 2, (top + self.accent_gap - y0) if mark != 'cedilla' else -y1 + 25)
-            shape = unary_union([shape, m])
-        return self.finish(shape, ch), w
+class Font:
+    weight = 90.0  # how far the centre lines keep from the top, the foot and the sides
+    width = 1.0
+    side = 40.0
+    space = 270
+    unicase = False  # small letters are the capitals again
+    kern = True
+    takes = 1  # how many versions of each letter, used in turn
+    accent_gap = 50
 
-    def chars(self):
-        return list(self.letters) + list(sk.ACCENTED)
+    def __init__(self):
+        self.letters = sk.letters()
+        self.accents = sk.accents()
+
+    def at(self, p):
+        w = self.weight
+        return (p[0] * self.width + w / 2, w / 2 + p[1] * (700 - w) / 700)
+
+    def strokes(self, ch):
+        """Lines of points in place, and the dots on their own."""
+        w, all_ = self.letters[ch]
+        return w * self.width + self.weight, [[self.at(p) for p in s] for s in all_ if s[0] != sk.DOT], [self.at(s[1:]) for s in all_ if s[0] == sk.DOT]
+
+    def solid(self, ch, w):
+        """The plain heavy letter, for the fonts that carve it out of something else."""
+        _, lines, dots = self.strokes(ch)
+        r = w / 2
+        parts = [LineString(l).buffer(r, join_style='mitre', mitre_limit=1.6, cap_style='flat') for l in lines]
+        parts += [Point(x, y).buffer(r * 1.1) for x, y in dots]
+        return unary_union(parts)
+
+    def glyph(self, ch, take=0):
+        """The shape and its advance."""
+        w, lines, dots = self.strokes(ch)
+        rng = random.Random(f'{self.name}{ch}{take}')
+        shape = self.draw(ch, lines, dots, rng)
+        x0, _, x1, _ = shape.bounds
+        return affinity.translate(shape, self.side - x0), x1 - x0 + 2 * self.side
+
+    def mark(self, name):
+        lines = [s for s in self.accents[name] if s[0] != sk.DOT]
+        dots = [s[1:] for s in self.accents[name] if s[0] == sk.DOT]
+        return unary_union([LineString(l).buffer(20) for l in lines] + [Point(d).buffer(28) for d in dots])
+
+    def gap(self):
+        return Polygon(), self.space
+
+
+def pack(shape, rng, sizes, gap, tries):
+    """Fills a shape with circles that do not touch: at each height as large as `sizes` allows."""
+    prepare(shape)
+    x0, y0, x1, y1 = shape.bounds
+    edge = shape.boundary
+    spots = []
+    while len(spots) < tries:
+        x, y = rng.uniform(x0, x1), rng.uniform(y0, y1)
+        if contains_xy(shape, x, y):
+            spots.append((x, y))
+    room = distance(points(spots), edge)
+    order = sorted(range(tries), key=lambda i: -min(room[i], sizes((spots[i][1] - y0) / (y1 - y0)) * rng.uniform(0.55, 1)))
+    out = []
+    for i in order:
+        x, y = spots[i]
+        r = min(room[i], sizes((y - y0) / (y1 - y0)))
+        for cx, cy, cr in out:
+            r = min(r, math.hypot(x - cx, y - cy) - cr - gap)
+            if r < 7:
+                break
+        if r >= 7:
+            out.append((x, y, r))
+    return out
 
 
 class Pop(Font):
-    """Balloon letters that bounce, each with a shine."""
+    """Fizz: letters filled with bubbles that rise and escape."""
     name = 'Pop'
-    weight = 176
-    width = 0.92
-    side = 6
-    space = 240
-    accent_gap = 12
+    weight = 150
+    width = 0.98
+    side = 16
 
-    def stroke(self, pts, ch):
-        return rounded(pts, self.weight)
+    def bubble(self, x, y, r, rng):
+        q = max(5, min(16, round(r / 3)))
+        disc = Point(x, y).buffer(r, quad_segs=q)
+        if r > 26:
+            # A shine on the large ones.
+            a = LineString([(x + 0.62 * r * math.cos(t), y + 0.62 * r * math.sin(t)) for t in [2.0 + 0.16 * i for i in range(7)]])
+            return disc.difference(a.buffer(r * 0.11, quad_segs=4))
+        if r > 13 and rng.random() < 0.45:
+            return disc.difference(Point(x, y).buffer(r - 7, quad_segs=q))
+        return disc
 
-    def dot(self, x, y, ch):
-        return Point(x, y).buffer(self.weight * 0.58, quad_segs=12)
-
-    def finish(self, shape, ch):
-        # A hole that has almost closed becomes a small round eye.
-        shape = shape.buffer(14, quad_segs=10).buffer(-14, quad_segs=10)
-        if ch in 'e\u00e8\u00e9\u00ea\u00eb\u00e6':
-            x0, _, x1, _ = shape.bounds
-            shape = shape.difference(affinity.scale(Point(x0 + (x1 - x0) * (0.75 if ch == '\u00e6' else 0.5), 372).buffer(40, quad_segs=12), 1.5, 0.72))
-            shape = shape.difference(LineString([(x0 + (x1 - x0) * (0.8 if ch == '\u00e6' else 0.62), 232), (x1 + 40, 205)]).buffer(17, quad_segs=10))
-        inner = shape.buffer(-34, quad_segs=10)
-        lit = inner.difference(affinity.translate(inner, 20, -24))
-        x0, y0, x1, y1 = shape.bounds
-        lit = lit.intersection(box(x0, y0 + (y1 - y0) * 0.5, x0 + (x1 - x0) * 0.62, y1))
-        shine = [g.buffer(-4).buffer(9) for g in getattr(lit, 'geoms', [lit]) if g.area > 900]
-        if shine:
-            shape = shape.difference(max(shine, key=lambda g: g.area))
+    def draw(self, ch, lines, dots, rng):
+        body = unary_union([LineString(l).buffer(self.weight / 2, quad_segs=8) for l in lines] + [Point(d).buffer(74) for d in dots])
+        found = pack(body, rng, lambda k: 72 - 52 * k ** 1.2, 3, 1500 if body.area > 60000 else 500)
         if ch.isalnum():
-            n = ord(ch) * 7 % 5 - 2
-            shape = affinity.translate(affinity.rotate(shape, n * 2.0, origin=((x0 + x1) / 2, 300)), 0, n * 9)
-        return shape
+            # A few get away from the top.
+            x0, _, x1, y1 = body.bounds
+            for i in range(3):
+                found.append((rng.uniform(x0 + 40, x1 - 20), y1 + 22 + 34 * i + rng.uniform(0, 14), 14 - 3 * i))
+        return unary_union([self.bubble(x, y, r, rng) for x, y, r in found])
+
+    def mark(self, name):
+        rng = random.Random(name)
+        whole = super().mark(name).buffer(10)
+        return unary_union([self.bubble(x, y, r, rng) for x, y, r in pack(whole, rng, lambda k: 30, 3, 200)])
 
 
 class Jazz(Font):
-    """A theatre sign of the thirties: one heavy side, the rest a hairline."""
+    """A quartet: every stroke is played by another instrument, and a letter that returns is played anew."""
     name = 'Jazz'
-    weight = 26
-    heavy = 168
+    weight = 120
     width = 1.02
-    side = 34
-    small = 0.76
-    space = 230
+    side = 26
+    takes = 3
+    kern = False
 
-    def stroke(self, pts, ch):
-        pts = dense(pts, 9) if len(pts) > 8 else pts
-        lo = min(p[0] for p in pts)
-        segs = []
-        curved = len(pts) > 8
-        glyph_w = self.current_w
-        n = len(pts)
-        top = 700 * (self.small if ch.islower() else 1)
+    def bass(self, p, rng):
+        flip = rng.random() < 0.5
+        return p.ribbon(lambda k: 14 + 150 * ((1 - k) if flip else k) ** 1.3)
 
-        def f(i):
-            a, b = pts[max(0, i - 1)], pts[min(n - 1, i + 1)]
-            d = math.dist(a, b) or 1
-            up = abs(b[1] - a[1]) / d
-            back = (b[0] - a[0]) * (b[1] - a[1]) < 0
-            left = pts[i][0] < glyph_w * 0.42
-            if ch in 'Ss':
-                # Only the spine, swelling in the middle.
-                return (2 * up * math.sqrt(max(0, 1 - up * up))) ** 1.3 * max(0, 1 - (abs(pts[i][1] / top - 0.5) / 0.32) ** 4) if back else 0
-            if ch in '235?Jj':
-                return up ** 2.2 if pts[i][0] > glyph_w * 0.55 else 0
-            return up ** 2.2 if left else 0
-        if curved:
-            w = [f(i) for i in range(n)]
-            return nib(pts, lambda i: rect(self.weight + (self.heavy - self.weight) * w[i], self.weight))
-        out = []
-        for a, b in zip(pts, pts[1:]):
-            d = math.dist(a, b)
-            upright = abs(b[1] - a[1]) / d > 0.6
-            back = (b[0] - a[0]) * (b[1] - a[1]) < 0
-            vertical = abs(b[0] - a[0]) < 2
-            fat = upright and ((vertical and ((a[0] < glyph_w * 0.3 and ch not in 'NnMm') or ch in 'TtYyIi1!4Jj\u0131\u0237')) or (not vertical and (back or ch in 'Zz7')))
-            wd = self.heavy if fat else self.weight
-            tall = self.weight if not upright or fat else self.weight
-            out.append(nib([a, b], lambda i: rect(wd, tall)))
+    def sax(self, p, rng):
+        waves = max(1, round(p.length / 260))
+        return p.ribbon(lambda k: 24 + 92 * math.sin(math.pi * waves * k) ** 2, lambda k: 14 * math.sin(2 * math.pi * waves * k))
+
+    def piano(self, p, rng):
+        n = max(3, round(p.length / 44))
+        keys = []
+        for i in range(n):
+            x, y, a = p.at(p.length * (i + 0.5) / n)
+            short = i % 7 in (1, 3, 5)
+            key = box(-p.length / n / 2 + 6, -58, p.length / n / 2 - 6, 58 if not short else 4)
+            keys.append(affinity.translate(affinity.rotate(key, math.degrees(a), origin=(0, 0)), x, y))
+        return unary_union(keys)
+
+    def brushes(self, p, rng):
+        fan = rng.choice([1, -1])
+        return unary_union([p.ribbon(lambda k: 9, lambda k, o=o: o * (10 + 24 * (k if fan > 0 else 1 - k))) for o in (-2, -1, 0, 1, 2)])
+
+    def draw(self, ch, lines, dots, rng):
+        if not ch.isalnum():
+            return unary_union([Path_(l).ribbon(lambda k: 30 + 30 * k) for l in lines] + [Point(d).buffer(52) for d in dots])
+        # The same players, but another one takes the lead each time.
+        lead = int(rng.random() * 4)
+        band = [self.bass, self.sax, self.piano, self.brushes]
+        # The rounds come as one long line: two players share it.
+        parts = []
+        for l in lines:
+            p = Path_(l)
+            if len(l) > 12 and p.length > 900:
+                cut = p.length * rng.uniform(0.42, 0.58)
+                n = 60
+                spots = [p.line.interpolate(p.length * i / n).coords[0] for i in range(n + 1)]
+                k = round(n * cut / p.length)
+                parts += [spots[: k + 1], spots[k:]]
+            elif len(l) in (3, 4, 5) and p.length > 700:
+                parts += [[a, b] for a, b in zip(l, l[1:])]
+            else:
+                parts.append(l)
+        out = [band[(lead + i) % 4](Path_(l), rng) for i, l in enumerate(parts)]
+        out += [Point(d).buffer(rng.choice([40, 58]), quad_segs=12) for d in dots]
         return unary_union(out)
 
-    def base(self, ch):
-        big = ch.upper() if ch.isalpha() and ch not in '\u0131\u0237\u00df' else {'\u0131': 'I', '\u0237': 'J'}.get(ch, ch)
-        k = self.small if ch != big else 1
-        self.current_w = self.letters[big][0] * self.width * k + self.weight
-        shape, w = super().base(ch)
-        x0, _, x1, _ = shape.bounds
-        return affinity.translate(shape, -x0), x1 - x0
+    def glyph(self, ch, take=0):
+        shape, w = super().glyph(ch, take)
+        # The leads differ from take to take, whatever the dice say.
+        return shape, w
 
-    def dot(self, x, y, ch):
-        # A lozenge.
-        r = 62
-        return Polygon([(x - r, y + r * 0.7), (x, y + 2 * r * 0.85), (x + r, y + r * 0.7), (x, y - r * 0.45)])
+
+def swell(solid, near, reach):
+    """1 well inside a shape, 0 outside, with a slope between."""
+    prepare(solid)
+    edge = solid.boundary
+
+    def level(xy):
+        away = distance(points(xy), edge)
+        out = []
+        for (x, y), d in zip(xy, away):
+            v = min(1.0, max(0.0, ((d if contains_xy(solid, x, y) else -d) + near) / reach))
+            out.append(v * v * (3 - 2 * v))
+        return out
+    return level
 
 
 class Blues(Font):
-    """Worn wood type with square feet, from a concert bill printed once too often."""
+    """Twelve strings run through the whole line, and bend and swell where a letter is."""
     name = 'Blues'
-    steps = 10
-    power = 0.72
-    weight = 104
-    width = 0.7
-    side = 17
-    small = 0.8
-    space = 230
+    weight = 128
+    width = 0.96
+    side = 44
+    unicase = True
+    kern = False
+    strings = 12
 
-    def stroke(self, pts, ch):
-        return nib(pts, lambda i: rect(self.weight * 1.22, self.weight * 0.84))
+    def lines(self, solid, advance):
+        level = swell(solid, 10, 30) if solid is not None else None
+        # The note is bent up in the middle of each letter, the thin strings at the top the furthest.
+        bend = lambda x, y: (12 + 62 * (y / 700) ** 1.6) * math.sin(math.pi * min(1, max(0, x / advance))) ** 2
+        pitch = 700 / self.strings
+        out = []
+        n = max(4, round(advance / 7))
+        for i in range(self.strings):
+            y = (i + 0.5) * pitch
+            xs = [-1 + (advance + 2) * j / n for j in range(n + 1)]
+            v = level([(x, y) for x in xs]) if level else [0] * (n + 1)
+            mid = [y - 20 + (bend(xs[j], y) if solid is not None else 0) for j in range(n + 1)]
+            half = [3.2 + 19.5 * v[j] for j in range(n + 1)]
+            out.append(Polygon([(x, m + h) for x, m, h in zip(xs, mid, half)] + [(x, m - h) for x, m, h in reversed(list(zip(xs, mid, half)))]).buffer(0))
+        return unary_union(out)
 
-    def dot(self, x, y, ch):
-        r = self.weight * 0.72
-        return box(x - r, y - r * 0.72, x + r, y + r * 1.2)
+    def glyph(self, ch, take=0):
+        w, _, _ = self.strokes(ch)
+        advance = w + 2 * self.side
+        return self.lines(affinity.translate(self.solid(ch, self.weight), self.side), advance), advance
 
-    def draw(self, ch, strokes, k=1.0):
-        shape = super().draw(ch, strokes, k)
-        feet = []
-        if ch.isalnum() and ch not in '\u00df':
-            top = 700 * k
-            for s in strokes:
-                if s[0] == sk.DOT:
-                    continue
-                for (x, y), (dx, dy) in ends([self.at(p, k) for p in s]):
-                    if abs(dy) > 0.55 and (y < 70 or y > top - 70 or (ch in 'pq' and y < 0)):
-                        base = 0 if dy < 0 else top - 62
-                        feet.append(box(x - self.weight * 1.12, base, x + self.weight * 1.12, base + 62))
-                    elif abs(dx) > 0.8 and (y < 70 or y > top - 70) and ch.upper() in 'EFLTZ27':
-                        h = 150 * k
-                        feet.append(box(x - 30, 0 if y < 70 else top - h, x + 34, h if y < 70 else top))
-        return unary_union([shape, *feet])
-
-    def finish(self, shape, ch):
-        rng = random.Random(f'blues{ch}')
-        x0, y0, x1, y1 = shape.bounds
-        shape = shape.buffer(-5).buffer(7, quad_segs=3)
-        worn = []
-        for _ in range(int((x1 - x0) * (y1 - y0) / 5200)):
-            x, y, r = rng.uniform(x0, x1), rng.uniform(y0, y1), rng.choice([3, 4, 5, 6, 8, 11])
-            n = rng.randint(5, 7)
-            worn.append(Polygon([(x + r * rng.uniform(0.5, 1.5) * math.cos(6.283 * i / n), y + r * rng.uniform(0.4, 1.2) * math.sin(6.283 * i / n)) for i in range(n)]).buffer(0))
-        # The grain of the wood.
-        for _ in range(3):
-            y, x = rng.uniform(y0 + 40, y1 - 40), rng.uniform(x0, x1 - 60)
-            worn.append(LineString([(x, y), (x + 50, y + 3), (x + rng.uniform(80, 200), y - 2)]).buffer(2.6, quad_segs=2))
-        return shape.difference(unary_union(worn))
+    def gap(self):
+        return self.lines(None, 300), 300
 
 
 class Indie(Font):
-    """Tall, thin and unsure, gone over twice with a fine pen."""
+    """Tape that runs from reel to reel."""
     name = 'Indie'
-    weight = 24
-    width = 0.7
-    side = 42
-    space = 210
-    accent_gap = 45
+    weight = 110
+    width = 0.94
+    side = 22
+    space = 260
 
-    def stroke(self, pts, ch):
-        out = []
-        for turn in range(2):
-            rng = random.Random(f'indie{ch}{turn}{pts[0]}{pts[-1]}')
-            p = dense(pts, 24)
-            a, b, c, d = (rng.uniform(0, 6.28) for _ in range(4))
-            ox, oy = rng.uniform(-9, 9), rng.uniform(-8, 8)
-            amp = rng.uniform(5, 9)
-            wob = [(x + ox + amp * math.sin(i / 7 + a) + 2.5 * math.sin(i / 2.3 + b), y + oy + amp * 0.8 * math.sin(i / 6 + c) + 2.5 * math.sin(i / 2.7 + d)) for i, (x, y) in enumerate(p)]
-            # The pen overshoots a little where it lifts.
-            for (x, y), (dx, dy) in ends(wob)[:2]:
-                over = rng.uniform(0, 26)
-                (wob.insert(0, (x + dx * over, y + dy * over)) if (x, y) == wob[0] else wob.append((x + dx * over, y + dy * over)))
-            w = self.weight * (1 if turn == 0 else 0.62)
-            circle = lambda r: [(r * math.cos(6.283 * j / 10), r * math.sin(6.283 * j / 10)) for j in range(10)]
-            out.append(nib(wob, lambda i: circle(w / 2 * (1 + 0.22 * math.sin(i / 5 + a)))))
-        return unary_union(out)
+    def reel(self, x, y, r, rng):
+        hub = r * 0.52
+        turn = rng.uniform(0, 60)
+        teeth = [affinity.rotate(box(x - 3.4, y + hub * 0.45, x + 3.4, y + hub + 3), 60 * i + turn, origin=(x, y)) for i in range(6)]
+        ring = Point(x, y).buffer(r, quad_segs=14).difference(Point(x, y).buffer(hub, quad_segs=12))
+        parts = [ring, *teeth]
+        # What is wound on the reel shows as grooves.
+        if r > 48:
+            parts[0] = ring.difference(Point(x, y).buffer(r * 0.8, quad_segs=14).difference(Point(x, y).buffer(r * 0.8 - 5, quad_segs=14)))
+        return unary_union(parts), Point(x, y).buffer(r + 8, quad_segs=14)
 
-    def dot(self, x, y, ch):
-        return self.stroke([(x - 11, y - 6), (x + 8, y + 12), (x + 12, y - 8), (x - 8, y + 2)], ch).buffer(4)
+    def draw(self, ch, lines, dots, rng):
+        tape, reels, clear = [], [], []
+        for l in lines:
+            p = Path_(l)
+            phase = rng.uniform(0, 6)
+            slack = 5 if p.length > 200 else 0
+            tape.append(p.ribbon(lambda k: 31, lambda k: slack * math.sin(phase + k * p.length / 60)))
+            open_ = ends(l) if ch.isalnum() or p.length > 300 else []
+            full = rng.random() < 0.5
+            for i, ((x, y), _) in enumerate(open_):
+                if any(math.dist((x, y), c) < 60 for c in clear):
+                    continue
+                r = 68 if (i == 0) == full else 47
+                clear.append((x, y))
+                reels.append(self.reel(x, y, r, rng))
+            if not open_ and ch.isalnum():
+                x, y, _ = p.at(p.length * rng.uniform(0.3, 0.45))
+                clear.append((x, y))
+                reels.append(self.reel(x, y, 58, rng))
+        for x, y in dots:
+            reels.append(self.reel(x, y, 52, rng))
+        line = unary_union(tape) if tape else Polygon()
+        if reels:
+            line = line.difference(unary_union([c for _, c in reels]))
+        return unary_union([line, *[r for r, _ in reels]])
 
 
 class Rock(Font):
-    """Blocks at full tilt, with a crack through them."""
+    """Strummed with plectrums."""
     name = 'Rock'
-    steps = 2
-    power = 0.62
-    weight = 158
-    width = 0.84
-    side = 16
-    snug = False
-    small = 0.8
-    space = 230
+    weight = 150
+    width = 1.0
+    side = 14
+    unicase = True
     accent_gap = 24
 
-    def stroke(self, pts, ch):
-        return sharp(pts, self.weight, 1.6)
+    @staticmethod
+    def pick(size):
+        a = [(-0.52, 0.40), (0.52, 0.40), (0.0, -0.62)]
+        body = Polygon([(x * size, y * size) for x, y in a]).buffer(size * 0.2, quad_segs=8)
+        return affinity.scale(body, 0.72, 0.72, origin=(0, 0))
 
-    def draw(self, ch, strokes, k=1.0):
-        shape = super().draw(ch, strokes, k)
-        if ch.isalnum():
-            # Flat top and foot, whatever the corners do.
-            x0, y0, x1, y1 = shape.bounds
-            feet = [box(self.at(e, k)[0] - self.weight / 2, 0, self.at(e, k)[0] + self.weight / 2, 80) for s in strokes if s[0] != sk.DOT for e, d in ends(s) if e[1] == 0 and abs(d[1]) > 0.95]
-            heads = [box(self.at(e, k)[0] - self.weight / 2, 700 * k - 80, self.at(e, k)[0] + self.weight / 2, 700 * k) for s in strokes if s[0] != sk.DOT for e, d in ends(s) if e[1] == 700 and abs(d[1]) > 0.95]
-            shape = unary_union([shape, *feet, *heads]).intersection(box(x0 - 50, -170 if ch in 'Qq' else 0, x1 + 50, 700 * k))
-        return shape
-
-    def dot(self, x, y, ch):
-        r = self.weight * 0.5
-        return box(x - r, y - r, x + r, y + r)
-
-    def finish(self, shape, ch):
-        if ch.isalnum():
-            x0, y0, x1, y1 = shape.bounds
-            h = min(y1, 700 if not ch.islower() else 560)
-            mid = h * (0.5 + 0.05 * math.sin(ord(ch) * 2.1))
-            n = max(2, round((x1 - x0) / 130))
-            zig = [(x0 - 80, mid - 34)]
+    def draw(self, ch, lines, dots, rng):
+        out = None
+        def lay(x, y, angle, size):
+            nonlocal out
+            p = affinity.translate(affinity.rotate(self.pick(size), angle, origin=(0, 0)), x, y)
+            out = p if out is None else unary_union([out.difference(p.buffer(11, quad_segs=6)), p])
+        for l in lines:
+            p = Path_(l)
+            n = max(1, round(p.length / 80))
             for i in range(n + 1):
-                zig.append((x0 + (x1 - x0) * i / n, mid + (46 if i % 2 else -30)))
-            zig.append((x1 + 80, mid + 34))
-            below = Polygon([*zig, (x1 + 80, -400), (x0 - 80, -400)])
-            low = shape.intersection(below)
-            shape = unary_union([shape.difference(below.buffer(15, join_style='mitre')), affinity.translate(low, -22, 0)])
-        return affinity.skew(shape, xs=13, origin=(0, 0))
+                x, y, a = p.at(p.length * i / n)
+                # Down stroke, up stroke.
+                lay(x, y, math.degrees(a) + 90 + (14 if i % 2 else -14) + rng.uniform(-5, 5), 136 if ch.isalnum() else 116)
+        for x, y in dots:
+            lay(x, y, rng.uniform(-20, 20), 130)
+        return out
+
+    def mark(self, name):
+        whole = super().mark(name)
+        x0, y0, x1, y1 = whole.bounds
+        if name == 'dieresis':
+            return unary_union([affinity.translate(self.pick(90), x, 40) for x in (-60, 60)])
+        lean = {'grave': 55, 'acute': -55}.get(name, 0)
+        return affinity.translate(affinity.rotate(self.pick(115), lean, origin=(0, 0)), (x0 + x1) / 2, (y0 + y1) / 2)
 
 
 class Metal(Font):
-    """Black letters filed to points."""
+    """Iron filings around a magnet in the shape of the letter."""
     name = 'Metal'
-    steps = 1
-    weight = 100
-    width = 0.72
-    side = 14
-    small = 0.8
-    space = 210
-    accent_gap = 30
+    weight = 130
+    width = 0.96
+    side = -6
+    unicase = True
 
-    def stroke(self, pts, ch):
-        # A broad pen held at an angle, thin one way and wide the other.
-        a = math.radians(38)
-        w, t = 142, 24
+    @staticmethod
+    def needle(x, y, a, length, w):
         c, s = math.cos(a), math.sin(a)
-        corners = [(x * c - y * s, x * s + y * c) for x, y in rect(w, t)]
-        shape = nib(pts, lambda i: corners)
-        spikes = []
-        for (x, y), (dx, dy) in ends(pts):
-            if not ch.isalnum() and ch not in '!?&':
-                continue
-            reach = 150 if abs(dy) > 0.6 else 135
-            # The stroke runs out into a point, a little to one side.
-            spikes.append(MultiPoint([*((x + u, y + v) for u, v in corners), (x + dx * reach + dy * 30, y + dy * reach - dx * 20)]).convex_hull)
-        # Thorns on the long uprights.
-        for p, q in zip(pts, pts[1:]):
-            if ch.isalpha() and abs(p[0] - q[0]) < 3 and abs(p[1] - q[1]) > 380:
-                x, y = p[0], (p[1] + q[1]) / 2 + 20
-                side = -1 if x < self.current_w * 0.5 else 1
-                spikes.append(Polygon([(x + side * 30, y + 60), (x + side * 112, y + 26), (x + side * 30, y - 34)]))
-        return unary_union([shape, *spikes])
+        return Polygon([(x + c * length / 2, y + s * length / 2), (x - s * w / 2, y + c * w / 2), (x - c * length / 2, y - s * length / 2), (x + s * w / 2, y - c * w / 2)])
 
-    def base(self, ch):
-        big = ch.upper() if ch.isalpha() and ch not in '\u0131\u0237\u00df' else {'\u0131': 'I', '\u0237': 'J'}.get(ch, ch)
-        self.current_w = self.letters[big][0] * self.width * (self.small if ch != big else 1) + self.weight
-        return super().base(ch)
+    def draw(self, ch, lines, dots, rng):
+        # Each stroke is a bar magnet: north at one end, south at the other. A ring has its poles facing.
+        poles = []
+        for l in lines:
+            p = Path_(l)
+            n = max(4, round(p.length / 45))
+            closed = math.dist(l[0], l[-1]) < 1
+            for i in range(n + 1):
+                k = i / n
+                charge = math.cos(2 * math.pi * k) if closed else (1 - 2 * k) ** 3
+                x, y, _ = p.at(p.length * k)
+                poles.append((x, y, charge))
+        for x, y in dots:
+            poles.append((x, y, 1))
 
-    def dot(self, x, y, ch):
-        r = 72
-        y += 10
-        return Polygon([(x - r * 0.8, y), (x, y + r * 1.35), (x + r * 0.8, y), (x, y - r * 1.35)])
+        def field(x, y):
+            fx = fy = 0
+            for px, py, q in poles:
+                d2 = (x - px) ** 2 + (y - py) ** 2 + 260
+                fx += q * (x - px) / d2 ** 1.5
+                fy += q * (y - py) / d2 ** 1.5
+            return math.atan2(fy, fx)
+        out = []
+        for l in lines:
+            p = Path_(l)
+            for i in range(max(5, round(p.length / 5.2))):
+                x, y, a = p.at(rng.uniform(0, p.length))
+                far = i % 5 == 0
+                o = rng.gauss(0, 42 if far else 17)
+                x, y = x - math.sin(a) * o, y + math.cos(a) * o
+                out.append(self.needle(x, y, field(x, y) + rng.gauss(0, 0.12), rng.uniform(50, 84) if far else rng.uniform(80, 130), rng.uniform(8, 11) if far else rng.uniform(13, 21)))
+            # Tufts at the poles.
+            for (x, y), (dx, dy) in ends(l) if ch.isalnum() else []:
+                for i in range(15):
+                    a = math.atan2(dy, dx) + (i - 7) * 0.24 + rng.gauss(0, 0.05)
+                    reach = rng.uniform(84, 132)
+                    out.append(self.needle(x + math.cos(a) * reach * 0.42, y + math.sin(a) * reach * 0.42, a, reach, 13))
+        for x, y in dots:
+            for i in range(20):
+                a = i * math.pi / 10 + rng.gauss(0, 0.07)
+                out.append(self.needle(x + math.cos(a) * 26, y + math.sin(a) * 26, a, rng.uniform(56, 86), 14))
+        return unary_union(out)
 
 
 class Disco(Font):
-    """Three neon tubes side by side."""
+    """Every letter is on a mirror ball, turned a little further."""
     name = 'Disco'
     weight = 150
-    width = 1.0
-    side = 16
-    space = 260
-    accent_gap = 20
+    side = 10
+    space = 240
+    unicase = True
+    kern = False
+    radius = 362
+    accent_gap = 12
 
-    def stroke(self, pts, ch):
-        return LineString(pts)
-
-    def draw(self, ch, strokes, k=1.0):
-        out = None
-        for s in strokes:
-            if s[0] == sk.DOT:
-                part = [Point(self.at(s[1:], k)).buffer(r, quad_segs=14) for r in (66, 44, 22)]
-                tubes, whole = part[0].difference(part[1]).union(part[2]), part[0]
-            else:
-                line = LineString([self.at(p, k) for p in s])
-                cut = lambda r: line.buffer(r, quad_segs=14, cap_style='round')
-                w = self.weight / 2
-                tubes = unary_union([cut(w).difference(cut(w - 21)), cut(w * 0.16)])
-                whole = cut(w + 13)
-            # A later stroke passes over the ones before it.
-            out = tubes if out is None else unary_union([out.difference(whole), tubes])
-        return out
+    def glyph(self, ch, take=0):
+        if not ch.isalnum():
+            solid = self.solid(ch, 104)
+            x0, _, x1, _ = solid.bounds
+            return affinity.translate(solid, 30 - x0), x1 - x0 + 60
+        rng = random.Random(f'disco{ch}')
+        R = self.radius
+        solid = self.solid(ch, self.weight)
+        x0, y0, x1, y1 = solid.bounds
+        # The letter wraps round the front of the ball.
+        wide = min(1.0, max(0.62, (x1 - x0) / 640)) * math.radians(56)
+        high = math.radians(53)
+        def wrap(x, y):
+            lon, lat = ((x - x0) / (x1 - x0) * 2 - 1) * wide if x1 - x0 > 160 else ((x - x0) / (x1 - x0) * 2 - 1) * math.radians(17), ((y - y0) / (y1 - y0) * 2 - 1) * high
+            return R * math.cos(lat) * math.sin(lon), R * math.sin(lat)
+        def bent(ring):
+            line = LineString(ring.coords)
+            n = max(24, round(line.length / 14))
+            return [wrap(*line.interpolate(i / n, normalized=True).coords[0]) for i in range(n)]
+        letter = unary_union([Polygon(bent(g.exterior), [bent(i) for i in g.interiors]).buffer(0) for g in polygons(solid)])
+        rows = 13
+        turn = rng.uniform(0, 1)
+        lit, dim = [], []
+        for r in range(rows):
+            b0, b1 = (math.pi * (r + e) / rows - math.pi / 2 for e in (0.07, 0.93))
+            mid = (b0 + b1) / 2
+            n = max(4, round(2 * math.pi * math.cos(mid) / (math.pi / rows)))
+            for c in range(n):
+                a0, a1 = (2 * math.pi * (c + turn + e) / n - math.pi for e in (0.07, 0.93))
+                if a1 < -math.pi / 2 or a0 > math.pi / 2:
+                    continue
+                a0, a1 = max(a0, -math.pi / 2), min(a1, math.pi / 2)
+                tile = Polygon([(R * math.cos(b) * math.sin(a), R * math.sin(b)) for a, b in ((a0, b0), ((a0 + a1) / 2, b0), (a1, b0), (a1, b1), ((a0 + a1) / 2, b1), (a0, b1))])
+                if tile.area < 60:
+                    continue
+                on = tile.intersection(letter)
+                if on.area > tile.area * 0.1:
+                    lit.append(on)
+                elif not tile.intersects(letter.buffer(10)):
+                    dim.append(affinity.scale(tile, 0.3, 0.3))
+        rim = Point(0, 0).buffer(R + 7, quad_segs=40).difference(Point(0, 0).buffer(R + 1, quad_segs=40))
+        # A flash of light on one side.
+        x, y = R * 0.74, R * 0.72
+        flash = unary_union([Metal.needle(x, y, a, l, 15) for a, l in ((0, 170), (math.pi / 2, 170), (math.pi / 4, 80), (-math.pi / 4, 80))])
+        whole = unary_union([unary_union([*lit, *dim, rim]).difference(flash.buffer(9)), flash])
+        return affinity.translate(whole, R + 7 + self.side, 350), 2 * (R + 7 + self.side)
 
 
 class Techno(Font):
-    """The lights of an equaliser."""
+    """One endless pulse, out of phase inside the letters."""
     name = 'Techno'
-    steps = 12
-    power = 0.12
-    weight = 122
-    width = 0.9
-    side = 26
-    small = 0.76
-    space = 260
-    accent_gap = 40
+    weight = 164
+    width = 1.02
+    pitch = 34
+    unicase = True
+    kern = False
+    accent_gap = 78
 
-    def stroke(self, pts, ch):
-        return sharp(pts, self.weight, 2.0, 'square' if ch.upper() in 'EFLTHZ27-' else 'flat')
+    def pulse(self, solid, advance):
+        t = self.pitch
+        n = round(advance / t)
+        bars = [box(i * t + t * 0.25 - 4.5, -64, i * t + t * 0.25 + 4.5, 764) for i in range(n)]
+        if solid is None:
+            return unary_union(bars)
+        inside = [box(i * t + t * 0.75 - 9.5, -64, i * t + t * 0.75 + 9.5, 764) for i in range(-1, n + 1)]
+        return unary_union([unary_union(bars).difference(solid), unary_union(inside).intersection(solid)])
 
-    def draw(self, ch, strokes, k=1.0):
-        shape = super().draw(ch, strokes, k)
-        if ch.isalnum():
-            x0, _, x1, _ = shape.bounds
-            ends_ = [self.at(e, k) for s in strokes if s[0] != sk.DOT for e, d in ends(s) if e[1] in (0, 700) and abs(d[1]) > 0.95]
-            shape = unary_union([shape, *[box(x - self.weight / 2, 0 if y < 350 * k else y - 5, x + self.weight / 2, y + 5 if y < 350 * k else 700 * k) for x, y in ends_]]).intersection(box(x0, -150 if ch in 'Qq' else 0, x1, 700 * k))
-        return shape
+    def glyph(self, ch, take=0):
+        w, _, _ = self.strokes(ch)
+        advance = math.ceil((w + 52) / self.pitch) * self.pitch
+        solid = self.solid(ch, self.weight)
+        x0, _, x1, _ = solid.bounds
+        return self.pulse(affinity.translate(solid, (advance - x0 - x1) / 2), advance), advance
 
-    def dot(self, x, y, ch):
-        r = self.weight / 2
-        return box(x - r, y - r, x + r, y + r)
-
-    def finish(self, shape, ch):
-        x0, y0, x1, y1 = shape.bounds
-        pitch = 700 / 14
-        bars = [box(x0 - 5, i * pitch + 6, x1 + 5, (i + 1) * pitch - 6) for i in range(math.floor(y0 / pitch), math.ceil(y1 / pitch) + 1)]
-        lit = shape.intersection(unary_union(bars))
-        return unary_union([g for g in getattr(lit, 'geoms', [lit]) if g.area > 500])
+    def gap(self):
+        return self.pulse(None, self.pitch * 9), self.pitch * 9
 
 
 FONTS = [Pop, Jazz, Blues, Indie, Rock, Metal, Disco, Techno]
@@ -480,11 +534,12 @@ FONTS = [Pop, Jazz, Blues, Indie, Rock, Metal, Disco, Techno]
 
 # ---- the font files ---------------------------------------------------------------------------
 
-def outline(shape, tolerance):
+def outline(shape, tolerance=0.8):
     pen = TTGlyphPen(None)
-    shape = affinity.scale(shape, S, S, origin=(0, 0)).simplify(tolerance)
-    for poly in getattr(shape, 'geoms', [shape]):
-        if poly.geom_type != 'Polygon' or poly.area < 60:
+    if not shape.is_empty:
+        shape = affinity.scale(shape, S, S, origin=(0, 0)).simplify(tolerance)
+    for poly in polygons(shape):
+        if poly.area < 60:
             continue
         poly = orient(poly, -1)
         for ring in [poly.exterior, *poly.interiors]:
@@ -512,7 +567,7 @@ def profile(shape, side, lines):
 def kerning(shapes, advances):
     """Moves pairs such as AV and To together until the space between them looks like that of HH."""
     lines = [30 + 40 * i for i in range(17)]
-    letters = [c for c in shapes if c.isalpha() and c not in sk.ACCENTED]
+    letters = [c for c in shapes if c.isalpha()]
     left = {c: profile(shapes[c], 'left', lines) for c in letters}
     right = {c: profile(shapes[c], 'right', lines) for c in letters}
     def gap(a, b):
@@ -527,8 +582,8 @@ def kerning(shapes, advances):
     for a in letters:
         for b in letters:
             g = gap(a, b)
-            if g:
-                k = max(want - g[0], touch * 0.8 - g[1]) if want < g[0] else 0
+            if g and want < g[0]:
+                k = max(want - g[0], touch * 0.8 - g[1])
                 if k < -14:
                     out[a, b] = round(max(k, -130) * S)
     return out
@@ -536,38 +591,70 @@ def kerning(shapes, advances):
 
 def build(font):
     f = font()
-    chars = f.chars()
-    names = {c: f'uni{ord(c):04X}' for c in chars}
-    shapes, glyphs, metrics = {}, {}, {}
+    name = lambda c, take=0: f'uni{ord(c):04X}' + (f'.t{take}' if take else '')
+    chars = [c for c in f.letters if not (f.unicase and c in SMALL + '\u0131\u0237')]
+    cmap = {32: 'space', 160: 'space'}
+    glyphs, metrics, shapes, advances = {}, {}, {}, {}
+
+    def add(n, shape, advance):
+        glyphs[n] = outline(shape)
+        metrics[n] = round(advance * S)
+    empty, room = f.gap()
+    add('.notdef', Polygon(), f.space)
+    add('space', empty, room)
     for c in chars:
-        shape, w = f.glyph(c)
-        if f.snug:
-            x0, _, x1, _ = shape.bounds
-            shape, w = affinity.translate(shape, -x0), x1 - x0
-        shapes[c] = affinity.translate(shape, f.side, 0)
-        advance = w + 2 * f.side
-        glyphs[names[c]] = outline(shapes[c], 0.7)
-        metrics[names[c]] = round(advance * S)
-    advances = {c: metrics[names[c]] / S for c in chars}
-    pairs = kerning(shapes, advances)
-    order = ['.notdef', 'space', 'uni00A0', *names.values()]
-    empty = TTGlyphPen(None).glyph()
-    for n in order[:3]:
-        glyphs[n] = empty
-        metrics[n] = round(f.space * S)
+        cmap[ord(c)] = name(c)
+        for take in range(f.takes):
+            shape, advance = f.glyph(c, take)
+            add(name(c, take), shape, advance)
+            if not take:
+                shapes[c], advances[c] = shape, advance
+    if f.unicase:
+        cmap.update({ord(c): name(c.upper()) for c in SMALL})
+    # Letters with accents are made of two pieces.
+    for m in f.accents:
+        add(f'mark.{m}', f.mark(m), 0)
+    marks = {m: f.mark(m).bounds for m in f.accents}
+    for c, (stem, m) in sk.ACCENTED.items():
+        if f.unicase:
+            stem = stem.upper()
+            if c != c.upper() and len(c.upper()) == 1 and c.upper() in sk.ACCENTED:
+                cmap[ord(c)] = name(c.upper())
+                continue
+        stem = {'i': '\u0131'}.get(stem, stem)
+        x0, _, x1, top = f.solid(stem, f.weight).bounds
+        x0, x1 = (advances[stem] - (x1 - x0)) / 2, (advances[stem] + (x1 - x0)) / 2
+        bx0, by0, bx1, by1 = marks[m]
+        dx = (x0 + x1) / 2 - (bx0 + bx1) / 2
+        dy = top + f.accent_gap - by0 if m != 'cedilla' else -20 - by1
+        pen = TTGlyphPen({name(stem): None, f'mark.{m}': None})
+        pen.addComponent(name(stem), (1, 0, 0, 1, 0, 0))
+        pen.addComponent(f'mark.{m}', (1, 0, 0, 1, round(dx * S), round(dy * S)))
+        glyphs[name(c)] = pen.glyph()
+        metrics[name(c)] = metrics[name(stem)]
+        cmap[ord(c)] = name(c)
+    order = list(glyphs)
     fb = FontBuilder(UPM, isTTF=True)
     fb.setupGlyphOrder(order)
-    fb.setupCharacterMap({32: 'space', 160: 'uni00A0', **{ord(c): n for c, n in names.items()}})
+    fb.setupCharacterMap(cmap)
     fb.setupGlyf(glyphs)
     glyf = fb.font['glyf']
     fb.setupHorizontalMetrics({n: (metrics[n], getattr(glyf[n], 'xMin', 0) if glyf[n].numberOfContours else 0) for n in order})
-    fb.setupHorizontalHeader(ascent=round(930 * S), descent=round(-270 * S))
+    up, down = 980, 270
+    fb.setupHorizontalHeader(ascent=round(up * S), descent=round(-down * S))
     family = f'Music {f.name}'
-    fb.setupNameTable({'familyName': family, 'styleName': 'Regular', 'uniqueFontIdentifier': f'{family} 1.0', 'fullName': family, 'psName': family.replace(' ', ''), 'version': 'Version 1.000', 'description': font.__doc__})
-    fb.setupOS2(sTypoAscender=round(930 * S), sTypoDescender=round(-270 * S), sTypoLineGap=0, usWinAscent=round(980 * S), usWinDescent=round(330 * S), sxHeight=round(480 * S), sCapHeight=round(700 * S), fsType=0)
+    fb.setupNameTable({'familyName': family, 'styleName': 'Regular', 'uniqueFontIdentifier': f'{family} 2.0', 'fullName': family, 'psName': family.replace(' ', ''), 'version': 'Version 2.000', 'description': font.__doc__})
+    fb.setupOS2(sTypoAscender=round(up * S), sTypoDescender=round(-down * S), sTypoLineGap=0, usWinAscent=round(1020 * S), usWinDescent=round(330 * S), sxHeight=round(480 * S), sCapHeight=round(700 * S), fsType=0)
     fb.setupPost()
-    fea = 'feature kern {\n' + ''.join(f'  pos {names[a]} {names[b]} {k};\n' for (a, b), k in pairs.items()) + '} kern;\n'
-    if pairs:
+    fea = ''
+    if f.kern:
+        fea += 'feature kern {\n' + ''.join(f'  pos {name(a)} {name(b)} {k};\n' for (a, b), k in kerning(shapes, advances).items()) + '} kern;\n'
+    if f.takes > 1:
+        # Each letter looks at the one before it, past a space too, and takes the next version.
+        for t in range(f.takes):
+            fea += f'@T{t} = [{" ".join(name(c, t) for c in chars)}];\n'
+        fea += 'feature calt {\n' + ''.join(f"  sub @T{t} @T0' by @T{t + 1};\n  sub @T{t} space @T0' by @T{t + 1};\n" for t in range(f.takes - 1)) + '} calt;\n'
+    if fea:
         addOpenTypeFeaturesFromString(fb.font, fea)
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f'{f.name.lower()}.woff2'
@@ -575,7 +662,7 @@ def build(font):
     fb.font.recalcTimestamp = False
     fb.font.flavor = 'woff2'
     fb.font.save(path)
-    print(f'{f.name}: {len(chars)} letters and signs, {len(pairs)} pairs, {path.stat().st_size // 1024} KB')
+    print(f'{f.name}: {len(order)} glyphs, {path.stat().st_size // 1024} KB')
 
 
 if __name__ == '__main__':

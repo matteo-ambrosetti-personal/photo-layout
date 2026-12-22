@@ -1,11 +1,12 @@
-import { Droplet, Eraser, EyeOff, Highlighter, Search, Sparkles, Trash2, Type, ZoomIn } from 'lucide-react';
+import { Blend, Droplet, Eraser, EyeOff, Highlighter, Search, Sparkles, Trash2, Type, ZoomIn } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { contentOf } from '../book';
-import type { Tool } from '../store';
+import { PEN_START } from '../pens';
+import type { Brushes, Tool } from '../store';
 import type { Extra, Pen, Secret, Tiny } from '../types';
 import { useStudio, useStudioState } from './context';
 import { Block, IconButton, Range, Segments, Swatches } from './controls';
-import { PenComic, PenDots, PenHighlighter, PenMarker, PenZigzag, RedFilm, TinyWords, WordLine } from './glyphs';
+import { PenComic, PenHighlighter, PenMarker, PenNegative, PenSample, RedFilm, TinyWords, WordLine } from './glyphs';
 
 const TOOLS: { id: Tool; label: string; what: string; icon: Parameters<typeof IconButton>[0]['icon'] }[] = [
   { id: 'pen', label: 'Pens', what: 'Draw bright lines over the page', icon: Highlighter },
@@ -17,12 +18,21 @@ const TOOLS: { id: Tool; label: string; what: string; icon: Parameters<typeof Ic
   { id: 'loupe', label: 'Magnifier', what: 'See the page eight times larger under the pointer', icon: Search },
 ];
 
-const PENS: { value: Pen; label: string; icon: () => React.ReactNode }[] = [
+const PENS: { value: Pen; label: string; what?: string; icon: () => React.ReactNode }[] = [
   { value: 'highlighter', label: 'Highlighter', icon: PenHighlighter },
   { value: 'marker', label: 'Marker', icon: PenMarker },
   { value: 'comic', label: 'Comic, with a black edge', icon: PenComic },
-  { value: 'zigzag', label: 'Zigzag', icon: PenZigzag },
-  { value: 'dots', label: 'Dots', icon: PenDots },
+  { value: 'dots', label: 'Dots', icon: () => <PenSample pen="dots" size={16} /> },
+  { value: 'zigzag', label: 'Zigzag', icon: () => <PenSample pen="zigzag" size={34} /> },
+  { value: 'coil', label: 'Telephone cord', icon: () => <PenSample pen="coil" size={52} /> },
+  { value: 'stitches', label: 'Stitches', what: 'Thread, with the holes of the needle', icon: () => <PenSample pen="stitches" size={36} /> },
+  { value: 'zip', label: 'Zip', what: 'The slider stops where your line ends', icon: () => <PenSample pen="zip" size={44} /> },
+  { value: 'tear', label: 'Tear', what: 'Rips the page open and shows the colour under it', icon: () => <PenSample pen="tear" size={52} /> },
+  { value: 'vine', label: 'Vine', icon: () => <PenSample pen="vine" size={46} /> },
+  { value: 'ants', label: 'Ants', what: 'They walk the way you draw', icon: () => <PenSample pen="ants" size={48} /> },
+  { value: 'heartbeat', label: 'Heartbeat', icon: () => <PenSample pen="heartbeat" size={38} /> },
+  { value: 'stave', label: 'Music', what: 'Five lines and a tune', icon: () => <PenSample pen="stave" size={80} /> },
+  { value: 'negative', label: 'Negative', what: 'Turns the photo into its film negative where you paint', icon: PenNegative },
 ];
 
 export const NEON: [string, string][] = [
@@ -51,11 +61,15 @@ export function SpecialBlock({ page }: { page: number }) {
         ))}
       </div>
       {tool === 'pen' && (
-        <>
-          <Segments<Pen> label="Pen" value={brushes.pen} options={PENS} onChange={(pen) => set({ pen, size: pen === 'highlighter' ? 7 : pen === 'zigzag' ? 5 : 3 })} />
-          <Range label="Pen width" icon={Highlighter} value={brushes.size} min={0.5} max={20} step={0.5} unit="%" onChange={(size) => set({ size })} />
-          <Swatches label="Pen colour" palette={NEON} value={brushes.color} onChange={(c) => set({ color: c ?? '#fff200' })} />
-        </>
+        <PenOptions value={brushes} onChange={set} />
+      )}
+      {!tool && chosen?.kind === 'mark' && chosen.pen !== 'colour' && chosen.pen !== 'words' && (
+        <div className="special-item" role="group" aria-label="This line">
+          <PenOptions value={{ pen: chosen.pen, size: chosen.size, color: chosen.color, opacity: chosen.opacity ?? PEN_START[chosen.pen].opacity }} onChange={(p, group) => studio.setExtra(page, chosen.id, p, group ?? 'pen')} />
+          <div className="tools">
+            <IconButton icon={Trash2} label="Remove" onClick={() => studio.removeExtra(page, chosen.id)} />
+          </div>
+        </div>
       )}
       {tool === 'colour' && <Range label="Brush width" icon={Droplet} value={brushes.reveal} min={2} max={50} step={1} unit="%" onChange={(reveal) => set({ reveal })} />}
       {tool === 'words' && (
@@ -71,6 +85,22 @@ export function SpecialBlock({ page }: { page: number }) {
     </Block>
   );
 }
+
+type PenLook = Pick<Brushes, 'pen' | 'size' | 'color' | 'opacity'>;
+
+/** For the pen in hand, or for a line already on the page. */
+function PenOptions({ value, onChange }: { value: PenLook; onChange: (p: Partial<PenLook>, group?: string) => void }) {
+  return (
+    <>
+      <Pens value={value.pen} onChange={(pen) => onChange({ pen, ...PEN_START[pen] })} />
+      <Range label="Pen width" icon={Highlighter} value={value.size} min={0.5} max={40} step={0.5} unit="%" onChange={(size) => onChange({ size })} />
+      <Range label="Transparency" what="0 hides what is underneath, higher lets more of it through" icon={Blend} value={Math.round((1 - value.opacity) * 100)} min={0} max={95} step={1} unit="%" onChange={(v) => onChange({ opacity: 1 - v / 100 })} />
+      {value.pen !== 'negative' && <Swatches label="Pen colour" palette={NEON} value={value.color} onChange={(c, group) => onChange({ color: c ?? '#fff200' }, group)} />}
+    </>
+  );
+}
+
+const Pens = ({ value, onChange }: { value: Pen; onChange: (p: Pen) => void }) => <Segments<Pen> label="Pen" className="pens" value={value} options={PENS} onChange={onChange} />;
 
 function PointSize({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   return (

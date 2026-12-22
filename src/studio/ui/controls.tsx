@@ -22,10 +22,10 @@ export interface Option<T> {
 }
 
 /** A few options side by side, one of them chosen. */
-export function Segments<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Option<T>[]; onChange: (v: T) => void }) {
+export function Segments<T extends string>({ label, value, options, onChange, className = '' }: { className?: string; label: string; value: T; options: Option<T>[]; onChange: (v: T) => void }) {
   const name = useId();
   return (
-    <div className="segments" role="radiogroup" aria-label={label}>
+    <div className={`segments ${className}`.trim()} role="radiogroup" aria-label={label}>
       {options.map(({ value: v, label: l, what, icon: I }) => (
         <label key={v} {...(I || what ? tip(l, what) : {})}>
           <input type="radio" name={name} aria-label={l} checked={v === value} onChange={() => onChange(v)} />

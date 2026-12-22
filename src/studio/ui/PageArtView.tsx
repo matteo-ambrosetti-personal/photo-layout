@@ -100,9 +100,15 @@ function OneInk({ id, ink }: { id: string; ink: string }) {
 /** Each line is clipped by itself: a group with a clip would keep see-through ink from reaching the photo. */
 export const Lines = ({ paths, clip }: { paths: PathArt[]; clip?: string }) => (
   <>
-    {paths.map((p, i) => (
-      <path key={i} d={p.d} clipPath={clip} opacity={p.opacity} fill={p.fill ?? 'none'} stroke={p.stroke ?? undefined} strokeWidth={p.widthMm} strokeLinecap={p.cap} strokeLinejoin="round" strokeDasharray={p.dash?.join(' ')} style={p.multiply ? { mixBlendMode: 'multiply' } : undefined} />
-    ))}
+    {paths.map((p, i) =>
+      p.over?.length ? (
+        <g key={i} opacity={p.opacity} clipPath={clip}>
+          <Lines paths={[{ ...p, opacity: undefined, over: undefined }, ...p.over]} />
+        </g>
+      ) : (
+      <path key={i} d={p.d} clipPath={clip} opacity={p.opacity} fill={p.fill ?? 'none'} stroke={p.stroke ?? undefined} strokeWidth={p.widthMm} strokeLinecap={p.cap} strokeLinejoin="round" strokeDasharray={p.dash?.join(' ')} style={p.blend ? { mixBlendMode: p.blend } : undefined} />
+      ),
+    )}
   </>
 );
 

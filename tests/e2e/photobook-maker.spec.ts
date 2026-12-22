@@ -397,6 +397,32 @@ test('pens draw on a page, print, and can be rubbed out', async ({ page }) => {
   await expect(line).toHaveCount(1);
 });
 
+test('a line already drawn can be picked, made see-through and removed', async ({ page }) => {
+  await page.goto('/');
+  await add(page, 8);
+  await open(page, 'Page 2');
+  await page.getByRole('button', { name: 'Pens', exact: true }).click();
+  await page.getByRole('radio', { name: 'Zip', exact: true }).check();
+  await page.getByRole('button', { name: 'Pen colour: Neon green' }).click();
+  await draw(page, [[0.2, 0.5], [0.8, 0.5]]);
+  await page.keyboard.press('Escape');
+  const b = (await stage(page).boundingBox())!;
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  const own = page.getByRole('group', { name: 'This line' });
+  await own.getByRole('textbox', { name: 'Transparency' }).fill('60');
+  const zip = stage(page).locator('g[opacity="0.4"]');
+  await expect(zip).toHaveCount(1);
+  if (hasPoppler) {
+    // The tape of the zip, over the photo of page 2.
+    const seen = sampler(await download(page, 'Download PDF'), 1)(7 / 8, 1 / 4 + 0.0092);
+    const photo = rgb(COLOURS[1]);
+    const tape = rgb('#4dff6a');
+    expect(near(seen, tape.map((v, i) => Math.round(v * 0.4 + photo[i] * 0.6)) as typeof tape)).toBe(true);
+  }
+  await own.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(zip).toHaveCount(0);
+});
+
 test('the colour brush leaves colour only where it went', async ({ page }) => {
   test.skip(!hasPoppler, 'needs poppler');
   await page.goto('/');

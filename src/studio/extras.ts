@@ -1,20 +1,10 @@
 import { PT_TO_MM, type Box } from '../model/geometry';
 import { fontCss } from '../model/text';
+import { along, dice, dist, inMm, markArt, n, smooth, type PathArt, type Point } from './pens';
 import { setText, type Measurer, type TextArt } from './textArt';
 import type { Extra, FlickKind, Mark, PageContent, Secret, Size, Tiny } from './types';
 
-/** A line or a shape in mm on the page. */
-export interface PathArt {
-  d: string;
-  fill: string | null;
-  stroke: string | null;
-  widthMm: number;
-  cap: 'butt' | 'round';
-  dash?: number[];
-  /** Lets what is underneath show through, as ink from a highlighter does. */
-  multiply?: boolean;
-  opacity?: number;
-}
+export type { PathArt };
 
 /** Words too small to read without a magnifier. Each run is written along its own angle from its own start. */
 export interface FineArt {
@@ -29,75 +19,11 @@ export interface FineArt {
 export const FINE_FONT = 'DM Sans';
 const FINE_LINE = 1.25;
 
-type Point = [number, number];
-const n = (v: number) => String(Math.round(v * 1000) / 1000);
-const dist = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-
-const inMm = (points: Point[], page: Size, dx: number): Point[] => points.map(([x, y]) => [x * page.w + dx, y * page.h]);
-
-/** A smooth line: every point bends it towards the middle of the next stretch. */
-export function smooth(p: Point[]): string {
-  if (p.length < 2) return p.length ? `M${n(p[0][0])} ${n(p[0][1])}h0.01` : '';
-  let d = `M${n(p[0][0])} ${n(p[0][1])}`;
-  for (let i = 1; i < p.length - 1; i++) d += `Q${n(p[i][0])} ${n(p[i][1])} ${n((p[i][0] + p[i + 1][0]) / 2)} ${n((p[i][1] + p[i + 1][1]) / 2)}`;
-  return `${d}L${n(p[p.length - 1][0])} ${n(p[p.length - 1][1])}`;
-}
-
-/** The point at a distance along a line, and which way the line runs there. */
-function along(line: Point[]): { length: number; at(s: number): { x: number; y: number; angle: number } } {
-  const p = line.length > 1 ? line : [line[0], line[0]];
-  const upTo = [0];
-  for (let i = 1; i < p.length; i++) upTo.push(upTo[i - 1] + dist(p[i - 1], p[i]));
-  const length = upTo[upTo.length - 1];
-  let i = 1;
-  const point = (s: number): Point => {
-    while (i < p.length - 1 && upTo[i] < s) i++;
-    while (i > 1 && upTo[i - 1] > s) i--;
-    const k = (s - upTo[i - 1]) / (upTo[i] - upTo[i - 1] || 1);
-    return [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * k, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * k];
-  };
-  return {
-    length,
-    at: (s) => {
-      const [x, y] = point(s);
-      // Over a short stretch, so that a shaky hand does not make the letters dance.
-      const a = point(Math.max(0, s - 0.8));
-      const b = point(Math.min(length, s + 0.8));
-      return { x, y, angle: Math.atan2(b[1] - a[1], b[0] - a[0]) };
-    },
-  };
-}
-
 /** Drops the points of a drawn line that add nothing, keeping it within a hair of the hand. */
 export function thin(p: Point[], least: number): Point[] {
   const out: Point[] = [];
   for (const [i, q] of p.entries()) if (!i || i === p.length - 1 || dist(out[out.length - 1], q) >= least) out.push([Math.round(q[0] * 1e4) / 1e4, Math.round(q[1] * 1e4) / 1e4]);
   return out;
-}
-
-/** What a stroke of a pen leaves on the page. */
-export function markArt(m: Mark, page: Size, dx = 0): PathArt[] {
-  const p = inMm(m.points, page, dx);
-  const w = (m.size / 100) * Math.min(page.w, page.h);
-  const line = { d: smooth(p), fill: null, stroke: m.color, widthMm: w, cap: 'round' as const };
-  if (m.pen === 'highlighter') return [
-      // Lightens what is underneath first, or the colour would drown in the dark parts of a photo.
-      { ...line, stroke: '#ffffff', cap: 'butt', opacity: 0.75 },
-      { ...line, cap: 'butt', multiply: true },
-    ];
-  if (m.pen === 'comic') return [{ ...line, stroke: '#111111', widthMm: w * 1.45 }, line];
-  if (m.pen === 'dots') return [{ ...line, dash: [0.001, w * 1.7] }];
-  if (m.pen === 'zigzag') {
-    const path = along(p);
-    const steps = Math.max(2, Math.round(path.length / (w * 0.75)));
-    const d = Array.from({ length: steps + 1 }, (_, i) => {
-      const { x, y, angle } = path.at((path.length * i) / steps);
-      const out = i % 2 ? w * 0.6 : -w * 0.6;
-      return `${i ? 'L' : 'M'}${n(x - Math.sin(angle) * out)} ${n(y + Math.cos(angle) * out)}`;
-    }).join('');
-    return [{ ...line, d, widthMm: w * 0.34 }];
-  }
-  return [line];
 }
 
 const measuring = 100;
@@ -141,18 +67,6 @@ const NOISE = ['#ff5a48', '#ff9a3c', '#ffd34d', '#ff6fa3', '#ffc9b8', '#ffa08c']
 const PANEL = '#ffe3da';
 /** Dark through the film. To the eye it is one more colour among many, about as light as the rest. */
 const SECRET_INK = '#82b0a0';
-
-/** The same scatter every time, so the screen and the print agree. */
-function dice(seed: string) {
-  let a = 2166136261;
-  for (const c of seed) a = Math.imul(a ^ c.charCodeAt(0), 16777619);
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const secretWords = (s: Secret, page: Size, m: Measurer) => {
   const w = (s.size / 100) * page.w;
@@ -221,7 +135,7 @@ export function extraAt(c: PageContent, page: Size, x: number, y: number, near: 
   return [...c.extras].reverse().find((e) => {
     const b = extraBox(e, page, m);
     if (b) return x >= b.x - near && x <= b.x + b.w + near && y >= b.y - near && y <= b.y + b.h + near;
-    if (only || e.kind !== 'mark') return false;
+    if (e.kind !== 'mark' || (only && (e.pen === 'colour' || e.pen === 'words'))) return false;
     const p = inMm(e.points, page, 0);
     const reach = near + (e.pen === 'words' ? 0.5 : ((e.size / 200) * Math.min(page.w, page.h)));
     return p.some((q, i) => away([x, y], p[Math.max(0, i - 1)], q) <= reach);

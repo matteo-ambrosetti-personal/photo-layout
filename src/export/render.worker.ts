@@ -199,11 +199,24 @@ function oneInk(photo: ImageBitmap, ink: [number, number, number]): OffscreenCan
 }
 
 function drawPaths(ctx: OffscreenCanvasRenderingContext2D, paths: PathOp[]) {
-  for (const p of paths) {
+  for (const { over, ...p } of paths) {
+    if (over?.length) {
+      const all = [{ ...p, opacity: 1 }, ...over.map((o) => ({ ...o, scale: p.scale }))];
+      if ((p.opacity ?? 1) >= 1) drawPaths(ctx, all);
+      else {
+        const layer = new OffscreenCanvas(ctx.canvas.width, ctx.canvas.height);
+        drawPaths(layer.getContext('2d')!, all);
+        ctx.save();
+        ctx.globalAlpha = p.opacity!;
+        ctx.drawImage(layer, 0, 0);
+        ctx.restore();
+      }
+      continue;
+    }
     const path = new Path2D(p.d);
     ctx.save();
     ctx.scale(p.scale, p.scale);
-    if (p.multiply) ctx.globalCompositeOperation = 'multiply';
+    if (p.blend) ctx.globalCompositeOperation = p.blend;
     ctx.globalAlpha = p.opacity ?? 1;
     if (p.fill) {
       ctx.fillStyle = p.fill;

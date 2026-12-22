@@ -1240,6 +1240,13 @@ button.swatch:hover:not(:disabled) {
   cursor: move;
 }
 
+.picked-line {
+  fill: none;
+  stroke: #1a9fb0;
+  stroke-dasharray: 1.2 0.9;
+  pointer-events: none;
+}
+
 .film {
   fill: #ff1010;
   mix-blend-mode: multiply;
@@ -1272,6 +1279,26 @@ button.swatch:hover:not(:disabled) {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 0.2rem;
+}
+
+.pens {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.segments.pens label {
+  border: 0;
+}
+
+.segments.pens label span {
+  min-width: 0;
+  padding: 0;
+  border-radius: 5px;
+}
+
+.pen-icon {
+  width: 1.7rem;
+  height: 1.3rem;
 }
 
 .is-seven .icon {
@@ -1339,6 +1366,16 @@ button.swatch:hover:not(:disabled) {
   overflow: hidden;
   font-size: 1.15rem;
   white-space: nowrap;
+}
+
+.fonts section[aria-label='Music'] {
+  grid-template-columns: 1fr;
+}
+
+.fonts section[aria-label='Music'] button {
+  min-height: 3.4rem;
+  font-size: 2.2rem;
+  line-height: 1.2;
 }
 
 .fonts button[aria-checked='true'] {

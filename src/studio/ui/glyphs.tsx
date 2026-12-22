@@ -1,3 +1,7 @@
+import { markArt } from '../pens';
+import type { Mark, Pen } from '../types';
+import { Lines } from './PageArtView';
+
 /** Small drawings that say what a setting does, where no common symbol exists. Drawn on a 24 x 24 grid. */
 const G = ({ children }: { children: React.ReactNode }) => (
   <svg className="glyph" viewBox="0 0 24 24" aria-hidden>
@@ -131,14 +135,21 @@ export const PenComic = () => (
     <path className="g-over" d="M4 15C8 8 14 18 20 9" />
   </G>
 );
-export const PenZigzag = () => <Stroke d="M2.5 14l3-5 3.2 6 3.2-6 3.2 6 3.2-6 3.2 5" />;
-export const PenDots = () => (
+export const PenNegative = () => (
   <G>
-    {[4, 9.3, 14.6, 20].map((x, i) => (
-      <circle key={x} className="g-dot" cx={x} cy={[14.5, 11, 13, 9.5][i]} r="1.9" />
-    ))}
+    <path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="8.5" className="g-page" />
   </G>
 );
+/** What the pen draws, by the pen itself. */
+export function PenSample({ pen, size }: { pen: Pen; size: number }) {
+  const points: Mark['points'] = Array.from({ length: 13 }, (_, i) => [0.1 + (i / 12) * 0.8, 0.5 - Math.sin((i / 12) * Math.PI * 2) * 0.1]);
+  return (
+    <svg className="pen-icon" viewBox="0 0 34 26" aria-hidden>
+      <Lines paths={markArt({ kind: 'mark', id: '', pen, color: 'currentColor', size, points }, { w: 34, h: 26 })} />
+    </svg>
+  );
+}
 /** A line that turns out to be letters under a magnifier. */
 export const WordLine = () => (
   <G>

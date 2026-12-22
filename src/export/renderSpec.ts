@@ -59,8 +59,10 @@ export interface PathOp {
   widthMm: number;
   cap: 'butt' | 'round';
   dash?: number[];
-  multiply?: boolean;
+  blend?: 'multiply' | 'difference';
   opacity?: number;
+  /** Drawn on top of this one, before `opacity` makes them see-through together. */
+  over?: Omit<PathOp, 'scale'>[];
 }
 
 export type ShapeOp = ({ kind: 'line'; x1: number; y1: number; x2: number; y2: number } | { kind: 'box'; box: Box; fill: string | null }) & {
