@@ -44,7 +44,7 @@ export class Reading {
   /** Middle of each leaf in the shut book. */
   private middle: number[];
 
-  constructor(private folding: Folding, private shut: (panel: Panel, x: number, y: number, off: number) => P3, leafOf: (panel: Panel) => number, paper: { mm: number; gsm: number; sort: PaperSort; glued: boolean }) {
+  constructor(private folding: Folding, private shut: (panel: Panel, x: number, y: number, off: number) => P3, leafOf: (panel: Panel) => number, paper: { mm: number; bends?: number; gsm: number; sort: PaperSort; glued: boolean }) {
     const { mm } = paper;
     const panels = folding.panels();
     this.lying = panels.map((panel) => {
@@ -81,7 +81,7 @@ export class Reading {
       return { layers: ls.length, glued: paper.glued, z: ((under + ls.length / 2) * mm) / 1000 };
     });
     const joints = this.lying.flatMap((l) => l.spine.filter((s) => l.leaf < s.to.leaf).map((s): Joint => ({ a: l.leaf, b: s.to.leaf, inside: Math.max(0, Math.round((2 * s.long) / Math.PI / mm) - 1) })));
-    this.pages = new Pages(leaves, joints, this.wide / 1000, this.high / 1000, { weight: paper.gsm / 1000, thick: mm / 1000, sort: paper.sort });
+    this.pages = new Pages(leaves, joints, this.wide / 1000, this.high / 1000, { weight: paper.gsm / 1000, thick: mm / 1000, bends: (paper.bends ?? mm) / 1000, sort: paper.sort });
   }
 
   private ends = (l: Lying) => {

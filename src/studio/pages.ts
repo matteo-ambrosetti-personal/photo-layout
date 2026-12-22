@@ -31,6 +31,8 @@ export interface PageStock {
   /** Weight of the paper in kg/m² and thickness in m. */
   weight: number;
   thick: number;
+  /** Thickness it bends like, when it is drawn thicker than it is. */
+  bends?: number;
   sort: PaperSort;
 }
 
@@ -45,6 +47,11 @@ const PLATE = 1.6;
 const FOLD_LENGTH = 0.01;
 /** Thicker than this, in m, the layers of a sheet come apart along a fold. */
 const CARD = 0.0002;
+/**
+ * Paper swallows movement: its fibres rub on each other when it bends, most of all in a fold. This is how long it
+ * takes, in s, to follow a push. Without it a stiff page swings like a springboard.
+ */
+const RUB = { page: 0.004, fold: 0.04 };
 /** How far a fold can be opened, or shut, before it stays there. */
 const GIVES = { open: 0.2, shut: 0.15 };
 
@@ -85,6 +92,7 @@ export class Pages {
   private quiet: number[];
   private mass: Float64Array;
   private part: number;
+  private real: number;
   private hold: Hold | null = null;
   private held = -1;
   private hand: { from: number; to: number; time: number; long: number } | null = null;
@@ -102,7 +110,8 @@ export class Pages {
     const list = () => new Float64Array(size);
     [this.x, this.z, this.ox, this.oz, this.vx, this.vz, this.w, this.room] = [list(), list(), list(), list(), list(), list(), list(), list()];
     this.part = long / PARTS;
-    const one = (STUFF[paper.sort].stiff * paper.thick ** 3) / 12;
+    this.real = paper.bends ?? paper.thick;
+    const one = (STUFF[paper.sort].stiff * this.real ** 3) / 12;
     this.bend = leaves.map((l) => one * (l.glued ? l.layers ** 3 : l.layers));
     this.heavy = leaves.map((l) => l.layers * paper.weight);
     // Air that has to move along with a page weighs about as much as the paper itself.
@@ -415,14 +424,14 @@ export class Pages {
     }
   }
 
-  /** How the stiffness of each leaf and its folds answers to its weight, worked out once: the inverse of M + h²K. */
+  /** How the stiffness of each leaf and its folds answers to its weight, worked out once: the inverse of M + h²K + hC. */
   private answers: Float64Array[] = [];
 
-  private answer(i: number, h: number): Float64Array {
+  private answer(i: number, h: number, rub: number): Float64Array {
     const m = Array.from({ length: NODES }, (_, r) => Float64Array.from({ length: 2 * NODES }, (_, c) => (c === r ? this.mass[this.at(i, 0, r)] ** -1 : c === r + NODES ? 1 : 0)));
-    const add = (row: [number, number][], stiff: number) => row.forEach(([a, x]) => row.forEach(([b, y]) => (m[a][b] += h * h * stiff * x * y)));
-    for (let k = 0; k < PARTS - 1; k++) add([[k, 1], [k + 1, -2], [k + 2, 1]], this.bend[i] / this.part ** 3);
-    for (const j of this.joints) if (j.a === i || j.b === i) add([[0, -1], [1, 1]], this.spring(j) / this.part ** 2);
+    const add = (row: [number, number][], stiff: number) => row.forEach(([a, x]) => row.forEach(([b, y]) => (m[a][b] += stiff * x * y)));
+    for (let k = 0; k < PARTS - 1; k++) add([[k, 1], [k + 1, -2], [k + 2, 1]], (h * (h + RUB.page) * this.bend[i]) / this.part ** 3);
+    for (const j of this.joints) if (j.a === i || j.b === i) add([[0, -1], [1, 1]], (h * (h + rub) * this.spring(j)) / this.part ** 2);
     for (let c = 0; c < NODES; c++) {
       const d = m[c][c];
       for (let q = 0; q < 2 * NODES; q++) m[c][q] /= d;
@@ -435,11 +444,11 @@ export class Pages {
   }
 
   /** How hard a fold pushes, in N·m for each radian and metre. Thick card breaks where it is folded and pushes no harder. */
-  private spring = (j: Joint) => ((STUFF[this.paper.sort].stiff * Math.min(this.paper.thick, CARD) ** 3) / 12 / FOLD_LENGTH) * (j.a === j.b ? 0 : 1);
+  private spring = (j: Joint) => ((STUFF[this.paper.sort].stiff * Math.min(this.real, CARD) ** 3) / 12 / FOLD_LENGTH) * (j.a === j.b ? 0 : 1);
 
   /** Lets the stiffness of the paper and of its folds act on every leaf that moves. */
   private flex(h: number) {
-    const { x, z } = this;
+    const { x, z, ox, oz } = this;
     const turns = this.joints.map((j, n) => {
       const ways = [0, 1].map((e) => [j.a, j.b].map((l) => Math.atan2(z[this.at(l, e, 1)] - z[this.at(l, e, 0)], x[this.at(l, e, 1)] - x[this.at(l, e, 0)])));
       const open = (turnTo(ways[0][0] - ways[0][1], HALF) + turnTo(ways[1][0] - ways[1][1], HALF)) / 2;
@@ -447,16 +456,27 @@ export class Pages {
       if (this.loose === 1 && this.free < 1) this.rest[n] = Math.min(open + GIVES.shut, Math.max(open - GIVES.open, this.rest[n]));
       return ways;
     });
+    // Fingers overcome the rubbing in the folds. It shows when they let go.
+    const rub = this.hold ? 0 : RUB.fold;
     const [bx, bz] = [new Float64Array(NODES), new Float64Array(NODES)];
     for (let i = 0; i < this.count; i++) {
       if (this.asleep(i)) continue;
-      const inverse = (this.answers[i] ??= this.answer(i, h));
+      const inverse = (this.answers[2 * i + (rub ? 1 : 0)] ??= this.answer(i, h, rub));
       for (let e = 0; e < 2; e++) {
         const from = this.at(i, e, 0);
         for (let k = 0; k < NODES; k++) {
           const m = 1 / this.mass[from + k];
           bx[k] = x[from + k] * m;
           bz[k] = z[from + k] * m;
+        }
+        const drag = (h * RUB.page * this.bend[i]) / this.part ** 3;
+        for (let k = 0; k < PARTS - 1; k++) {
+          const n = from + k;
+          const [cx, cz] = [ox[n] - 2 * ox[n + 1] + ox[n + 2], oz[n] - 2 * oz[n + 1] + oz[n + 2]];
+          [1, -2, 1].forEach((f, d) => {
+            bx[k + d] += drag * f * cx;
+            bz[k + d] += drag * f * cz;
+          });
         }
         for (const n of this.folds[i]) {
           const j = this.joints[n];
@@ -467,10 +487,12 @@ export class Pages {
           // The finger that keeps a page down takes the push of its folds.
           const to = own + turnTo((j.a === i ? b + rest : a - rest) - own, 0) * (i === this.held ? 1 : 1 - this.press);
           const push = (h * h * this.spring(j)) / this.part;
-          bx[0] -= push * Math.cos(to);
-          bz[0] -= push * Math.sin(to);
-          bx[1] += push * Math.cos(to);
-          bz[1] += push * Math.sin(to);
+          const slow = (h * rub * this.spring(j)) / this.part ** 2;
+          const [fx, fz] = [push * Math.cos(to) + slow * (ox[from + 1] - ox[from]), push * Math.sin(to) + slow * (oz[from + 1] - oz[from])];
+          bx[0] -= fx;
+          bz[0] -= fz;
+          bx[1] += fx;
+          bz[1] += fz;
         }
         for (let r = 0; r < NODES; r++) {
           let [sx, sz] = [0, 0];

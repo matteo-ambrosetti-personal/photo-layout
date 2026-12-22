@@ -56,8 +56,8 @@ function Folding({ doc }: { doc: BookDoc }) {
     const even = design.sheets(sheet, shown.count);
     // Hands follow the paper: the folds end up where the thickness puts them, whatever has been printed.
     const creases = creasesOf(design, shown.count, sheet, even, shown.paperMm)?.at ?? null;
-    return { plan: design.folding!(shown.count), sheet, creases, made: creases ? [placeOnCreases(sheet, even[0], creases)] : even, mm: shown.paperMm, gsm: shown.paperGsm * Number(thicker), sort: shown.paperSort };
-  }, [kind, shown, thicker]);
+    return { plan: design.folding!(shown.count), sheet, creases, made: creases ? [placeOnCreases(sheet, even[0], creases)] : even, mm: shown.paperMm, bends: doc.paperMm, gsm: doc.paperGsm, sort: shown.paperSort };
+  }, [kind, shown, doc.paperMm, doc.paperGsm]);
   const { steps } = model.plan;
 
   useEffect(() => {

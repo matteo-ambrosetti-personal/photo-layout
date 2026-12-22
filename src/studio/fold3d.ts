@@ -18,6 +18,8 @@ export interface FoldModel {
   made: PrintSheet[];
   creases: Creases | null;
   mm: number;
+  /** Its real thickness, when it is drawn thicker: it still moves like the real paper. */
+  bends: number;
   /** Weight of the paper in g/m². */
   gsm: number;
   sort: PaperSort;
@@ -225,7 +227,7 @@ export class FoldStage {
 
   /** The book is finished: hands off, and the pages move by themselves. */
   private openBook() {
-    const { plan, made, mm, gsm, sort } = this.model;
+    const { plan, made, mm, bends, gsm, sort } = this.model;
     this.folding.to({ step: this.shutStep(), t: 1 });
     this.book.quaternion.identity();
     const page = (p: Panel) => {
@@ -236,7 +238,7 @@ export class FoldStage {
       return 1;
     };
     const shut = (p: Panel, x: number, y: number, off: number): P3 => this.up(this.folding.follow(p, x, y, off)).applyQuaternion(this.facing).toArray();
-    this.reading = new Reading(this.folding, shut, (p) => Math.ceil(page(p) / 2) - 1, { mm, gsm, sort, glued: !!plan.glued });
+    this.reading = new Reading(this.folding, shut, (p) => Math.ceil(page(p) / 2) - 1, { mm, bends, gsm, sort, glued: !!plan.glued });
     for (const l of this.leaves) {
       l.tied = [1, -1].flatMap((s) => l.ys.flatMap((y) => l.xs.map((x) => this.reading!.tie(l.panel, x, y, (s * mm) / 2))));
       l.follows = [...new Set(l.tied.flatMap(Reading.of))];

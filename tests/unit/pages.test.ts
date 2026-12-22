@@ -61,6 +61,25 @@ describe('pages that turn', () => {
     expect(p.turned).toBe(3);
   });
 
+  it.each([80, 275, 640])('come to rest without bouncing on %i g/m² paper', (gsm) => {
+    const p = book(gsm);
+    run(p, 1);
+    p.turn(true);
+    run(p, 1.05);
+    // Swings back at most a little, and then no more.
+    const seen: number[] = [];
+    run(p, 1.5, () => seen.push(p.angle(0)));
+    let way = 0;
+    let swings = 0;
+    seen.forEach((a, i) => {
+      const d = a - (seen[i - 1] ?? a);
+      if (Math.abs(d) < 0.01) return;
+      if (way && Math.sign(d) !== way) swings++;
+      way = Math.sign(d);
+    });
+    expect(swings).toBeLessThanOrEqual(gsm < 100 ? 4 : 1);
+  });
+
   it('can turn heavy card too', () => {
     const p = book(640);
     run(p, 1);
