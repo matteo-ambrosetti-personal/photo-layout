@@ -57,8 +57,8 @@ test('a text is sized and centred from the panel, prints where it shows, and mov
   expect(Math.abs(tb.y + tb.height / 2 - (region.y + region.height / 2))).toBeLessThan(2);
   // Lined up with the left margin instead, then back to the middle.
   await page.getByRole('button', { name: 'Align left' }).click();
+  await expect.poll(() => valueOf(page, 'From left')).toBeLessThan(30);
   expect(await valueOf(page, 'From left')).toBeGreaterThan(0);
-  expect(await valueOf(page, 'From left')).toBeLessThan(30);
   await page.getByRole('button', { name: 'Align centre' }).click();
 
   // The export puts the words in the middle of the page too (the box is 60 mm tall, so a
