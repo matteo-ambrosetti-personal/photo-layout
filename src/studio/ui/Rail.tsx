@@ -1,16 +1,16 @@
-import { BookCopy, Columns3, Frame, Hash, Minus, PaintBucket, Plus, StickyNote } from 'lucide-react';
+import { BookCopy, Clapperboard, Columns3, Frame, Hash, Minus, PaintBucket, Plus, StickyNote } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CUSTOM_MM, PAPERS, paperOf, sheetSize } from '../book';
 import { partMm } from '../pageArt';
 import { creepOf } from '../thickness';
-import type { Design, Numbers } from '../types';
+import type { BookDoc, Design, Numbers } from '../types';
 import { usePlan, useStudio, useStudioState } from './context';
 import { IconButton, NumberBox, Range, Segments, Swatches } from './controls';
-import { Border, FoldBack, FoldBoth, FoldFront, FoldNone, NumberOff, NumberOnPage, NumberOnPhoto, Poster, ShiftArrow, Thickness } from './glyphs';
+import { Border, FlickBall, FlickEye, FlickFlower, FlickMoon, FlickOff, FoldBack, FoldBoth, FoldFront, FoldNone, NumberOff, NumberOnPage, NumberOnPhoto, Poster, ShiftArrow, Thickness } from './glyphs';
 import { SheetDrawing } from './SheetDrawing';
 import { tip } from './Tip';
 
-type Panel = 'design' | 'paper' | 'pages' | 'border' | 'colour' | 'numbers' | 'thickness' | 'folds';
+type Panel = 'design' | 'paper' | 'pages' | 'border' | 'colour' | 'numbers' | 'flick' | 'thickness' | 'folds';
 type Folds = 'none' | 'front' | 'back' | 'both';
 
 /** Everything that shapes the whole book, as a narrow column of symbols. */
@@ -74,6 +74,7 @@ export function Rail() {
           </span>,
         )}
         {opener('numbers', 'Automatic numbers', 'On each page, or on each picture', <Hash />, doc.numbers.on !== 'off')}
+        {opener('flick', 'Flick-book', 'A little film in the corner, played by flicking through the pages', <Clapperboard />, doc.flick.on !== 'off')}
         <hr />
         {design.folds && opener('thickness', 'Paper thickness', 'Moves the pictures to make up for the folds', <Thickness />)}
         {opener('folds', 'Folding lines', 'Thin dashed lines on the print, to show where to fold', FOLDS[folds].icon, folds !== 'none')}
@@ -115,6 +116,7 @@ export function Rail() {
           )}
           {open === 'colour' && <Swatches label="Background" value={doc.background} onChange={(c, group) => edit({ background: c ?? '#ffffff' }, group)} />}
           {open === 'numbers' && <NumbersPanel />}
+          {open === 'flick' && <FlickPanel />}
           {open === 'thickness' && <ThicknessPanel design={design} />}
           {open === 'folds' && (
             <>
@@ -203,6 +205,35 @@ function NumbersPanel() {
           </div>
           <Range label="Size of the numbers" icon={Hash} value={Math.round(n.scale * 100)} min={50} max={400} step={5} unit="%" onChange={(v) => set({ scale: v / 100 }, 'numbers')} />
           <Swatches label="Number colour" value={n.color} auto={{ label: 'Automatic', colour: '#ffffff' }} onChange={(color, group) => set({ color }, group)} />
+        </>
+      )}
+    </>
+  );
+}
+
+function FlickPanel() {
+  const studio = useStudio();
+  const { flick: f, count } = useStudioState((s) => ({ flick: s.doc.flick, count: s.doc.count }));
+  const set = (patch: Partial<BookDoc['flick']>, group?: string) => studio.edit((d) => ({ ...d, flick: { ...d.flick, ...patch } }), group);
+  return (
+    <>
+      <Segments<BookDoc['flick']['on']>
+        label="Flick-book"
+        value={f.on}
+        options={[
+          { value: 'off', label: 'No film', icon: FlickOff },
+          { value: 'moon', label: 'The moon fills', icon: FlickMoon },
+          { value: 'flower', label: 'A flower grows', icon: FlickFlower },
+          { value: 'ball', label: 'A ball bounces', icon: FlickBall },
+          { value: 'eye', label: 'An eye opens', icon: FlickEye },
+        ]}
+        onChange={(on) => set({ on })}
+      />
+      {f.on !== 'off' && (
+        <>
+          <Segments label="Corner" value={f.v} options={[{ value: 'top', label: 'Top corner' }, { value: 'bottom', label: 'Bottom corner' }]} onChange={(v) => set({ v })} />
+          <Swatches label="Film colour" value={f.color} auto={{ label: 'Automatic', colour: '#ffffff' }} onChange={(color, group) => set({ color }, group)} />
+          {count < 16 && <p className="hint">With {count} pages it is a short film. It gets smoother with more.</p>}
         </>
       )}
     </>

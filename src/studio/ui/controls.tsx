@@ -85,12 +85,12 @@ const PALETTE: [string, string][] = [
 ];
 
 /** Ready colours, then any colour at all. `auto` offers going back to the one that is chosen for you. */
-export function Swatches({ label, value, auto, onChange }: { label: string; value: string | null; auto?: { label: string; colour: string }; onChange: (v: string | null, group?: string) => void }) {
-  const own = value !== null && !PALETTE.some(([c]) => c === value);
+export function Swatches({ label, value, auto, palette = PALETTE, onChange }: { label: string; palette?: [string, string][]; value: string | null; auto?: { label: string; colour: string }; onChange: (v: string | null, group?: string) => void }) {
+  const own = value !== null && !palette.some(([c]) => c === value);
   return (
     <div className="swatches" role="group" aria-label={label}>
       {auto && <button type="button" className="swatch is-auto" style={{ background: auto.colour }} aria-label={`${label}: ${auto.label}`} aria-pressed={value === null} onClick={() => onChange(null)} {...tip(auto.label)} />}
-      {PALETTE.map(([c, name]) => (
+      {palette.map(([c, name]) => (
         <button key={c} type="button" className="swatch" style={{ background: c }} aria-label={`${label}: ${name}`} aria-pressed={value === c} onClick={() => onChange(c)} {...tip(name)} />
       ))}
       <label className={`swatch is-any${own ? ' is-on' : ''}`} style={own ? { background: value } : undefined} {...tip('Any colour')}>

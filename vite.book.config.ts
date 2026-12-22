@@ -5,9 +5,9 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 /**
  * Builds one book maker from books/<name>/ into dist-books/<name>/ as its own small site:
- *   BOOK=zine npx vite build --config vite.book.config.ts
+ *   BOOK=photobook npx vite build --config vite.book.config.ts
  */
-const book = process.env.BOOK ?? 'zine';
+const book = process.env.BOOK ?? 'photobook';
 const info = JSON.parse(readFileSync(new URL(`./books/${book}/book.json`, import.meta.url), 'utf8')) as { name: string; description: string };
 const here = (path: string) => new URL(path, import.meta.url).pathname;
 

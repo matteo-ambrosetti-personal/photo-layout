@@ -4,7 +4,7 @@
 # pull request: merging it deploys the site (Cloudflare Workers Builds).
 #
 #   scripts/publish-site.sh [path-to-light-through-the-mirror]
-#   BOOK=zine scripts/publish-site.sh [path-to-light-through-the-mirror]
+#   BOOK=photobook scripts/publish-site.sh [path-to-light-through-the-mirror]
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 site="${1:-$here/../light-through-the-mirror}"

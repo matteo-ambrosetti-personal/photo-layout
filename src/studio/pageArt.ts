@@ -3,6 +3,7 @@ import { fontCss } from '../model/text';
 import type { RenderSpec } from '../export/renderSpec';
 import { contentOf, hasWords, isCover, isCovered, ownerOf, partnerOf, shownFrames } from './book';
 import { coverArt } from './coverArt';
+import { extrasArt, flickArt, type FineArt, type PathArt } from './extras';
 import { framesIn, gapsIn, hasGaps } from './layouts';
 import { inkOn, LINE_HEIGHT, setText, textUnitPt, type Measurer, type ShapeArt, type TextArt } from './textArt';
 import { NO_SHIFT, type Shift } from './thickness';
@@ -18,11 +19,19 @@ export interface PageArt {
   frames: { index: number; box: Box }[];
   /** Empty places of the layout that take words, in the order of the page's texts. */
   gaps: Box[];
-  photos: { index: number; info: PhotoInfo; clip: Box; display: Box; dst: Box; src: Box; turn: 0 | 90 | 180 | 270; dpi: number; frame: Box }[];
+  photos: { index: number; info: PhotoInfo; clip: Box; display: Box; dst: Box; src: Box; turn: 0 | 90 | 180 | 270; dpi: number; frame: Box; tone: string | null }[];
   /** Drawn over the photos and under the words. */
   shapes: ShapeArt[];
+  /** Where the photos without colours get them back. */
+  reveal: PathArt[];
+  /** Drawn lines, under the words. */
+  paths: PathArt[];
   texts: TextArt[];
+  fine: FineArt[];
 }
+
+/** Below this many dots per inch a photo looks soft in print. */
+export const SOFT_DPI = 150;
 
 /** A percentage of the page's short side, in mm. */
 export const partMm = (percent: number, page: Size): number => (percent / 100) * Math.min(page.w, page.h);
@@ -99,7 +108,7 @@ export function pageArt(doc: BookDoc, pageNo: number, page: Size, m: Measurer, s
     const x0 = Math.max(0, vis.x);
     const x1 = Math.min(page.w, vis.x + vis.w);
     const long = f.turn % 180 ? info.height : info.width;
-    return [{ index, info, clip: { x: x0, y: vis.y, w: Math.max(0, x1 - x0), h: vis.h }, display: place(l.display), dst: vis, src: l.src, turn: f.turn, dpi: (long * 25.4) / l.display.w, frame: box }];
+    return [{ index, info, clip: { x: x0, y: vis.y, w: Math.max(0, x1 - x0), h: vis.h }, display: place(l.display), dst: vis, src: l.src, turn: f.turn, dpi: (long * 25.4) / l.display.w, frame: box, tone: f.tone === 'colour' ? null : f.tone === 'mono' ? '#000000' : f.ink }];
   });
 
   const background = own.background ?? doc.background;
@@ -154,7 +163,15 @@ export function pageArt(doc: BookDoc, pageNo: number, page: Size, m: Measurer, s
       }
     }
   }
-  return { background, frames, gaps, photos, shapes, texts };
+  const extras = extrasArt(own, page, shift.page, m);
+  const { flick } = doc;
+  if (flick.on !== 'off' && pageNo > 0 && !isCover(doc, pageNo)) {
+    const r = Math.max(3, Math.min(page.w, page.h) * 0.06);
+    const x = NUMBER_INSET + r * 1.1;
+    const y = flick.v === 'top' ? x : page.h - x;
+    extras.paths.push(...flickArt(flick.on, (pageNo - 2) / Math.max(1, doc.count - 3), (pageNo % 2 ? page.w - x : x) + shift.page, y, r, flick.color ?? inkOn(background), background));
+  }
+  return { background, frames, gaps, photos, shapes, reveal: photos.some((p) => p.tone) ? extras.reveal : [], paths: extras.paths, texts: [...texts, ...extras.texts], fine: extras.fine };
 }
 
 /** How many numbered pictures come before a page. */
@@ -174,7 +191,9 @@ export function frameAt(art: PageArt, x: number, y: number): number {
   return art.frames.reduce((best, f) => (away(f) < away(best) ? f : best), art.frames[0]).index;
 }
 
-export const isBlank = (art: PageArt) => !art.photos.length && !art.shapes.length && !art.texts.length && art.background === '#ffffff';
+export const isBlank = (art: PageArt) => !art.photos.length && !art.shapes.length && !art.texts.length && !art.paths.length && !art.fine.length && art.background === '#ffffff';
+
+const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 
 /** The same page as drawing operations for the render worker. */
 export function pageSpec(art: PageArt, page: Size, dpi: number): RenderSpec {
@@ -187,9 +206,12 @@ export function pageSpec(art: PageArt, page: Size, dpi: number): RenderSpec {
     widthPx,
     heightPx,
     backgrounds: [{ box: full, color: art.background }],
-    images: art.photos.map((p) => ({ photoId: p.info.id, clip: px(p.clip), dst: px(p.dst), src: p.src, rotation: p.turn, flipH: false, filter: 'none' })),
+    images: art.photos.map((p) => ({ photoId: p.info.id, clip: px(p.clip), dst: px(p.dst), src: p.src, rotation: p.turn, flipH: false, filter: 'none', ink: p.tone ? channels(p.tone) : undefined })),
     borders: [],
     shapes: art.shapes.map((s) => ({ kind: 'box', box: px(s.box), fill: s.fill, stroke: s.stroke ?? '#000000', widthPx: s.stroke ? s.widthMm * k : 0, dash: [], cap: 'butt' })),
+    reveal: art.reveal.map((p) => ({ ...p, scale: k })),
+    paths: art.paths.map((p) => ({ ...p, scale: k })),
+    runs: art.fine.flatMap((f) => f.runs.map((r) => ({ ...r, x: r.x * k, y: r.y * k, color: f.color, font: fontCss({ italic: false, weight: 400, fontFamily: f.font }, f.sizePt * PT_TO_MM * k) }))),
     texts: art.texts.map((t) => {
       const fontPx = t.sizePt * PT_TO_MM * k;
       return { box: px(t.box), rotation: t.rotation, font: fontCss({ italic: t.italic, weight: t.weight, fontFamily: t.font }, fontPx), fontPx, lineHeightPx: fontPx * LINE_HEIGHT, offsetPx: t.offset * k, color: t.color, align: t.align, lines: t.lines };

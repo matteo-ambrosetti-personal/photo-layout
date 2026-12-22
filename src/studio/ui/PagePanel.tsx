@@ -1,10 +1,10 @@
-import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, CalendarDays, Hash, Heading1, Heading2, Image as ImageIcon, ImagePlus, Images, Italic, LayoutTemplate, Link, PaintBucket, PanelBottom, PanelLeft, PanelRight, PanelTop, PenLine, RotateCw, Rows2, Stamp, Text, Trash2, Type, UserRound, ZoomIn, type LucideIcon } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, CalendarDays, Hash, Heading1, Heading2, Image as ImageIcon, ImagePlus, Images, Italic, LayoutTemplate, Link, PaintBucket, PanelBottom, PanelLeft, PanelRight, PanelTop, PenLine, RotateCw, Rows2, Stamp, Text, Trash2, Type, UserRound, ZoomIn, ChevronDown, CircleCheck, Contrast, Droplets, Palette, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { contentOf, emptyFrame, hasWords, isCover, ownerOf, usedPhotos } from '../book';
 import { hasFace } from '../faces';
-import { BOOK_FONTS } from '../fonts';
+import { BOOK_FONTS, FONT_GROUPS } from '../fonts';
 import { COUNTS, framesIn, gapsIn, hasGaps, LAYOUTS, placesIn } from '../layouts';
-import { pageArt, wordsPlace } from '../pageArt';
+import { pageArt, SOFT_DPI, wordsPlace } from '../pageArt';
 import { inkOn, textUnitPt } from '../textArt';
 import { COVER_STYLES } from '../coverArt';
 import type { CoverField, CoverLook, PageContent, PhotoFrame, Side, Size } from '../types';
@@ -13,6 +13,7 @@ import { AllPages, Block, ColourRow, IconButton, Range, Segments, Swatches } fro
 import { Across, FitContain, FitCover, FitFull, WordsBeside, WordsInGaps, WordsOver } from './glyphs';
 import { PageArtView } from './PageArtView';
 import { useFilePicker } from './PhotoStrip';
+import { SpecialBlock } from './SpecialBlock';
 import { tip } from './Tip';
 
 /** Everything that can be changed on one page. The front and back have a title block, the others words. */
@@ -24,6 +25,7 @@ export function PagePanel({ page }: { page: number }) {
     <aside className="page-panel" aria-label="This page">
       <LayoutBlock page={page} />
       <PhotoBlock page={page} />
+      <SpecialBlock page={page} />
       {isCover(doc, page) ? <CoverBlock page={page} /> : <WordsBlock page={page} />}
       <Block icon={PaintBucket} label="Page colour" end={own.background !== null ? <AllPages what="This colour" onClick={() => studio.copyToAll(page, 'background')} /> : undefined}>
         <Swatches label="Page colour" value={own.background} auto={{ label: 'Same as the book', colour: doc.background }} onChange={(background, group) => studio.setPage(page, { background }, group)} />
@@ -135,10 +137,44 @@ function PhotoBlock({ page }: { page: number }) {
             }}
           />
           <Range label="Zoom" icon={ZoomIn} value={f.zoom * 100} min={100} max={300} step={1} unit="%" onChange={(v) => set({ zoom: v / 100 }, 'zoom')} />
-          {art && art.dpi < 150 && <p className="warn">This photo is small for its frame and may print soft.</p>}
+          <div className="tools">
+            <Segments<PhotoFrame['tone']>
+              label="Colours of the photo"
+              value={f.tone}
+              options={[
+                { value: 'colour', label: 'In colour', icon: Palette },
+                { value: 'mono', label: 'Black and white', icon: Contrast },
+                { value: 'ink', label: 'One ink', what: 'One colour on white, like a screen print', icon: Droplets },
+              ]}
+              onChange={(tone) => set({ tone })}
+            />
+            <AllPages what="These colours" onClick={() => studio.copyToAll(page, 'tone')} />
+          </div>
+          {f.tone === 'ink' && <Swatches label="Ink" value={f.ink} palette={INKS} onChange={(ink, group) => set({ ink: ink ?? '#1f4e79' }, group)} />}
+          {art && <Sharpness dpi={art.dpi} />}
         </>
       )}
     </Block>
+  );
+}
+
+const INKS: [string, string][] = [
+  ['#1f4e79', 'Blue'],
+  ['#d8341f', 'Red'],
+  ['#e5267d', 'Pink'],
+  ['#00805a', 'Green'],
+  ['#5b2c91', 'Violet'],
+  ['#8a4b1f', 'Sepia'],
+];
+
+/** Whether the photo has enough dots for the size it is printed at. */
+function Sharpness({ dpi }: { dpi: number }) {
+  const shown = Math.round(dpi);
+  if (dpi < SOFT_DPI) return <p className="warn">{shown} dpi. This photo is small for its frame and may print soft.</p>;
+  return (
+    <p className="hint" {...tip('Print sharpness', 'The dots of your photo in each inch of paper. The file is made with up to 300; under 150 looks soft.')}>
+      <CircleCheck aria-hidden /> {shown} dpi, {dpi < 220 ? 'good' : 'sharp'}
+    </p>
   );
 }
 
@@ -163,22 +199,38 @@ function PhotoPicker({ onPick }: { onPick: (id: string) => void }) {
 }
 
 function FontTools({ font, bold, italic, onChange }: { font: string; bold?: boolean; italic?: boolean; onChange: (patch: { font?: string; bold?: boolean; italic?: boolean }) => void }) {
+  const [open, setOpen] = useState(false);
+  const now = BOOK_FONTS.find((f) => f.family === font) ?? BOOK_FONTS[0];
+  const pick = (family: string) => onChange({ font: family, ...(bold !== undefined ? { bold: bold && hasFace(family, 700, 'normal'), italic: italic && hasFace(family, 400, 'italic') } : {}) });
   return (
-    <div className="tools">
-      <select aria-label="Lettering" value={font} style={{ fontFamily: `"${font}"` }} onChange={(e) => onChange({ font: e.target.value, ...(bold !== undefined ? { bold: bold && hasFace(e.target.value, 700, 'normal'), italic: italic && hasFace(e.target.value, 400, 'italic') } : {}) })}>
-        {BOOK_FONTS.map((f) => (
-          <option key={f.family} value={f.family} style={{ fontFamily: `"${f.family}"` }}>
-            {f.label}
-          </option>
-        ))}
-      </select>
-      {bold !== undefined && (
-        <>
-          <IconButton icon={Bold} label="Bold" pressed={bold} disabled={!hasFace(font, 700, 'normal')} onClick={() => onChange({ bold: !bold })} />
-          <IconButton icon={Italic} label="Italic" pressed={italic} disabled={!hasFace(font, 400, 'italic')} onClick={() => onChange({ italic: !italic })} />
-        </>
+    <>
+      <div className="tools">
+        <button type="button" className="font-now" aria-label={`Lettering: ${now.label}`} aria-expanded={open} style={{ fontFamily: `"${font}"` }} onClick={() => setOpen(!open)}>
+          <span>{now.label}</span>
+          <ChevronDown />
+        </button>
+        {bold !== undefined && (
+          <>
+            <IconButton icon={Bold} label="Bold" pressed={bold} disabled={!hasFace(font, 700, 'normal')} onClick={() => onChange({ bold: !bold })} />
+            <IconButton icon={Italic} label="Italic" pressed={italic} disabled={!hasFace(font, 400, 'italic')} onClick={() => onChange({ italic: !italic })} />
+          </>
+        )}
+      </div>
+      {open && (
+        <div className="fonts" role="radiogroup" aria-label="Lettering">
+          {FONT_GROUPS.map((g) => (
+            <section key={g.name} aria-label={g.name}>
+              <h3>{g.name}</h3>
+              {g.fonts.map((f) => (
+                <button key={f.family} type="button" role="radio" aria-checked={f.family === font} style={{ fontFamily: `"${f.family}"` }} onClick={() => pick(f.family)}>
+                  {f.label}
+                </button>
+              ))}
+            </section>
+          ))}
+        </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -275,7 +327,7 @@ const FIELDS: { id: CoverField; label: string; what?: string; hint: string; icon
   { id: 'author', label: 'Author', hint: 'Your name', icon: UserRound },
   { id: 'date', label: 'Date', hint: 'Winter 2026', icon: CalendarDays },
   { id: 'issue', label: 'Issue', hint: 'Issue 1', icon: Hash },
-  { id: 'copies', label: 'Number of copies', what: 'Prints "Edition of 50"', hint: '50', icon: Stamp },
+  { id: 'copies', label: 'Number of copies', what: 'Prints "Edition of 50". Left empty, "No.    of" to fill in by hand', hint: 'How many? 50', icon: Stamp },
   { id: 'about', label: 'About', what: 'A few lines on what is inside', hint: 'What is inside', icon: Text },
   { id: 'link', label: 'Website or contact', hint: 'Website or contact', icon: Link },
 ];
@@ -295,7 +347,7 @@ function CoverBlock({ page }: { page: number }) {
   const filled = style.accent && !['frame', 'rules'].includes(look.style);
   const ground = filled ? look.accent : art.photos.length ? '#7d8b8d' : art.background;
   const ink = look.color ?? (!filled && art.photos.length ? '#ffffff' : inkOn(ground));
-  const written = look.show.some((f) => doc.info[f].trim()) || (look.show.includes('copies') && doc.byHand);
+  const written = look.show.some((f) => doc.info[f].trim()) || look.show.includes('copies');
   // The thumbnails need something to arrange before a title is written.
   const sample = useMemo(() => (written ? doc : { ...doc, info: { ...doc.info, title: 'Title', subtitle: 'Subtitle', about: page === 1 ? '' : 'A few words about it' }, [side]: { ...look, show: ['title', 'subtitle', 'about'] as CoverField[] } }), [doc, look, page, side, written]);
   return (
@@ -315,7 +367,7 @@ function CoverBlock({ page }: { page: number }) {
             ) : (
               <input type="text" aria-label={f.label} placeholder={f.hint} inputMode={f.id === 'copies' ? 'numeric' : undefined} value={doc.info[f.id]} onChange={(e) => say(f.id, e.target.value)} />
             )}
-            {f.id === 'copies' && <IconButton icon={PenLine} label="Number by hand" what="Leaves a blank to write each copy's number in" pressed={doc.byHand} onClick={() => studio.edit((d) => ({ ...d, byHand: !d.byHand }))} />}
+            {f.id === 'copies' && <IconButton icon={PenLine} label="Number by hand" what="Prints &quot;No.    of 50&quot;, to write each copy's number in" pressed={doc.byHand} onClick={() => studio.edit((d) => ({ ...d, byHand: !d.byHand }))} />}
           </div>
         ))}
       </div>

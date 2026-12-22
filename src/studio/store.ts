@@ -3,12 +3,25 @@ import { contentOf, designOf, emptyFrame, fillEmpty, fitPages, hasWords, isCover
 import { exportBook, saveFile, type Output } from './export';
 import { hasGaps } from './layouts';
 import { Library, photoKey, type Project } from './photos';
-import type { BookDoc, BookKind, PageContent, PhotoFrame } from './types';
+import type { BookDoc, BookKind, Extra, PageContent, Pen, PhotoFrame } from './types';
 
 export type View = 'pages' | 'single' | 'sheets' | 'book';
 export interface Spot {
   page: number;
   frame: number;
+}
+
+export type Tool = 'pen' | 'colour' | 'words' | 'tiny' | 'secret' | 'erase' | 'loupe';
+/** How the drawing tools are set. Kept between pages, not with the book. */
+export interface Brushes {
+  pen: Pen;
+  color: string;
+  /** Widths, in percent of the page's short side. */
+  size: number;
+  reveal: number;
+  words: string;
+  wordsPt: number;
+  wordsColor: string;
 }
 
 export interface StudioState {
@@ -23,6 +36,12 @@ export interface StudioState {
   /** Selected place for a photo on that page. */
   frame: number;
   view: View;
+  /** The special tool in hand on the single page, and the tiny words or secret that is selected there. */
+  tool: Tool | null;
+  extra: string | null;
+  brushes: Brushes;
+  /** Show the page as it looks through a red film. */
+  film: boolean;
   /** Draw on the printed sheet how far the paper's thickness moves the pages. */
   showShift: boolean;
   busy: { label: string; done: number; total: number } | null;
@@ -40,10 +59,17 @@ export interface Studio {
   swap(a: Spot, b: Spot): void;
   /** Moves a page to another place in the book. */
   movePage(from: number, to: number): void;
+  take(tool: Tool | null): void;
+  setBrush(patch: Partial<Brushes>): void;
+  pickExtra(id: string | null): void;
+  addExtra(pages: number[], make: (page: number) => Extra): void;
+  setExtra(page: number, id: string, patch: Partial<Extra>, group?: string): void;
+  removeExtra(page: number, id: string, group?: string): void;
+  setFilm(on: boolean): void;
   setAcross(at: Spot, on: boolean): void;
   setLayout(page: number, layout: string): void;
   /** Gives every page the look of this page's words, its colour, or its layout. */
-  copyToAll(page: number, what: 'words' | 'background' | 'layout'): void;
+  copyToAll(page: number, what: 'words' | 'background' | 'layout' | 'tone'): void;
   setDesign(id: string): void;
   setCount(count: number): void;
   setPoster(on: boolean): void;
@@ -73,7 +99,7 @@ export const projectName = (p: Pick<Project, 'name' | 'doc'>, noun: string) => p
 
 export function createStudio(kind: BookKind): Studio {
   const lib = new Library(kind);
-  const store = createStore<StudioState>(() => ({ ready: false, project: { id: crypto.randomUUID(), name: '' }, doc: newDoc(kind), past: [], future: [], selected: null, frame: 0, view: 'pages', showShift: false, busy: null, notice: null }));
+  const store = createStore<StudioState>(() => ({ ready: false, project: { id: crypto.randomUUID(), name: '' }, doc: newDoc(kind), past: [], future: [], selected: null, frame: 0, view: 'pages', tool: null, extra: null, brushes: { pen: 'highlighter', color: '#fff200', size: 7, reveal: 14, words: '', wordsPt: 2, wordsColor: '#111111' }, film: false, showShift: false, busy: null, notice: null }));
   const { getState: get, setState: set } = store;
   let lastGroup: string | undefined;
   const hasPoster = (d: BookDoc) => d.poster && designOf(kind, d).posterBack;
@@ -95,7 +121,7 @@ export function createStudio(kind: BookKind): Studio {
     const design = kind.designs.find((d) => d.id === doc.design) ?? kind.designs[0];
     const count = design.id === doc.design ? doc.count : design.pages.start;
     lastGroup = undefined;
-    set({ project: { id, name }, doc: { ...doc, design: design.id, count, pages: fitPages(doc.pages, count) }, past: [], future: [], selected: null, frame: 0, view: 'pages' });
+    set({ project: { id, name }, doc: { ...doc, design: design.id, count, pages: fitPages(doc.pages, count) }, past: [], future: [], selected: null, frame: 0, view: 'pages', tool: null, extra: null });
     claim(id);
   };
 
@@ -225,6 +251,30 @@ export function createStudio(kind: BookKind): Studio {
       edit((d) => movePage(d, from, to));
       if (get().doc !== before) set({ selected: to, frame: 0 });
     },
+    take: (tool) => set({ tool, extra: null, film: false }),
+    setBrush: (p) => set({ brushes: { ...get().brushes, ...p } }),
+    pickExtra: (extra) => set({ extra, film: false }),
+    addExtra: (pages, make) =>
+      edit((d) => {
+        let next = d;
+        for (const page of pages) {
+          const e = make(page);
+          next = patch(next, page, (c) => ({ ...c, extras: [...c.extras, e] }));
+          // Bringing colours back needs a photo without them.
+          if (e.kind === 'mark' && e.pen === 'colour') {
+            const owner = ownerOf(next, page);
+            const c = contentOf(next, owner);
+            if (shownFrames(c).every((i) => !c.frames[i]?.photo || c.frames[i].tone === 'colour')) next = patch(next, owner, (x) => ({ ...x, frames: x.frames.map((f) => ({ ...f, tone: 'mono' as const })) }));
+          }
+        }
+        return next;
+      }),
+    setExtra: (page, id, p, group) => edit((d) => patch(d, page, (c) => ({ ...c, extras: c.extras.map((e) => (e.id === id ? ({ ...e, ...p } as Extra) : e)) })), group && `${group}-${id}`),
+    removeExtra: (page, id, group) => {
+      edit((d) => patch(d, page, (c) => ({ ...c, extras: c.extras.filter((e) => e.id !== id) })), group);
+      if (get().extra === id) set({ extra: null });
+    },
+    setFilm: (film) => set({ film }),
     setAcross: (at, on) =>
       edit((d) => {
         const { page, frame } = kept(d, at);
@@ -248,6 +298,10 @@ export function createStudio(kind: BookKind): Studio {
         const c = contentOf(d, page);
         const all = (change: (x: PageContent) => PageContent) => ({ ...d, pages: d.pages.map(change), posterPage: change(d.posterPage) });
         if (what === 'background') return { ...all((x) => ({ ...x, background: null })), background: c.background ?? d.background };
+        if (what === 'tone') {
+          const { tone, ink } = contentOf(d, ownerOf(d, page)).frames[get().frame] ?? emptyFrame();
+          return all((x) => ({ ...x, frames: x.frames.map((f) => ({ ...f, tone, ink })) }));
+        }
         if (what === 'layout') {
           // The front, the back and the poster keep their own.
           const next = { ...d, pages: d.pages.map((x, i) => (isCover(d, i + 1) ? x : { ...x, layout: c.layout, bleed: c.bleed, across: null, ...(hasGaps(c.layout) && x.place === 'below' ? { place: 'gaps' as const } : {}) })) };
@@ -292,6 +346,8 @@ export function createStudio(kind: BookKind): Studio {
       const known = new Set(get().doc.photos.map((p) => p.key));
       const list = files.filter((f) => !known.has(photoKey(f))).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
       if (!list.length) return set({ notice: files.length === 1 ? 'That photo is already here.' : 'Those photos are already here.' });
+      // Asks the browser not to clear the photos when the device runs short of space.
+      void navigator.storage?.persist?.().catch(() => false);
       const failed: string[] = [];
       const added: BookDoc['photos'] = [];
       set({ notice: null });
@@ -355,8 +411,8 @@ export function createStudio(kind: BookKind): Studio {
       const now = { ...project, doc };
       return saved.some((p) => p.id === now.id) ? saved.map((p) => (p.id === now.id ? now : p)) : [now, ...saved];
     },
-    select: (selected, frame = 0) => set({ selected, frame }),
-    show: (view) => set(view === 'single' && get().selected === null ? { view, selected: 1, frame: 0 } : { view }),
+    select: (selected, frame = 0) => set({ selected, frame, ...(selected !== get().selected ? { extra: null } : {}) }),
+    show: (view) => set({ tool: null, extra: null, film: false, ...(view === 'single' && get().selected === null ? { view, selected: 1, frame: 0 } : { view }) }),
     setShowShift: (showShift) => set({ showShift }),
     dismiss: () => set({ notice: null }),
     download: async (what) => {

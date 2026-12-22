@@ -1,11 +1,14 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type DragEvent, type CSSProperties, type PointerEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type CSSProperties, type PointerEvent } from 'react';
 import { contentOf, inPair, isCover, ownerOf, partnerOf } from '../book';
+import { extraAt, extraBox, extrasArt, thin } from '../extras';
 import { frameAt, pageArt } from '../pageArt';
+import type { Brushes, Tool } from '../store';
+import type { Extra, Mark } from '../types';
 import { measurer, usePlan, useStudio, useStudioState } from './context';
 import { IconButton } from './controls';
 import { DRAG_ORDER, dragOrder, pageName } from './Flatplan';
-import { PageArtView } from './PageArtView';
+import { Fine, Lines, PageArtView } from './PageArtView';
 import { tip } from './Tip';
 import { PagePanel } from './PagePanel';
 
@@ -21,6 +24,7 @@ export function SingleView() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select, dialog, .rail')) return;
+      if (e.key === 'Escape') return studio.take(null);
       const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
       if (!step) return;
       if (e.shiftKey && page) studio.movePage(page, page + step);
@@ -50,11 +54,22 @@ export function SingleView() {
   );
 }
 
+/** The line a tool draws, but for where it goes. */
+const brush = (tool: Tool | null, b: Brushes): Pick<Mark, 'pen' | 'color' | 'size' | 'text'> =>
+  tool === 'words' ? { pen: 'words', color: b.wordsColor, size: b.wordsPt, text: b.words.trim() || 'Look closer' } : tool === 'colour' ? { pen: 'colour', color: '#ffffff', size: b.reveal } : { pen: b.pen, color: b.color, size: b.size };
+
+/** Width of the paper seen under the magnifier: with its size in the styles, about eight times life size. */
+const LOUPE_MM = 7;
+
 function PageStage({ page }: { page: number }) {
   const studio = useStudio();
   const plan = usePlan();
-  const { doc, frame } = useStudioState((s) => ({ doc: s.doc, frame: s.frame }));
+  const { doc, frame, tool, extra, brushes, film } = useStudioState((s) => ({ doc: s.doc, frame: s.frame, tool: s.tool, extra: s.extra, brushes: s.brushes, film: s.film }));
   const id = useId();
+  const [line, setLine] = useState<[number, number][] | null>(null);
+  const [loupe, setLoupe] = useState<{ x: number; y: number; mmX: number; mmY: number } | null>(null);
+  const item = useRef<{ page: number; id: string; dx: number; dy: number } | null>(null);
+  const rubbing = useRef(false);
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; frame: number } | null>(null);
   const size = page === 0 ? plan.sheet : plan.page;
   const src = contentOf(doc, ownerOf(doc, page));
@@ -66,6 +81,11 @@ function PageStage({ page }: { page: number }) {
   const art = pageArt(doc, page, size, measurer());
   const chosen = art.frames.length > 1 ? art.frames.find((f) => f.index === frame)?.box : undefined;
 
+  const drawing = useMemo(
+    () => line && extrasArt({ ...contentOf(doc, page), extras: [{ kind: 'mark', id: 'now', points: line.map(([x, y]) => [x / size.w, y / size.h]), ...brush(tool, brushes) }] }, size, 0, measurer()),
+    [line, doc, page, size, tool, brushes],
+  );
+
   const point = (e: PointerEvent<SVGSVGElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     const mm = w / box.width;
@@ -74,8 +94,61 @@ function PageStage({ page }: { page: number }) {
   };
   /** The empty place for words at a point, or -1. */
   const wordsAt = (x: number, y: number) => (page > 0 && isCover(doc, page) ? -1 : contentOf(doc, page).place === 'gaps' ? art.gaps.findIndex((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) : -1);
+  // Both pages under a photo that runs across can be drawn on. `off` is how far each lies from the one being edited.
+  const shown = across ? [left, right].map((p) => ({ p, off: (p === right ? size.w : 0) - (page === right ? size.w : 0) })) : [{ p: page, off: 0 }];
+  /** The line being drawn, as it would be kept on a page. */
+  const mark = (points: [number, number][], off = 0): Mark => ({
+    kind: 'mark',
+    id: crypto.randomUUID(),
+    points: thin(points.map(([x, y]) => [(x - off) / size.w, y / size.h]), 0.004),
+    ...brush(tool, brushes),
+  });
+  const find = (x: number, y: number, only?: 'items') => {
+    const near = Math.max(1.5, size.h / 60);
+    for (const { p, off } of shown) {
+      const e = extraAt(contentOf(doc, p), size, x - off, y, near, measurer(), only);
+      if (e) return { page: p, e, off };
+    }
+  };
+  const rub = (x: number, y: number) => {
+    const hit = find(x, y);
+    if (hit) studio.removeExtra(hit.page, hit.e.id, 'erase');
+  };
+  const place = (x: number, y: number) => {
+    const at = { id: crypto.randomUUID(), text: '', x: x / size.w, y: y / size.h };
+    const made: Extra = tool === 'secret' ? { ...at, kind: 'secret', size: 60 } : { ...at, kind: 'tiny', pt: brushes.wordsPt, color: '#111111' };
+    studio.addExtra([page], () => made);
+    studio.take(null);
+    studio.pickExtra(made.id);
+  };
+  const look = (e: PointerEvent<SVGSVGElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const k = w / box.width;
+    setLoupe({ x: e.clientX, y: e.clientY, mmX: (e.clientX - box.x) * k, mmY: (e.clientY - box.y) * k });
+  };
   const onDown = (e: PointerEvent<SVGSVGElement>) => {
     const { x, y } = point(e);
+    if (tool === 'loupe') return look(e);
+    if (tool === 'pen' || tool === 'colour' || tool === 'words') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return setLine([[x, y]]);
+    }
+    if (tool === 'erase') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      rubbing.current = true;
+      return rub(x, y);
+    }
+    const hit = find(x, y, 'items');
+    if (hit && hit.e.kind !== 'mark') {
+      if (hit.page !== page) studio.select(hit.page);
+      studio.take(null);
+      studio.pickExtra(hit.e.id);
+      e.currentTarget.setPointerCapture(e.pointerId);
+      item.current = { page: hit.page, id: hit.e.id, dx: hit.e.x * size.w + hit.off - x, dy: hit.e.y * size.h - y };
+      return;
+    }
+    if (tool === 'tiny' || tool === 'secret') return place(x, y);
+    if (extra) studio.pickExtra(null);
     if (wordsAt(x, y) >= 0) return;
     const index = frameAt(art, x, y);
     studio.select(page, index);
@@ -85,6 +158,24 @@ function PageStage({ page }: { page: number }) {
     drag.current = { x: e.clientX, y: e.clientY, cx: f.cx, cy: f.cy, frame: index };
   };
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
+    if (tool === 'loupe') return look(e);
+    if (line) {
+      const { x, y, mm } = point(e);
+      const last = line[line.length - 1];
+      if (Math.hypot(x - last[0], y - last[1]) > 2 * mm) setLine([...line, [x, y]]);
+      return;
+    }
+    if (rubbing.current) {
+      const { x, y } = point(e);
+      return rub(x, y);
+    }
+    if (item.current) {
+      const { x, y } = point(e);
+      const { page: p, id: which, dx, dy } = item.current;
+      const own = (p === right ? size.w : 0) - (page === right ? size.w : 0);
+      const inside = (v: number) => Math.min(0.99, Math.max(0.01, v));
+      return studio.setExtra(p, which, { x: inside((x + dx - (across ? own : 0)) / size.w), y: inside((y + dy) / size.h) }, 'extra-move');
+    }
     const d = drag.current;
     const p = art.photos.find((q) => q.index === d?.frame);
     if (!d || !p) return;
@@ -97,29 +188,75 @@ function PageStage({ page }: { page: number }) {
   return (
     <div className="stage-fit">
       <svg
-        className={`page-stage${art.photos.length ? ' can-move' : ''}`}
+        className={`page-stage${tool ? ` has-tool is-${tool}` : art.photos.length ? ' can-move' : ''}`}
         viewBox={`0 0 ${w} ${size.h}`}
         style={{ '--ratio': w / size.h } as CSSProperties}
         role="img"
         aria-label={`${pageName(page, doc.count)}. Drag a photo to move it in its frame.`}
         onPointerDown={onDown}
         onPointerMove={onMove}
+        onPointerLeave={() => setLoupe(null)}
         onPointerUp={(e) => {
           drag.current = null;
+          rubbing.current = false;
+          if (item.current) return void (item.current = null);
+          if (line) {
+            const wide = tool === 'words' ? 0 : ((tool === 'colour' ? brushes.reveal : brushes.size) / 200) * Math.min(size.w, size.h);
+            const on = shown.filter(({ off }) => line.some(([x]) => x - off > -wide && x - off < size.w + wide));
+            if (on.length) studio.addExtra(on.map((s) => s.p), (p) => mark(line, on.find((s) => s.p === p)!.off));
+            return setLine(null);
+          }
+          if (tool) return;
           const { x, y } = point(e);
           document.querySelector<HTMLElement>(`[data-words="${wordsAt(x, y)}"]`)?.focus();
         }}
-        onPointerCancel={() => (drag.current = null)}
+        onPointerCancel={() => {
+          drag.current = null;
+          item.current = null;
+          rubbing.current = false;
+          setLine(null);
+        }}
       >
-        <PageArtView doc={doc} page={across ? left : page} size={size} id={`${id}-l`} hints wordHints={!isCover(doc, page)} />
+        <PageArtView doc={doc} page={across ? left : page} size={size} id={`${id}-l`} hints fine wordHints={!isCover(doc, page)} />
         {across && (
           <g transform={`translate(${size.w} 0)`}>
-            <PageArtView doc={doc} page={right} size={size} id={`${id}-r`} hints />
+            <PageArtView doc={doc} page={right} size={size} id={`${id}-r`} hints fine />
             <line className="preview-fold" y2={size.h} strokeWidth={size.h / 400} />
           </g>
         )}
         {chosen && <rect className="chosen-place" x={chosen.x} y={chosen.y} width={chosen.w} height={chosen.h} strokeWidth={size.h / 200} />}
+        {shown.map(({ p }) => (
+          <g key={p} transform={across && p === right ? `translate(${size.w} 0)` : undefined}>
+            {!film &&
+              contentOf(doc, p).extras.map((e) => {
+                const b = extraBox(e, size, measurer());
+                const by = size.h / 90;
+                return b && <rect key={e.id} className={`extra-place${e.id === extra ? ' is-on' : ''}`} x={b.x - by} y={b.y - by} width={b.w + 2 * by} height={b.h + 2 * by} strokeWidth={size.h / 400} />;
+              })}
+            {p === page && drawing && (
+              <g opacity={tool === 'colour' ? 0.45 : 1}>
+                <Lines paths={[...drawing.paths, ...drawing.reveal]} />
+                {drawing.fine.map((f, i) => (
+                  <Fine key={i} art={f} letters />
+                ))}
+              </g>
+            )}
+          </g>
+        ))}
+        {film && <rect className="film" width={w} height={size.h} />}
       </svg>
+      {loupe && (
+        <div className="loupe" aria-hidden style={{ left: loupe.x, top: loupe.y }}>
+          <svg viewBox={`${loupe.mmX - LOUPE_MM / 2} ${loupe.mmY - LOUPE_MM / 2} ${LOUPE_MM} ${LOUPE_MM}`}>
+            <PageArtView doc={doc} page={across ? left : page} size={size} id={`${id}-zl`} fine />
+            {across && (
+              <g transform={`translate(${size.w} 0)`}>
+                <PageArtView doc={doc} page={right} size={size} id={`${id}-zr`} fine />
+              </g>
+            )}
+          </svg>
+        </div>
+      )}
     </div>
   );
 }

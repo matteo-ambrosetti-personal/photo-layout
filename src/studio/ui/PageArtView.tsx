@@ -3,18 +3,19 @@ import { PT_TO_MM } from '../../model/geometry';
 import { fontCss, fontStack, LINE_HEIGHT } from '../../model/text';
 import { contentOf } from '../book';
 import { pageArt } from '../pageArt';
+import type { FineArt, PathArt } from '../extras';
 import type { TextArt } from '../textArt';
 import type { Shift } from '../thickness';
 import type { BookDoc, Size } from '../types';
 import { measurer, useStudio } from './context';
 
 /** The contents of a page as SVG, in millimetres, to be placed inside any drawing. `hints` marks the empty places. */
-export const PageArtView = memo(function PageArtView({ doc, page, size, id, shift, hints, wordHints }: { doc: BookDoc; page: number; size: Size; id: string; shift?: Shift; hints?: boolean; wordHints?: boolean }) {
+export const PageArtView = memo(function PageArtView({ doc, page, size, id, shift, hints, wordHints, fine: letters }: { doc: BookDoc; page: number; size: Size; id: string; shift?: Shift; hints?: boolean; wordHints?: boolean; /** Draw the tiny words themselves, not only the line they make. */ fine?: boolean }) {
   const { lib } = useStudio();
-  const { background, frames, gaps, photos, shapes, texts } = pageArt(doc, page, size, measurer(), shift);
+  const { background, frames, gaps, photos, shapes, reveal, paths, texts, fine } = pageArt(doc, page, size, measurer(), shift);
   const u = Math.min(size.w, size.h) / 100;
   return (
-    <>
+    <g style={{ isolation: 'isolate' }}>
       <rect width={size.w} height={size.h} fill={background} />
       {photos.map((p) => (
         <g key={p.index}>
@@ -22,7 +23,18 @@ export const PageArtView = memo(function PageArtView({ doc, page, size, id, shif
             <rect x={p.clip.x} y={p.clip.y} width={p.clip.w} height={p.clip.h} />
           </clipPath>
           <g clipPath={`url(#clip-${id}-${p.index})`}>
-            <Picture url={lib.urls.get(p.info.id)} box={p.display} turn={p.turn} />
+            {p.tone && <OneInk id={`ink-${id}-${p.index}`} ink={p.tone} />}
+            <Picture url={lib.urls.get(p.info.id)} box={p.display} turn={p.turn} filter={p.tone ? `url(#ink-${id}-${p.index})` : undefined} />
+            {p.tone && reveal.length > 0 && (
+              <>
+                <mask id={`reveal-${id}-${p.index}`} maskUnits="userSpaceOnUse" x={0} y={0} width={size.w} height={size.h}>
+                  <Lines paths={reveal} />
+                </mask>
+                <g mask={`url(#reveal-${id}-${p.index})`}>
+                  <Picture url={lib.urls.get(p.info.id)} box={p.display} turn={p.turn} />
+                </g>
+              </>
+            )}
           </g>
         </g>
       ))}
@@ -54,20 +66,68 @@ export const PageArtView = memo(function PageArtView({ doc, page, size, id, shif
       {shapes.map((s, i) => (
         <rect key={i} x={s.box.x} y={s.box.y} width={s.box.w} height={s.box.h} fill={s.fill ?? 'none'} stroke={s.stroke ?? undefined} strokeWidth={s.widthMm} />
       ))}
+      {paths.length > 0 && (
+        <>
+          <clipPath id={`page-${id}`}>
+            <rect width={size.w} height={size.h} />
+          </clipPath>
+          <Lines paths={paths} clip={`url(#page-${id})`} />
+        </>
+      )}
       {texts.map((t, i) => (
         <Words key={i} text={t} />
       ))}
-    </>
+      {fine.map((f, i) => (
+        <Fine key={i} art={f} letters={letters} />
+      ))}
+    </g>
   );
 });
 
-function Picture({ url, box, turn }: { url?: string; box: { x: number; y: number; w: number; h: number }; turn: number }) {
+/** The photo in one ink: its light and dark from that ink to white, as the print renderer does it. */
+function OneInk({ id, ink }: { id: string; ink: string }) {
+  const rows = [1, 3, 5].map((i) => {
+    const c = parseInt(ink.slice(i, i + 2), 16) / 255;
+    return [0.299, 0.587, 0.114].map((k) => (k * (1 - c)).toFixed(4)).join(' ') + ` 0 ${c.toFixed(4)}`;
+  });
+  return (
+    <filter id={id} colorInterpolationFilters="sRGB" x="0" y="0" width="1" height="1">
+      <feColorMatrix values={`${rows.join(' ')} 0 0 0 1 0`} />
+    </filter>
+  );
+}
+
+/** Each line is clipped by itself: a group with a clip would keep see-through ink from reaching the photo. */
+export const Lines = ({ paths, clip }: { paths: PathArt[]; clip?: string }) => (
+  <>
+    {paths.map((p, i) => (
+      <path key={i} d={p.d} clipPath={clip} opacity={p.opacity} fill={p.fill ?? 'none'} stroke={p.stroke ?? undefined} strokeWidth={p.widthMm} strokeLinecap={p.cap} strokeLinejoin="round" strokeDasharray={p.dash?.join(' ')} style={p.multiply ? { mixBlendMode: 'multiply' } : undefined} />
+    ))}
+  </>
+);
+
+/** Tiny words. In small pictures of the page they are only the line or the speck they look like from afar. */
+export function Fine({ art: f, letters }: { art: FineArt; letters?: boolean }) {
+  const mm = f.sizePt * PT_TO_MM;
+  if (!letters && f.trail) return <path d={f.trail} fill="none" stroke={f.color} strokeWidth={mm * 0.4} opacity={0.6} />;
+  return (
+    <g fontFamily={fontStack(f.font)} fontSize={mm} fill={f.color}>
+      {f.runs.map((r, i) => (
+        <text key={i} transform={`translate(${r.x.toFixed(4)} ${r.y.toFixed(4)})${r.angle ? ` rotate(${((r.angle * 180) / Math.PI).toFixed(2)})` : ''}`}>
+          {r.text}
+        </text>
+      ))}
+    </g>
+  );
+}
+
+function Picture({ url, box, turn, filter }: { url?: string; filter?: string; box: { x: number; y: number; w: number; h: number }; turn: number }) {
   const side = turn % 180 !== 0;
   const w = side ? box.h : box.w;
   const h = side ? box.w : box.h;
   const cx = box.x + box.w / 2;
   const cy = box.y + box.h / 2;
-  return <image href={url} x={cx - w / 2} y={cy - h / 2} width={w} height={h} preserveAspectRatio="none" transform={turn ? `rotate(${turn} ${cx} ${cy})` : undefined} />;
+  return <image href={url} filter={filter} x={cx - w / 2} y={cy - h / 2} width={w} height={h} preserveAspectRatio="none" transform={turn ? `rotate(${turn} ${cx} ${cy})` : undefined} />;
 }
 
 function Words({ text: t }: { text: TextArt }) {

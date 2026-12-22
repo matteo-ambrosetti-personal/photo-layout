@@ -21,7 +21,7 @@ export function fontCss(t: Pick<TextBox, 'italic' | 'weight' | 'fontFamily'>, px
 export function wrapText(text: string, maxWidth: number, measure: (s: string) => number): string[] {
   const lines: string[] = [];
   for (const para of text.split('\n')) {
-    const words = para.split(/(\s+)/).filter((w) => w.length);
+    const words = para.split(/([^\S\u00a0]+)/).filter((w) => w.length);
     let line = '';
     for (const w of words) {
       const candidate = line + w;

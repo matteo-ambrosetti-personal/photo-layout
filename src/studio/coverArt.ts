@@ -12,11 +12,15 @@ interface Place {
   dx: number;
 }
 
+/** Room to write a number in, that no line break can split. */
+const BLANK = '\u00a0'.repeat(8);
+
 /** What a field prints. */
 export function fieldText(doc: BookDoc, f: CoverField): string {
   const v = doc.info[f].trim();
   if (f !== 'copies') return v;
-  return doc.byHand ? `No. ____ ${v ? `/ ${v}` : ''}`.trim() : v && `Edition of ${v}`;
+  // Without a total both numbers are written in by hand.
+  return doc.byHand || !v ? `No.${BLANK}of${v && ` ${v}`}` : `Edition of ${v}`;
 }
 
 const LARGE: Record<CoverField, Line> = {

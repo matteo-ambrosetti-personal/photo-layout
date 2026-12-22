@@ -99,7 +99,7 @@ export interface BookKind {
   /** Also names the saved work in the browser, so it must never change. */
   id: string;
   name: string;
-  /** What one of these is called in a sentence, e.g. "zine". */
+  /** What one of these is called in a sentence, e.g. "book". */
   noun: string;
   designs: Design[];
 }
@@ -113,7 +113,49 @@ export interface PhotoFrame {
   cx: number;
   cy: number;
   turn: 0 | 90 | 180 | 270;
+  /** Its own colours, black and white, or one ink on white. */
+  tone: 'colour' | 'mono' | 'ink';
+  ink: string;
 }
+
+export type Pen = 'highlighter' | 'marker' | 'comic' | 'zigzag' | 'dots';
+
+/** A line drawn by hand. Points are parts of the page's width and height. */
+export interface Mark {
+  kind: 'mark';
+  id: string;
+  /** `colour` brings back the colours of the photos under it; `words` is written along the line. */
+  pen: Pen | 'colour' | 'words';
+  color: string;
+  /** Percent of the page's short side, or points for words. */
+  size: number;
+  points: [number, number][];
+  text?: string;
+}
+
+/** Words to find with a magnifier. x and y are their top left corner. */
+export interface Tiny {
+  kind: 'tiny';
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  pt: number;
+  color: string;
+}
+
+/** Words hidden in a pattern, that stand out through a red film. x and y are the middle, `size` the width as a percentage of the page's. */
+export interface Secret {
+  kind: 'secret';
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  size: number;
+}
+
+export type Extra = Mark | Tiny | Secret;
+export type FlickKind = 'moon' | 'flower' | 'ball' | 'eye';
 
 export type Side = 'top' | 'bottom' | 'left' | 'right';
 
@@ -150,6 +192,8 @@ export interface PageContent {
   room: number;
   /** Null picks white or black, whichever reads best. */
   color: string | null;
+  /** Drawn lines, tiny words and secrets, the last one on top. */
+  extras: Extra[];
 }
 
 export type CoverField = 'title' | 'subtitle' | 'author' | 'date' | 'issue' | 'copies' | 'about' | 'link';
@@ -188,7 +232,7 @@ export interface PhotoInfo {
 }
 
 export interface BookDoc {
-  version: 4;
+  version: 5;
   design: string;
   /** A size from the list, or 'custom'. */
   paper: string;
@@ -215,6 +259,8 @@ export interface BookDoc {
   front: CoverLook;
   back: CoverLook;
   numbers: Numbers;
+  /** A little film in the corner of the pages, played by flicking through them. */
+  flick: { on: FlickKind | 'off'; v: 'top' | 'bottom'; color: string | null };
   pages: PageContent[];
   posterPage: PageContent;
   photos: PhotoInfo[];

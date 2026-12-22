@@ -1,6 +1,6 @@
 import { placesIn, SINGLE } from './layouts';
 import { shiftsOf, type Shift } from './thickness';
-import type { BookDoc, BookKind, Design, PageContent, Paper, PhotoFrame, PrintSheet, PrintSide, Size, Slot, SheetLine } from './types';
+import type { BookDoc, BookKind, CoverLook, Design, PageContent, Paper, PhotoFrame, PrintSheet, PrintSide, Size, Slot, SheetLine } from './types';
 
 export const PAPERS: Paper[] = [
   { id: 'a5', name: 'A5', w: 210, h: 148 },
@@ -20,14 +20,14 @@ export const CUSTOM_MM = { min: 80, max: 1000 };
 
 export const paperOf = (doc: Pick<BookDoc, 'paper' | 'custom'>): Paper => (doc.paper === 'custom' ? { id: 'custom', name: 'Custom', ...doc.custom } : (PAPERS.find((x) => x.id === doc.paper) ?? PAPERS.find((x) => x.id === 'a4')!));
 
-export const emptyFrame = (photo: string | null = null): PhotoFrame => ({ photo, fit: 'cover', zoom: 1, cx: 0.5, cy: 0.5, turn: 0 });
+export const emptyFrame = (photo: string | null = null): PhotoFrame => ({ photo, fit: 'cover', zoom: 1, cx: 0.5, cy: 0.5, turn: 0, tone: 'colour', ink: '#1f4e79' });
 
-export const emptyPage = (over: Partial<PageContent> = {}): PageContent => ({ frames: [emptyFrame()], layout: SINGLE, bleed: false, across: null, background: null, text: '', font: null, scale: 1, bold: false, italic: false, align: 'center', valign: null, place: 'below', side: 'bottom', more: [], room: 0, color: null, ...over });
+export const emptyPage = (over: Partial<PageContent> = {}): PageContent => ({ frames: [emptyFrame()], layout: SINGLE, bleed: false, across: null, background: null, text: '', font: null, scale: 1, bold: false, italic: false, align: 'center', valign: null, place: 'below', side: 'bottom', more: [], room: 0, color: null, extras: [], ...over });
 
 export function newDoc(kind: BookKind): BookDoc {
   const d = kind.designs[0];
   return {
-    version: 4,
+    version: 5,
     design: d.id,
     paper: 'a4',
     custom: { w: 300, h: 200 },
@@ -44,8 +44,9 @@ export function newDoc(kind: BookKind): BookDoc {
     info: { title: '', subtitle: '', author: '', date: '', issue: '', copies: '', about: '', link: '' },
     byHand: false,
     front: { style: 'middle', show: ['title', 'subtitle', 'author', 'date', 'issue'], font: null, scale: 1, color: null, accent: '#f4eddf' },
-    back: { style: 'middle', show: ['about', 'copies', 'link'], font: null, scale: 1, color: null, accent: '#f4eddf' },
+    back: { style: 'middle', show: ['about', 'link'], font: null, scale: 1, color: null, accent: '#f4eddf' },
     numbers: { on: 'off', h: 'outside', v: 'bottom', scale: 1, color: null, covers: false },
+    flick: { on: 'off', v: 'top', color: null },
     pages: fitPages([], d.pages.start),
     posterPage: emptyPage(),
     photos: [],
@@ -72,13 +73,15 @@ export function upgrade(kind: BookKind, saved: Partial<Omit<BookDoc, 'version' |
   const border = typeof saved.border === 'number' ? saved.border : saved.border === false ? 0 : 7;
   if (saved.version >= 3) {
     // The third version kept the side of the words in `valign`, and put words in the middle on the photo.
-    const page = (c: OldPage): PageContent => ({ ...emptyPage(), ...(c.side ? {} : besides(c)), ...c, ...(!c.side && c.valign === 'middle' ? { place: 'over' as const } : {}) });
-    return { ...base, ...(saved as BookDoc), version: 4, pages: saved.pages.map(page), posterPage: page(saved.posterPage) };
+    const page = (c: OldPage): PageContent => ({ ...emptyPage(), ...(c.side ? {} : besides(c)), ...c, ...(!c.side && c.valign === 'middle' ? { place: 'over' as const } : {}), frames: (c.frames ?? [emptyFrame()]).map((f) => ({ ...emptyFrame(), ...f })) });
+    // The number of copies used to print nothing until it was filled in, and was on the back of every book.
+    const look = (l: CoverLook = base.back) => (saved.version < 5 && !saved.info?.copies?.trim() && !saved.byHand ? { ...l, show: l.show.filter((f) => f !== 'copies') } : l);
+    return { ...base, ...(saved as BookDoc), version: 5, front: look(saved.front ?? base.front), back: look(saved.back), pages: saved.pages.map(page), posterPage: page(saved.posterPage) };
   }
   const page = ({ photo = null, fit = 'cover', zoom = 1, cx = 0.5, cy = 0.5, turn = 0, wide = false, size, ink, ...rest }: OldPage): PageContent => {
     const old = size ? { scale: { s: 0.65, m: 1, l: 2 }[size], color: ink === 'dark' && rest.place === 'over' ? '#111111' : null } : {};
     const full = fit === 'full';
-    return { ...emptyPage(), ...rest, ...besides(rest), ...old, frames: [{ photo, fit: full ? 'cover' : fit, zoom, cx, cy, turn }], bleed: full, across: wide ? 0 : null, ...(full || rest.valign === 'middle' ? { place: 'over' as const } : {}) };
+    return { ...emptyPage(), ...rest, ...besides(rest), ...old, frames: [{ photo, fit: full ? 'cover' : fit, zoom, cx, cy, turn, tone: 'colour', ink: emptyFrame().ink }], bleed: full, across: wide ? 0 : null, ...(full || rest.valign === 'middle' ? { place: 'over' as const } : {}) };
   };
   const pages = saved.pages.map(page);
   const count = saved.count ?? base.count;
@@ -87,7 +90,7 @@ export function upgrade(kind: BookKind, saved: Partial<Omit<BookDoc, 'version' |
   const front = { ...base.front, font: pages[0]?.font ?? null, color: pages[0]?.color ?? null };
   for (const i of [0, count - 1]) if (pages[i]) pages[i] = { ...pages[i], text: '' };
   const { title: _title, ...rest } = saved as typeof saved & { title?: string };
-  return { ...base, ...(rest as Partial<BookDoc>), version: 4, border, info, front, pages, posterPage: page(saved.posterPage) };
+  return { ...base, ...(rest as Partial<BookDoc>), version: 5, border, info, front, pages, posterPage: page(saved.posterPage) };
 }
 
 /** At least `count` pages; content past the end is kept so switching designs loses nothing. */

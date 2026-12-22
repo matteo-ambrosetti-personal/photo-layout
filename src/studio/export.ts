@@ -4,11 +4,15 @@ import type { RenderPiece, RenderRequest } from '../export/render.worker';
 import { WorkerPool } from '../imaging/workerPool';
 import { planOf, type Plan } from './book';
 import { fontForWorker } from './fonts';
+import { deflate, Stencils } from './ink';
 import { isBlank, pageArt, pageSpec, type PageArt } from './pageArt';
 import type { Library } from './photos';
 import type { BookDoc, BookKind, PrintSide, Size } from './types';
 
 const DPI = 300;
+/** Pictures of whole sheets hold tiny words only with more dots. */
+const FINE_DPI = 600;
+const QUALITY = 0.95;
 const MAX_PIXELS = 1.2e8;
 const PT = 72 / 25.4;
 /** Pages overlap by a hair in the PDF (mm), or a photo across two pages prints with a pale line at the fold. */
@@ -37,25 +41,30 @@ export async function exportBook(kind: BookKind, doc: BookDoc, lib: Library, wha
   const name = fileName(kind, doc, what);
   const pool = new WorkerPool<RenderRequest, RenderPiece[]>(() => new Worker(new URL('../export/render.worker.ts', import.meta.url), { type: 'module' }), 1);
   const slots = sides.flatMap((s) => s.side.slots);
+  // In a PDF the words are kept apart from the photos, far sharper than these.
+  const stencils = what === 'pdf' ? new Stencils() : null;
+  const drawn = (page: number, size: Size) => pageArt(doc, page, size, ctx, plan.shift(page));
+  const dpi = what === 'practice' ? 100 : what === 'jpg' && slots.some((s) => drawn(s.page, s).fine.some((f) => f.runs.length)) ? FINE_DPI : DPI;
   let done = 0;
   const render = async (page: number, size: Size): Promise<RenderPiece | null> => {
-    const art = what === 'practice' ? numberArt(page, doc.count, size) : pageArt(doc, page, size, ctx, plan.shift(page));
+    const art = what === 'practice' ? numberArt(page, doc.count, size) : drawn(page, size);
+    const flat = stencils ? { ...art, texts: [], fine: [] } : art;
     onProgress(done++, slots.length);
-    if (isBlank(art)) return null;
-    const spec = pageSpec(art, size, what === 'practice' ? 100 : DPI);
+    if (isBlank(flat)) return null;
+    const spec = pageSpec(flat, size, dpi);
     const sources = Object.fromEntries(await Promise.all(art.photos.map(async (p) => [p.info.id, await lib.source(p.info.id)] as const)));
-    return (await pool.run({ spec, sources, quality: 0.92, fonts: fontForWorker(art.texts.map((t) => t.font)) }))[0];
+    return (await pool.run({ spec, sources, quality: QUALITY, fonts: fontForWorker([...flat.texts, ...flat.fine].map((t) => t.font)) }))[0];
   };
   try {
     if (what === 'jpg') {
       const files: Record<string, Uint8Array> = {};
-      for (const { side, name: sideName } of sides) files[`${name}-${sideName}.jpg`] = await sideJpeg(side, plan.sheet, render);
+      for (const { side, name: sideName } of sides) files[`${name}-${sideName}.jpg`] = await sideJpeg(side, plan.sheet, dpi, render);
       const names = Object.keys(files);
       if (names.length === 1) return { name: `${name}.jpg`, blob: blobOf(files[names[0]], 'image/jpeg') };
       return { name: `${name}-jpg.zip`, blob: blobOf(zipSync(files, { level: 0 }), 'application/zip') };
     }
     const chunks: Uint8Array[] = [];
-    const pdf = new PdfWriter(async (c) => void chunks.push(c.slice()), { actualSize: true, creator: `${kind.name} Maker` });
+    const pdf = new PdfWriter(async (c) => void chunks.push(c.slice()), { actualSize: true, creator: `${kind.name} Maker`, deflate });
     await pdf.begin();
     for (const { side } of sides) {
       const images: ComposedPage['images'] = [];
@@ -65,7 +74,8 @@ export async function exportBook(kind: BookKind, doc: BookDoc, lib: Library, wha
         const place = { x: (s.x - LAP) * PT, y: (plan.sheet.h - s.y - s.h - LAP) * PT, w: (s.w + 2 * LAP) * PT, h: (s.h + 2 * LAP) * PT };
         images.push({ jpeg: p.jpeg, widthPx: p.widthPx, heightPx: p.heightPx, place, clip: place, rotate180: s.turned });
       }
-      await pdf.addComposed({ mediaW: plan.sheet.w * PT, mediaH: plan.sheet.h * PT, images, lines: pdfLines(side, plan.sheet) });
+      const masks = stencils ? side.slots.flatMap((s) => stencils.forPage(drawn(s.page, s), s, plan.sheet.h)) : [];
+      await pdf.addComposed({ mediaW: plan.sheet.w * PT, mediaH: plan.sheet.h * PT, images, lines: pdfLines(side, plan.sheet), masks });
     }
     await pdf.end(doc.info.title.trim() || kind.name);
     return { name: `${name}.pdf`, blob: new Blob(chunks as BlobPart[], { type: 'application/pdf' }) };
@@ -81,7 +91,7 @@ function numberArt(page: number, count: number, size: Size): PageArt {
   const label = page === 0 ? 'Poster' : page === 1 ? '1\nFront' : page === count ? `${page}\nBack` : String(page);
   const lines = label.split('\n');
   const sizePt = Math.min(size.w, size.h) * 0.16 * PT;
-  return { background: '#ffffff', frames: [], gaps: [], photos: [], shapes: [], texts: [{ lines, box: { x: 0, y: 0, ...size }, align: 'center', color: '#111111', sizePt, offset: (size.h - (lines.length * sizePt * 1.25) / PT) / 2, font: 'DM Sans', weight: 400, italic: false, rotation: 0 }] };
+  return { background: '#ffffff', frames: [], gaps: [], photos: [], shapes: [], reveal: [], paths: [], fine: [], texts: [{ lines, box: { x: 0, y: 0, ...size }, align: 'center', color: '#111111', sizePt, offset: (size.h - (lines.length * sizePt * 1.25) / PT) / 2, font: 'DM Sans', weight: 400, italic: false, rotation: 0 }] };
 }
 
 /** Every line has a white edge, so it shows on dark photos too. */
@@ -99,9 +109,9 @@ function pdfLines(side: PrintSide, sheet: Size): PdfLine[] {
   });
 }
 
-async function sideJpeg(side: PrintSide, sheet: Size, render: (page: number, size: Size) => Promise<RenderPiece | null>): Promise<Uint8Array> {
+async function sideJpeg(side: PrintSide, sheet: Size, dpi: number, render: (page: number, size: Size) => Promise<RenderPiece | null>): Promise<Uint8Array> {
   // Browsers cannot make a picture of any size: very large sheets get fewer dots per inch.
-  const k = Math.min(DPI / 25.4, Math.sqrt(MAX_PIXELS / (sheet.w * sheet.h)));
+  const k = Math.min(dpi / 25.4, Math.sqrt(MAX_PIXELS / (sheet.w * sheet.h)));
   const canvas = new OffscreenCanvas(Math.round(sheet.w * k), Math.round(sheet.h * k));
   const ctx = canvas.getContext('2d', { alpha: false })!;
   ctx.fillStyle = '#ffffff';
@@ -130,7 +140,7 @@ async function sideJpeg(side: PrintSide, sheet: Size, render: (page: number, siz
       ctx.stroke();
     }
   }
-  return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 })).arrayBuffer());
+  return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: QUALITY })).arrayBuffer());
 }
 
 export function saveFile(r: ExportResult): void {

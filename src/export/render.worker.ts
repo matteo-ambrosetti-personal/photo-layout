@@ -1,6 +1,6 @@
 import type { PhotoKind } from '../model/types';
 import { decodeFile } from '../imaging/decode';
-import type { RenderSpec } from './renderSpec';
+import type { PathOp, RenderSpec } from './renderSpec';
 import { injectIcc } from './jpegIcc';
 import { registerFonts, type FontDef } from '../ui/fonts-registry';
 import lcmsWasmUrl from 'lcms-wasm/dist/lcms.wasm?url';
@@ -94,16 +94,30 @@ async function render(req: RenderRequest): Promise<RenderPiece[]> {
       const sw = Math.max(1, Math.min(src.width - sx, Math.round(img.src.w * src.width)));
       const sh = Math.max(1, Math.min(src.height - sy, Math.round(img.src.h * src.height)));
       const crop = await createImageBitmap(src, sx, sy, sw, sh, { resizeWidth: tw, resizeHeight: th, resizeQuality: 'high' });
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(img.clip.x, img.clip.y, img.clip.w, img.clip.h);
-      ctx.clip();
-      ctx.filter = img.filter;
-      ctx.translate(img.dst.x + img.dst.w / 2, img.dst.y + img.dst.h / 2);
-      ctx.scale(img.flipH ? -1 : 1, 1);
-      ctx.rotate((img.rotation * Math.PI) / 180);
-      ctx.drawImage(crop, -tw / 2, -th / 2, tw, th);
-      ctx.restore();
+      const place = (to: OffscreenCanvasRenderingContext2D, picture: CanvasImageSource) => {
+        to.save();
+        to.beginPath();
+        to.rect(img.clip.x, img.clip.y, img.clip.w, img.clip.h);
+        to.clip();
+        to.filter = img.filter;
+        to.translate(img.dst.x + img.dst.w / 2, img.dst.y + img.dst.h / 2);
+        to.scale(img.flipH ? -1 : 1, 1);
+        to.rotate((img.rotation * Math.PI) / 180);
+        to.drawImage(picture, -tw / 2, -th / 2, tw, th);
+        to.restore();
+      };
+      place(ctx, img.ink ? oneInk(crop, img.ink) : crop);
+      if (img.ink && spec.reveal?.length) {
+        const layer = new OffscreenCanvas(spec.widthPx, spec.heightPx);
+        const top = layer.getContext('2d')!;
+        drawPaths(top, spec.reveal);
+        // Clipping would keep the lines outside the photo, so the photo is laid over them from a layer of its own.
+        const colours = new OffscreenCanvas(spec.widthPx, spec.heightPx);
+        place(colours.getContext('2d')!, crop);
+        top.globalCompositeOperation = 'source-in';
+        top.drawImage(colours, 0, 0);
+        ctx.drawImage(layer, 0, 0);
+      }
       crop.close();
     }
   } finally {
@@ -111,6 +125,7 @@ async function render(req: RenderRequest): Promise<RenderPiece[]> {
   }
 
   drawGraphics(ctx, spec);
+  drawPaths(ctx, spec.paths ?? []);
 
   for (const t of spec.texts) {
     ctx.save();
@@ -135,6 +150,16 @@ async function render(req: RenderRequest): Promise<RenderPiece[]> {
     ctx.restore();
   }
 
+  for (const r of spec.runs ?? []) {
+    ctx.save();
+    ctx.font = r.font;
+    ctx.fillStyle = r.color;
+    ctx.translate(r.x, r.y);
+    ctx.rotate(r.angle);
+    ctx.fillText(r.text, 0, 0);
+    ctx.restore();
+  }
+
   const out: RenderPiece[] = [];
   for (const piece of spec.pieces) {
     let target: OffscreenCanvas = canvas;
@@ -156,6 +181,44 @@ async function render(req: RenderRequest): Promise<RenderPiece[]> {
     out.push({ suffix: piece.suffix, jpeg, colour: 'rgb', widthPx: target.width, heightPx: target.height, trim: piece.trim });
   }
   return out;
+}
+
+/** The photo in one ink: its light and dark from that ink to white. */
+function oneInk(photo: ImageBitmap, ink: [number, number, number]): OffscreenCanvas {
+  const canvas = new OffscreenCanvas(photo.width, photo.height);
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(photo, 0, 0);
+  const px = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = px.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const light = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+    for (let c = 0; c < 3; c++) d[i + c] = ink[c] + (255 - ink[c]) * light;
+  }
+  ctx.putImageData(px, 0, 0);
+  return canvas;
+}
+
+function drawPaths(ctx: OffscreenCanvasRenderingContext2D, paths: PathOp[]) {
+  for (const p of paths) {
+    const path = new Path2D(p.d);
+    ctx.save();
+    ctx.scale(p.scale, p.scale);
+    if (p.multiply) ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha = p.opacity ?? 1;
+    if (p.fill) {
+      ctx.fillStyle = p.fill;
+      ctx.fill(path);
+    }
+    if (p.stroke) {
+      ctx.strokeStyle = p.stroke;
+      ctx.lineWidth = p.widthMm;
+      ctx.lineCap = p.cap;
+      ctx.lineJoin = 'round';
+      ctx.setLineDash(p.dash ?? []);
+      ctx.stroke(path);
+    }
+    ctx.restore();
+  }
 }
 
 /** Photo borders (inside the photo's edge), then lines and boxes. */

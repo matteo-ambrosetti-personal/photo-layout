@@ -1207,6 +1207,150 @@ button.swatch:hover:not(:disabled) {
   cursor: grabbing;
 }
 
+/* ---- special tools ---- */
+
+
+.page-stage {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.page-stage.has-tool {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.page-stage.is-loupe {
+  cursor: none;
+}
+
+.extra-place {
+  fill: transparent;
+  stroke: #1a9fb0;
+  stroke-dasharray: 1.2 0.9;
+  opacity: 0.55;
+}
+
+.extra-place.is-on {
+  opacity: 1;
+  stroke-dasharray: none;
+}
+
+.page-stage:not(.has-tool) .extra-place {
+  cursor: move;
+}
+
+.film {
+  fill: #ff1010;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.loupe {
+  position: fixed;
+  z-index: 20;
+  width: 13rem;
+  height: 13rem;
+  overflow: hidden;
+  border: 3px solid #f2f7f7;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 2px #0b1416,
+    0 6px 24px rgb(0 0 0 / 0.5);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.loupe svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.field-picks.is-seven {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.2rem;
+}
+
+.is-seven .icon {
+  width: 100%;
+  padding-inline: 0;
+}
+
+.g-dot {
+  fill: currentcolor;
+  stroke: none;
+}
+
+.special-item {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.g-thick {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 6;
+}
+
+.g-pen {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.g-red {
+  fill: #ff3b3b;
+  fill-opacity: 0.55;
+  stroke: currentcolor;
+}
+
+/* ---- lettering ---- */
+
+.font-now {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  font-size: 1rem;
+}
+
+.fonts section {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+}
+
+.fonts h3 {
+  grid-column: 1 / -1;
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.fonts button {
+  min-width: 0;
+  padding-inline: 0.2rem;
+  overflow: hidden;
+  font-size: 1.15rem;
+  white-space: nowrap;
+}
+
+.fonts button[aria-checked='true'] {
+  outline: 2px solid var(--accent);
+}
+
+.hint svg {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.12em;
+}
+
 .stage-name {
   font-size: 1.15rem;
 }

@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { zine } from '../../books/zine/kind';
+import { photobook } from '../../books/photobook/kind';
 import { contentOf, emptyPage, fillEmpty, fitPages, isCovered, movePage, newDoc, ownerOf, PAPERS, planOf, sheetSize, spreadsOf, upgrade, usedPhotos, withPhoto } from '../../src/studio/book';
 import { COVER_STYLES } from '../../src/studio/coverArt';
 import { COUNTS, framesIn, gapsIn, hasGaps, LAYOUTS, placesIn } from '../../src/studio/layouts';
 import { pageArt } from '../../src/studio/pageArt';
 import { creepOf } from '../../src/studio/thickness';
-import type { BookDoc, Design, PageContent, PhotoInfo, PrintSide, Slot } from '../../src/studio/types';
+import type { BookDoc, Design, Mark, PageContent, PhotoInfo, PrintSide, Slot } from '../../src/studio/types';
 import { anyFolding, mid, sheetCells, type Face } from './foldsim';
 
-const design = (id: string): Design => zine.designs.find((d) => d.id === id)!;
+const design = (id: string): Design => photobook.designs.find((d) => d.id === id)!;
 const measurer = { font: '', measureText: (s: string) => ({ width: s.length * 20 }) };
 const photo = (id: string, width = 3000, height = 2000): PhotoInfo => ({ id, name: `${id}.jpg`, width, height, key: id });
 const A4 = PAPERS.find((p) => p.id === 'a4')!;
@@ -17,7 +17,7 @@ const photosOf = (c: PageContent) => c.frames.flatMap((f) => f.photo ?? []);
 const picture = (...args: Parameters<typeof pageArt>) => pageArt(...args).photos[0];
 const docWith = (id: string, photos: PhotoInfo[] = []): BookDoc => {
   const count = design(id).pages.start;
-  return { ...newDoc(zine), design: id, count, pages: fitPages([], count), photos };
+  return { ...newDoc(photobook), design: id, count, pages: fitPages([], count), photos };
 };
 
 function faces(side: PrintSide, cols: number, rows: number, sheet: { w: number; h: number }): Face[][] {
@@ -59,13 +59,13 @@ function followsStrip(side: PrintSide, from: number, to: number): void {
 
 describe('zine designs', () => {
   it('come in groups, each listed in one run', () => {
-    const groups = zine.designs.map((d) => d.group);
+    const groups = photobook.designs.map((d) => d.group);
     expect(groups.filter((g, i) => g !== groups[i - 1])).toEqual(['Zines', 'Booklets', 'Fold-outs', 'Bound books']);
     expect(design('booklet').group).toBe('Booklets');
-    expect(new Set(zine.designs.map((d) => d.id)).size).toBe(zine.designs.length);
+    expect(new Set(photobook.designs.map((d) => d.id)).size).toBe(photobook.designs.length);
   });
 
-  it.each(zine.designs.map((d) => [d.id, d] as const))('%s prints every page once, on every paper', (_, d) => {
+  it.each(photobook.designs.map((d) => [d.id, d] as const))('%s prints every page once, on every paper', (_, d) => {
     for (const paper of PAPERS) {
       const sheet = sheetSize(d, paper);
       for (let n = d.pages.min; n <= d.pages.max; n += d.pages.step) {
@@ -157,15 +157,15 @@ describe('zine designs', () => {
   });
 
   it('moves pages clear of a binding, away from the spine', () => {
-    const { shift } = planOf(zine, docWith('side-bound'));
+    const { shift } = planOf(photobook, docWith('side-bound'));
     expect([shift(1).page, shift(2).page]).toEqual([5, -5]);
-    expect(planOf(zine, { ...docWith('side-bound'), compensate: false }).shift(3).page).toBe(5);
+    expect(planOf(photobook, { ...docWith('side-bound'), compensate: false }).shift(3).page).toBe(5);
   });
 
   it('a custom sheet is laid the way the design needs', () => {
     const doc = { ...docWith('mini-8'), paper: 'custom', custom: { w: 200, h: 500 } };
-    expect(planOf(zine, doc).page).toEqual({ w: 125, h: 100 });
-    expect(planOf(zine, { ...doc, design: 'french-4', count: 4 }).sheet).toEqual({ w: 200, h: 500 });
+    expect(planOf(photobook, doc).page).toEqual({ w: 125, h: 100 });
+    expect(planOf(photobook, { ...doc, design: 'french-4', count: 4 }).sheet).toEqual({ w: 200, h: 500 });
   });
 
   it('booklets of every length fold into a book when the sheets are stacked', () => {
@@ -204,9 +204,9 @@ describe('book contents', () => {
   });
 
   it('a poster only prints where the back is free', () => {
-    const plan = planOf(zine, { ...docWith('mini-8'), poster: true });
+    const plan = planOf(photobook, { ...docWith('mini-8'), poster: true });
     expect(plan.sheets[0].back!.slots).toMatchObject([{ page: 0, w: 297, h: 210 }]);
-    expect(planOf(zine, { ...docWith('booklet'), poster: true }).poster).toBe(false);
+    expect(planOf(photobook, { ...docWith('booklet'), poster: true }).poster).toBe(false);
   });
 });
 
@@ -323,7 +323,7 @@ describe('paper thickness', () => {
   const quarter = (wrapped: number) => (Math.PI / 2) * (wrapped + 0.5) * t;
 
   it('puts every picture of a booklet at the same distance from the spine, centred on the trimmed cover', () => {
-    const { page, shift } = planOf(zine, booklet);
+    const { page, shift } = planOf(photobook, booklet);
     const wrapped = (p: number) => 3 - Math.floor((Math.min(p, 17 - p) - 1) / 2);
     for (let p = 1; p <= 16; p++) {
       const away = p % 2 ? 1 : -1;
@@ -334,7 +334,7 @@ describe('paper thickness', () => {
   });
 
   it('joins the halves of a photo printed on two sheets, and leaves one printed whole', () => {
-    const { shift } = planOf(zine, booklet);
+    const { shift } = planOf(photobook, booklet);
     expect(shift(2).across).toBeCloseTo(-quarter(3));
     expect(shift(3).across).toBeCloseTo(quarter(2));
     expect(shift(8).across).toBe(0);
@@ -344,23 +344,23 @@ describe('paper thickness', () => {
 
   it('moves the cover of a mini zine away from its thick spine, and does nothing when switched off', () => {
     const mini = { ...docWith('mini-8'), paperMm: t };
-    expect(planOf(zine, mini).shift(1).page).toBeCloseTo(((Math.PI / 4) * 7 * t) / 2);
-    expect(planOf(zine, mini).shift(8).page).toBeLessThan(0);
-    expect(planOf(zine, { ...mini, compensate: false }).shift(1).page).toBe(0);
-    expect(planOf(zine, docWith('snake-18')).shift(5).page).toBe(0);
+    expect(planOf(photobook, mini).shift(1).page).toBeCloseTo(((Math.PI / 4) * 7 * t) / 2);
+    expect(planOf(photobook, mini).shift(8).page).toBeLessThan(0);
+    expect(planOf(photobook, { ...mini, compensate: false }).shift(1).page).toBe(0);
+    expect(planOf(photobook, docWith('snake-18')).shift(5).page).toBe(0);
   });
 
   it('still covers the whole page when a photo without a border moves', () => {
     const doc = { ...booklet, border: 0, photos: [photo('a')] };
     doc.pages = doc.pages.map((c) => withPhoto(c, 'a'));
-    const { page, shift } = planOf(zine, doc);
+    const { page, shift } = planOf(photobook, doc);
     for (const p of [1, 2, 8, 9]) expect(picture(doc, p, page, measurer, shift(p)).clip).toMatchObject({ x: 0, w: page.w });
   });
 });
 
 describe('folding lines', () => {
   it('print only when asked, and line up when the sheet is turned over', () => {
-    const lines = (over: object) => planOf(zine, { ...docWith('mini-8'), ...over }).sheets[0];
+    const lines = (over: object) => planOf(photobook, { ...docWith('mini-8'), ...over }).sheets[0];
     expect(lines({}).front.lines.map((l) => l.kind)).toEqual(['cut']);
     expect(lines({}).back).toBeNull();
     expect(lines({ foldFront: true }).front.lines.length).toBe(6);
@@ -466,7 +466,7 @@ describe('the front and back', () => {
       expect(texts.flatMap((t) => t.lines).join(' '), style).toContain('Edition of 50');
       for (const { box: b } of texts) expect(Math.min(b.x, b.y, page.w - b.x - b.w, page.h - b.y - b.h), style).toBeGreaterThanOrEqual(0);
     }
-    expect(pageArt({ ...doc, byHand: true }, 1, page, measurer).texts.flatMap((t) => t.lines).join(' ')).toContain('No. ____ / 50');
+    expect(pageArt({ ...doc, byHand: true }, 1, page, measurer).texts.flatMap((t) => t.lines).join(' ')).toContain('No.\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0of 50');
   });
 });
 
@@ -474,10 +474,10 @@ describe('work saved by earlier versions', () => {
   it('opens with its photos, words, border and colours', () => {
     const { info: _i, front: _f, back: _b, numbers: _n, gap: _g, byHand: _h, version: _v, border: _r, ...rest } = docWith('mini-8', [photo('a')]);
     const old = { photo: 'a', text: 'Hi\nthere', fit: 'full', place: 'over', wide: false, zoom: 1, cx: 0.5, cy: 0.5, turn: 0 };
-    const first = upgrade(zine, { ...rest, version: 1, border: true, pages: [{ ...old, size: 'l', ink: 'dark' }, { ...old, size: 'l', ink: 'dark' }] } as never);
-    expect(first).toMatchObject({ version: 4, border: 7, compensate: true, info: { title: 'Hi' } });
+    const first = upgrade(photobook, { ...rest, version: 1, border: true, pages: [{ ...old, size: 'l', ink: 'dark' }, { ...old, size: 'l', ink: 'dark' }] } as never);
+    expect(first).toMatchObject({ version: 5, border: 7, compensate: true, info: { title: 'Hi' } });
     expect(first.pages[1]).toMatchObject({ frames: [{ photo: 'a' }], bleed: true, text: 'Hi\nthere', scale: 2, color: '#111111' });
-    expect(upgrade(zine, first)).toEqual(first);
+    expect(upgrade(photobook, first)).toEqual(first);
   });
 
   it('keeps words of the third version where they were', () => {
@@ -487,9 +487,74 @@ describe('work saved by earlier versions', () => {
       return c;
     };
     const { custom: _c, ...rest } = doc;
-    const next = upgrade(zine, { ...rest, version: 3, pages: [old('top'), old('middle'), old('bottom')] } as never);
+    const next = upgrade(photobook, { ...rest, version: 3, pages: [old('top'), old('middle'), old('bottom')] } as never);
     expect(next.pages.map((p) => [p.side, p.place])).toEqual([['top', 'below'], ['bottom', 'over'], ['bottom', 'below']]);
-    expect(next).toMatchObject({ version: 4, custom: { w: 300, h: 200 } });
+    expect(next).toMatchObject({ version: 5, custom: { w: 300, h: 200 } });
     expect(next.pages[0].more).toEqual([]);
+  });
+});
+
+describe('special tools', () => {
+  const page = { w: 74, h: 105 };
+  const withExtras = (extras: PageContent['extras'], tone: 'colour' | 'mono' = 'colour') => {
+    const doc = docWith('mini-8', [photo('a')]);
+    doc.pages[1] = { ...withPhoto(emptyPage(), 'a'), extras };
+    doc.pages[1].frames[0].tone = tone;
+    return doc;
+  };
+  const line = (over: Partial<Mark> = {}): Mark => ({ kind: 'mark', id: 'm', pen: 'marker', color: '#ff3ea5', size: 5, points: [[0.1, 0.5], [0.5, 0.5], [0.9, 0.5]], ...over });
+
+  it('draws every pen inside the width it was given', () => {
+    for (const pen of ['highlighter', 'marker', 'comic', 'zigzag', 'dots'] as const) {
+      const { paths } = pageArt(withExtras([line({ pen })]), 2, page, measurer);
+      expect(paths.length, pen).toBeGreaterThan(0);
+      expect(paths.every((p) => !p.d.includes('NaN')), pen).toBe(true);
+      expect(paths.some((p) => p.multiply), pen).toBe(pen === 'highlighter');
+      // The first touch, before the hand moves.
+      expect(() => pageArt(withExtras([line({ pen, points: [[0.5, 0.5]] })]), 2, page, measurer), pen).not.toThrow();
+    }
+  });
+
+  it('brings colours back only in a photo that has none', () => {
+    const brush = [line({ pen: 'colour' })];
+    expect(pageArt(withExtras(brush), 2, page, measurer).reveal).toEqual([]);
+    expect(pageArt(withExtras(brush, 'mono'), 2, page, measurer).reveal).toHaveLength(1);
+  });
+
+  it('writes a line of words from one end to the other', () => {
+    const { fine } = pageArt(withExtras([line({ pen: 'words', text: 'look closer', size: 2 })]), 2, page, measurer);
+    const { runs } = fine[0];
+    expect(runs[0].x).toBeGreaterThanOrEqual(0.1 * page.w - 0.01);
+    expect(runs[runs.length - 1].x).toBeGreaterThan(0.85 * page.w);
+    expect(runs[runs.length - 1].x).toBeLessThan(0.9 * page.w);
+    expect(runs.slice(0, 4).map((r) => r.text).join('')).toBe('look');
+  });
+
+  it('hides a secret in colours that a red film turns into its own', () => {
+    const art = pageArt(withExtras([{ kind: 'secret', id: 's', text: 'Meet me', x: 0.5, y: 0.5, size: 60 }]), 2, page, measurer);
+    const red = (c: string) => parseInt(c.slice(1, 3), 16);
+    const words = art.texts.filter((t) => t.lines.join(' ').includes('Meet'));
+    expect(words).toHaveLength(1);
+    expect(red(words[0].color)).toBeLessThan(140);
+    for (const c of art.paths.map((p) => p.stroke ?? p.fill!)) expect(red(c), c).toBe(255);
+  });
+
+  it('plays the corner film from the first inner page to the last, and leaves the covers alone', () => {
+    const doc = { ...withExtras([]), flick: { on: 'moon' as const, v: 'top' as const, color: null } };
+    const film = Array.from({ length: doc.count }, (_, i) => pageArt(doc, i + 1, page, measurer).paths);
+    expect(film[0]).toEqual([]);
+    expect(film[doc.count - 1]).toEqual([]);
+    expect(new Set(film.slice(1, -1).map((p) => p.map((q) => q.d).join())).size).toBe(doc.count - 2);
+  });
+
+  it('leaves both numbers blank when there is no total', () => {
+    const doc = { ...docWith('mini-8'), front: { ...newDoc(photobook).front, show: ['copies' as const] } };
+    expect(pageArt(doc, 1, page, measurer).texts.flatMap((t) => t.lines).join('')).toMatch(/^No\.\u00a0+of$/);
+  });
+
+  it('does not start printing copies on books saved before they could be blank', () => {
+    const old = { ...newDoc(photobook), back: { ...newDoc(photobook).back, show: ['about', 'copies', 'link'] } };
+    expect(upgrade(photobook, { ...old, version: 4 } as never).back.show).toEqual(['about', 'link']);
+    expect(upgrade(photobook, { ...old, version: 4, byHand: true } as never).back.show).toContain('copies');
   });
 });

@@ -132,7 +132,7 @@ function Screen() {
 
 function Download() {
   const studio = useStudio();
-  const { empty, busy } = useStudioState((s) => ({ empty: !s.doc.photos.length && !s.doc.pages.slice(0, s.doc.count).some((p) => p.text.trim()) && !Object.values(s.doc.info).some((v) => v.trim()), busy: !!s.busy }));
+  const { empty, busy } = useStudioState((s) => ({ empty: !s.doc.photos.length && !s.doc.pages.slice(0, s.doc.count).some((p) => p.text.trim() || p.extras.length) && !Object.values(s.doc.info).some((v) => v.trim()), busy: !!s.busy }));
   return (
     <>
       <IconButton icon={FileImage} label="JPG" what="Download the sheets as pictures" disabled={empty || busy} onClick={() => void studio.download('jpg')} />

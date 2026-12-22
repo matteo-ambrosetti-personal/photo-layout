@@ -70,7 +70,7 @@ const open = async (page: Page, name: string) => {
   await view(page, 'Single page');
 };
 const pickDesign = async (page: Page, name: string) => {
-  await page.getByRole('button', { name: 'Zine design' }).click();
+  await page.getByRole('button', { name: 'Photobook design' }).click();
   await page.getByRole('radio', { name, exact: true }).check();
   await page.keyboard.press('Escape');
 };
@@ -78,7 +78,7 @@ const words = (page: Page) => page.getByRole('textbox', { name: 'Words', exact: 
 
 test.beforeEach(async ({ page }) => {
   await page.goto('./');
-  await expect(page.getByRole('heading', { name: 'Zine Maker' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Photobook Maker' })).toBeVisible();
 });
 
 test('photos fill the mini zine and print where the folds need them', async ({ page }) => {
@@ -264,11 +264,11 @@ test('several projects live side by side', async ({ page, context }) => {
   await add(page, 3);
   await open(page, 'Front');
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Roma');
-  await page.getByRole('button', { name: 'New zine' }).click();
+  await page.getByRole('button', { name: 'New book' }).click();
   await expect(page.getByRole('heading', { name: /Add your photos/ })).toBeVisible();
   await add(page, 2);
   await page.getByRole('button', { name: /^Projects/ }).click();
-  await page.getByRole('textbox', { name: 'Name of Untitled zine' }).fill('Milano');
+  await page.getByRole('textbox', { name: 'Name of Untitled book' }).fill('Milano');
   await page.getByRole('button', { name: 'Open Roma' }).click();
   await expect(page.getByText('3 photos', { exact: true })).toBeVisible();
   // A second tab opens the other one, and each stays on its own after a reload.
@@ -293,11 +293,11 @@ test('several projects live side by side', async ({ page, context }) => {
 test('a copy of a project keeps its photos when the first one is deleted', async ({ page }) => {
   await add(page, 2);
   await page.getByRole('button', { name: /^Projects/ }).click();
-  await page.getByRole('button', { name: 'Copy Untitled zine' }).click();
-  await expect(page.getByRole('button', { name: 'Open Untitled zine copy' })).toBeVisible();
-  await page.getByRole('button', { name: 'Delete Untitled zine', exact: true }).click();
+  await page.getByRole('button', { name: 'Copy Untitled book' }).click();
+  await expect(page.getByRole('button', { name: 'Open Untitled book copy' })).toBeVisible();
+  await page.getByRole('button', { name: 'Delete Untitled book', exact: true }).click();
   await page.getByRole('button', { name: 'Delete for good' }).click();
-  await page.getByRole('button', { name: 'Open Untitled zine copy' }).click();
+  await page.getByRole('button', { name: 'Open Untitled book copy' }).click();
   await page.reload();
   await expect(page.getByText('2 photos')).toBeVisible();
   await download(page, 'Download PDF');
@@ -364,4 +364,76 @@ test('pages can be dragged into another order', async ({ page }) => {
   await page.locator('.move-page', { hasText: 'Page 3' }).dragTo(page.getByRole('button', { name: 'Page 2', exact: true }));
   await view(page, 'Single page');
   expect(await srcs()).toEqual([a, b, c, d, ...rest]);
+});
+
+const stage = (page: Page) => page.locator('svg.page-stage');
+async function draw(page: Page, points: [number, number][]) {
+  const b = (await stage(page).boundingBox())!;
+  const at = points.map(([x, y]) => [b.x + x * b.width, b.y + y * b.height] as const);
+  await page.mouse.move(...at[0]);
+  await page.mouse.down();
+  for (const p of at.slice(1)) await page.mouse.move(...p, { steps: 8 });
+  await page.mouse.up();
+}
+
+test('pens draw on a page, print, and can be rubbed out', async ({ page }) => {
+  await page.goto('/');
+  await add(page, 8);
+  await open(page, 'Page 2');
+  await page.getByRole('button', { name: 'Pens', exact: true }).click();
+  await page.getByRole('radio', { name: 'Marker', exact: true }).check();
+  await page.getByRole('button', { name: 'Pen colour: Neon green' }).click();
+  await draw(page, [[0.2, 0.5], [0.8, 0.5]]);
+  const line = stage(page).locator('path[stroke="#4dff6a"]');
+  await expect(line).toHaveCount(1);
+  if (hasPoppler) {
+    // Page 2 is the last of the top row, upside down.
+    expect(near(sampler(await download(page, 'Download PDF'), 1)(7 / 8, 1 / 4), rgb('#4dff6a'))).toBe(true);
+  }
+  await page.getByRole('button', { name: 'Eraser', exact: true }).click();
+  await draw(page, [[0.5, 0.4], [0.5, 0.6]]);
+  await expect(line).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(line).toHaveCount(1);
+});
+
+test('the colour brush leaves colour only where it went', async ({ page }) => {
+  test.skip(!hasPoppler, 'needs poppler');
+  await page.goto('/');
+  await add(page, 8);
+  await open(page, 'Page 2');
+  await page.getByRole('button', { name: 'Bring back colour', exact: true }).click();
+  await draw(page, [[0.2, 0.5], [0.8, 0.5]]);
+  await expect(page.getByRole('radio', { name: 'Black and white', exact: true })).toBeChecked();
+  const at = sampler(await download(page, 'Download PDF'), 1);
+  expect(near(at(7 / 8, 1 / 4), rgb(COLOURS[1]))).toBe(true);
+  const grey = at(7 / 8, 0.1);
+  expect(Math.max(...grey) - Math.min(...grey)).toBeLessThan(6);
+});
+
+test('tiny words are placed with a click and stay sharp in the PDF', async ({ page }) => {
+  await page.goto('/');
+  await add(page, 8);
+  await open(page, 'Page 3');
+  await page.getByRole('button', { name: 'Tiny words', exact: true }).click();
+  await stage(page).click({ position: { x: 90, y: 90 } });
+  await page.getByRole('textbox', { name: 'Tiny words', exact: true }).fill('found me');
+  await expect(stage(page).getByText('found me')).toHaveCount(1);
+  await page.getByRole('textbox', { name: 'Tiny words', exact: true }).blur();
+  await expect(page.getByRole('button', { name: 'Download PDF', exact: true })).toBeEnabled();
+  const pdf = await download(page, 'Download PDF');
+  if (!hasPoppler) return;
+  const list = execFileSync('pdfimages', ['-list', pdf]).toString();
+  expect(list).toMatch(/stencil.*\s2400\s+2400\s/);
+});
+
+test('the music lettering is used on the front and in the file', async ({ page }) => {
+  await page.goto('/');
+  await add(page, 8);
+  await open(page, 'Front');
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Loud');
+  await page.getByRole('button', { name: /^Lettering/ }).click();
+  await page.getByRole('radio', { name: 'Metal', exact: true }).click();
+  await expect(stage(page).locator('text', { hasText: 'Loud' })).toHaveAttribute('font-family', /Music Metal/);
+  expect(await page.evaluate(() => [...document.fonts].filter((f) => f.family.includes('Music') && f.status === 'loaded').length)).toBe(8);
 });
