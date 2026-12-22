@@ -45,6 +45,7 @@ function Folding({ doc }: { doc: BookDoc }) {
   const [at, setAt] = useState({ step: 0, t: 0 });
   const [playing, setPlaying] = useState(false);
   const [state, setState] = useState<'loading' | 'ready' | 'none'>('loading');
+  const [pages, setPages] = useState<{ turned: number; of: number } | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<FoldStage | null>(null);
 
@@ -55,8 +56,8 @@ function Folding({ doc }: { doc: BookDoc }) {
     const even = design.sheets(sheet, shown.count);
     // Hands follow the paper: the folds end up where the thickness puts them, whatever has been printed.
     const creases = creasesOf(design, shown.count, sheet, even, shown.paperMm)?.at ?? null;
-    return { plan: design.folding!(shown.count), sheet, creases, made: creases ? [placeOnCreases(sheet, even[0], creases)] : even, mm: shown.paperMm, sort: shown.paperSort };
-  }, [kind, shown]);
+    return { plan: design.folding!(shown.count), sheet, creases, made: creases ? [placeOnCreases(sheet, even[0], creases)] : even, mm: shown.paperMm, gsm: shown.paperGsm * Number(thicker), sort: shown.paperSort };
+  }, [kind, shown, thicker]);
   const { steps } = model.plan;
 
   useEffect(() => {
@@ -64,7 +65,7 @@ function Folding({ doc }: { doc: BookDoc }) {
     void import('../fold3d')
       .then(({ FoldStage: Stage }) => {
         if (gone) return;
-        stage.current = new Stage(canvas.current!);
+        stage.current = new Stage(canvas.current!, setPages);
         setState('ready');
       })
       .catch(() => !gone && setState('none'));
@@ -124,8 +125,11 @@ function Folding({ doc }: { doc: BookDoc }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select, dialog, .segments')) return;
-      if (e.key === 'ArrowRight') on();
-      if (e.key === 'ArrowLeft') back();
+      const way = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (!way) return;
+      if (pages && (way > 0 || pages.turned > 0)) stage.current?.leafOver(way > 0);
+      else if (way > 0) on();
+      else back();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -134,7 +138,13 @@ function Folding({ doc }: { doc: BookDoc }) {
   return (
     <section className="stage-view is-fold" aria-label="Folding">
       <div className="fold-stage">
-        <canvas ref={canvas} role="img" aria-label={`Model of the paper. ${steps[at.step].text}`} data-place={(at.step + at.t).toFixed(2)} />
+        <canvas ref={canvas} role="img" aria-label={`Model of the paper. ${steps[at.step].text}`} data-place={(at.step + at.t).toFixed(2)} data-turned={pages?.turned} />
+        {pages && (
+          <div className="fold-turn">
+            <IconButton icon={ChevronLeft} label="Turn back" what="Or drag a page, tap it, or use the arrow keys" disabled={pages.turned === 0} onClick={() => stage.current?.leafOver(false)} />
+            <IconButton icon={ChevronRight} label="Turn the page" what="Or drag a page, tap it, or use the arrow keys" disabled={pages.turned === pages.of} onClick={() => stage.current?.leafOver(true)} />
+          </div>
+        )}
         {state === 'none' && <p className="fold-off">This browser cannot draw in 3D. The steps below still hold.</p>}
         <div className="fold-look">
           <Segments<Thicker>

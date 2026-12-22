@@ -11,7 +11,7 @@ const model = (id: string, mm = 0.1) => {
   const count = d.pages.start;
   const made = d.sheets(sheet, count);
   const c = creasesOf(d, count, sheet, made, mm);
-  const f = new Folding(d.folding!(count), sheet, made.length, mm, 'plain', c?.at ?? null);
+  const f = new Folding(d.folding!(count), sheet, made.length, mm, c?.at ?? null);
   /** A page's panel, and which side of it the page is on. */
   const pageAt = (n: number): { p: Panel; side: 1 | -1; turned: boolean } => {
     for (const p of f.panels()) {

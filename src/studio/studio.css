@@ -2263,6 +2263,23 @@ main:has(> .is-single) {
   cursor: grabbing;
 }
 
+/* One button at each side of the open book. */
+.fold-turn > * {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  background: var(--raise);
+  border-radius: 999px;
+}
+
+.fold-turn > :first-child {
+  left: 0.8rem;
+}
+
+.fold-turn > :last-child {
+  right: 4.2rem;
+}
+
 .fold-off {
   position: absolute;
   inset: 40% 10% auto;

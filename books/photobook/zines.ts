@@ -173,6 +173,7 @@ const snake: Design = {
   folding: () => {
     const path = SNAKE;
     return {
+      glued: true,
       cols: 4,
       rows: 4,
       steps: [
@@ -344,6 +345,7 @@ const zigzag10: Design = {
   folding: () => {
     const path: [number, number][] = [[0, 0], [0, 1], [0, 2], [0, 3], [1, 3], [1, 2], [1, 1], [1, 0]];
     return {
+      glued: true,
       cols: 4,
       rows: 2,
       steps: [

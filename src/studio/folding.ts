@@ -28,7 +28,7 @@ export type Move =
   | { kind: 'cut' }
   | { kind: 'staple' }
   | { kind: 'trim'; top?: boolean; open?: boolean }
-  /** Nobody holds it: the folds spring back a little. */
+  /** Nobody holds it any more: from here on the pages move by themselves (pages.ts). */
   | { kind: 'rest' };
 
 export interface FoldStep {
@@ -38,6 +38,8 @@ export interface FoldStep {
 }
 
 export interface FoldPlan {
+  /** Pages that are folded double are glued shut. */
+  glued?: boolean;
   cols: number;
   rows: number;
   steps: FoldStep[];
@@ -127,14 +129,19 @@ export function placeOnCreases(sheet: Size, made: PrintSheet, at: Creases): Prin
 interface Stuff {
   /** How far it can be bent or pulled before it keeps the shape: typical values for paper. */
   yields: number;
+  /** How hard it is to stretch, in Pa, between the values along and across the grain: typical values too. */
+  stiff: number;
 }
-const STUFF: Record<BookDoc['paperSort'], Stuff> = { plain: { yields: 0.009 }, photo: { yields: 0.007 }, art: { yields: 0.012 } };
+export const STUFF: Record<BookDoc['paperSort'], Stuff> = { plain: { yields: 0.009, stiff: 3.5e9 }, photo: { yields: 0.007, stiff: 4.5e9 }, art: { yields: 0.012, stiff: 2e9 } };
+
+/** What even the sharpest crease opens, in radians: a rough figure from handling paper, not a measurement. */
+const LETS_GO = 0.4;
 
 /**
  * How far a fold opens again when it is let go. The bend that stays is what is left after the elastic part has sprung
  * back: 3·(yield strain)/thickness of curvature, over the length of the arc.
  */
-export const springBack = (layers: number, sort: BookDoc['paperSort']): number => Math.min(1.2, ((3 * Math.PI) / 2) * (layers + 1) * STUFF[sort].yields);
+export const springBack = (layers: number, sort: BookDoc['paperSort']): number => Math.min(1.2, LETS_GO + ((3 * Math.PI) / 2) * (layers + 1) * STUFF[sort].yields);
 
 export type P3 = [number, number, number];
 
@@ -218,10 +225,10 @@ export class Loop {
     return { out, x, w };
   }
 
-  /** `push` closes the strips into a cross, `wrap` turns the leaves of the cross together. `open` leaves them apart by an angle. */
-  set(push: number, wrap: number, open = 0): void {
+  /** `push` closes the strips into a cross, `wrap` turns the leaves of the cross together. */
+  set(push: number, wrap: number): void {
     const q = Math.PI / 2;
-    const leaf = [1, 2, 3].map((i) => i * (q * (1 - wrap) + open * wrap));
+    const leaf = [1, 2, 3].map((i) => i * q * (1 - wrap));
     const lean = q * push;
     const dir =
       wrap > 0 || push >= 1
@@ -291,7 +298,7 @@ export class Folding {
   private now: { bend: Bend; angle: number }[] = [];
   private looping = false;
 
-  constructor(readonly plan: FoldPlan, readonly sheet: Size, readonly sheets: number, readonly mm: number, readonly sort: BookDoc['paperSort'], creases: Creases | null) {
+  constructor(readonly plan: FoldPlan, readonly sheet: Size, readonly sheets: number, readonly mm: number, creases: Creases | null) {
     this.creases = creases ?? evenly(sheet, plan.cols, plan.rows);
     this.moves = plan.steps.flatMap((s, step) => s.moves.map((move) => ({ move, step })));
     if (this.moves.some((m) => m.move.kind === 'push')) this.loop = new Loop({ back: this.creases[0], front: this.creases[1] }, mm);
@@ -340,28 +347,21 @@ export class Folding {
   to({ step, t }: Where): void {
     this.now = [];
     this.looping = false;
-    let [push, wrap, open] = [0, 0, 0];
+    let [push, wrap] = [0, 0];
     const mine = this.moves.filter((m) => m.step === step).length || 1;
     let k = 0;
-    const resting = this.moves.find((m) => m.move.kind === 'rest' && m.step <= step);
-    const rest = resting ? (resting.step < step ? 1 : smooth(t)) : 0;
     for (const m of this.moves) {
       const part = m.step < step ? 1 : m.step > step ? 0 : smooth(t * mine - k++);
       const { move } = m;
       if (move.kind === 'fold') {
         const b = this.bends.get(move)!;
-        // A long fold that holds the pages at their head does not open while the book is shut.
-        // Nor do folds that others have closed in.
-        const held = move.axis === 'y' || this.moves.slice(this.moves.indexOf(m) + 1).some(({ move: x }) => x.kind === 'fold' && this.panels().some((p) => move.moves(p) && x.bends(p)));
-        const spring = held ? 0 : springBack(b.layers, this.sort);
-        if (part > 0) this.now.push({ bend: b, angle: Math.max(1e-6, part * Math.PI - rest * spring) });
+        if (part > 0) this.now.push({ bend: b, angle: Math.max(1e-6, part * Math.PI) });
       } else if (move.kind === 'push') push = part;
       else if (move.kind === 'wrap') wrap = part;
     }
-    open = rest * springBack(0, this.sort);
     if (this.loop && push > 0) {
       this.looping = true;
-      this.loop.set(push, wrap, open);
+      this.loop.set(push, wrap);
     }
   }
 

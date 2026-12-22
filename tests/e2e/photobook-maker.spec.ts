@@ -560,6 +560,24 @@ test('folds the zine step by step on a model with its pictures', async ({ page }
     }, png);
   };
   await expect.poll(red, { timeout: 30_000 }).toBeGreaterThan(90);
+  // A small window: without a graphics card every picture takes its time.
+  await page.setViewportSize({ width: 760, height: 520 });
+  // Its pages turn: with a button, a key, or by dragging one over.
+  await page.getByRole('button', { name: 'Turn the page' }).click();
+  await expect(model).toHaveAttribute('data-turned', '1', { timeout: 20_000 });
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('ArrowRight');
+  await expect(model).toHaveAttribute('data-turned', '2', { timeout: 20_000 });
+  await expect(model).toHaveAttribute('data-still', 'true', { timeout: 60_000 });
+  const box = (await model.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x - box.height * 0.25, y);
+  await page.mouse.down();
+  for (const k of [-0.1, 0.1, 0.25, 0.4]) await page.mouse.move(x + box.height * k, y, { steps: 4 });
+  await expect(model).toHaveAttribute('data-turned', '1', { timeout: 20_000 });
+  await page.mouse.up();
+  await expect(model).toHaveAttribute('data-still', 'true', { timeout: 60_000 });
+  await expect(model).toHaveAttribute('data-turned', '1');
   // A press on what can go wrong deals with it.
   await page.getByRole('button', { name: /^The folds are not at equal distances/ }).click();
   await expect(page.getByRole('button', { name: /Fold along the printed lines/ })).toBeVisible();
