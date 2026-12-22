@@ -104,6 +104,45 @@ Safari and Firefox can open the app and import low-res copies, but they cannot k
 - **Backups**: the dashboard's download button saves a `.album` file (layout, mapping, proxies). Import it on another Mac and relink the SSD folder once.
 - **Storage**: the app asks the browser for persistent storage so proxies are not evicted. Clearing site data for the website deletes the albums, so keep `.album` backups of important projects.
 
+## Photobook Maker and other book makers
+
+`books/photobook/` is a second, much smaller app from the same code: a page for small books: zines, booklets, fold-outs and bound books. It is served at `/lab/photobook/` on the website, apart from Album Studio.
+
+It is built in two parts, so the next kind of book needs little new code:
+
+- **The shared part, `src/studio/`**: adding and storing photos, putting them on pages, page layouts (Album Studio's templates, `layouts.ts`), words, the front and back's title blocks (`coverArt.ts`), automatic numbers, undo, autosave, the pages, single page, sheet, folding and book views, the correction for the paper's thickness, the fold guide, and the PDF, JPG and practice sheet. It knows nothing about zines. It uses Album Studio's decoders, print renderer and PDF writer.
+- **The book part, `books/<name>/`**: `kind.ts` lists the designs, group by group. Each design (`Design` in `src/studio/types.ts`) says how many pages it has, how big they are, where each page goes on the printed sheet, where to cut and fold, and the folding steps. `src/studio/designs.ts` has helpers for writing them.
+
+The photobook maker's designs are in `zines.ts`, `booklets.ts`, `foldouts.ts` and `books.ts`. A design's `group` is the heading it is listed under. Books held along the side say how much the binding hides (`gutterMm`), and their pictures move clear of it.
+
+To add a kind of book, copy `books/photobook/`, write its `kind.ts`, change `book.json`, the icon and the title in `index.html`, and add `dev:<name>` and `build:<name>` scripts beside the photobook ones. Test each design's page order the way `tests/unit/zine-maker.test.ts` does, by folding the sheet in code and reading the pages.
+
+**Words in the PDF** (`src/studio/ink.ts`): photos are printed at up to 300 dots per inch, words separately as one-bit stencils at 600 to 2400, so even 2 pt letters keep their shape. The JPG export mixes both, at 600 dots per inch when a page has tiny words.
+
+**Special tools** (`src/studio/extras.ts`): pens (`src/studio/pens.ts`), each with its own transparency, a brush that brings colour back to a black and white photo, lines made of words, tiny words, words hidden for a red film, and flick-book films (`src/studio/films.ts`), one for the right pages and one for the left, worked out frame by frame from the film's `seed`. Some pens move the photos themselves (broken glass, glitch, melt, water drops): they are `PieceArt`, a shape to cut and how the photos move under it. Pens that change (`VARIES`) roll dice from the line's `seed`. All are worked out in millimetres on the page, so the screen and the print draw the same thing.
+
+**Music fonts** (`scripts/music-fonts/`): Pop, Jazz, Blues, Indie, Rock, Metal, Disco and Techno were drawn for this app. Each follows a rule taken from its music, explained at the top of `make_fonts.py`: Metal is iron filings around a magnet, Jazz never plays the same letter twice in a row. The script builds them from shared centre lines (`skeletons.py`) and writes `src/studio/music-fonts/`. Run it again after changing a letter; the app only needs the finished files.
+
+**Paper thickness** (`src/studio/thickness.ts`): the thickness comes from the paper's weight in g/m² and its kind (`MM_PER_GSM`), or can be typed in. a fold that goes round `n` layers of paper `t` mm thick takes `a = π/4 · (n + 1) · t` from each page beside it, so the outer pages of a stapled book end up shorter and the inner ones stick out. A design says how many layers each fold wraps (`folds`), and the printed pages move away from the spine by `a − A/2`, where `A` is the cover's `a`: every picture then sits at the same distance from the spine, centred on the trimmed cover. Zines that are not trimmed centre each picture on its own page instead. A photo across two pages printed on different sheets moves by `a`, so its halves meet. This is the geometry of a tight, round fold; creases pressed by hand differ a little, and the small shifts from the head and side folds of the minibook are left out.
+
+In a zine folded from one strip, moving the pictures is not enough: with equal panels the cover is too short to go round the inner pages. `creasesOf` (`src/studio/folding.ts`) places the folds so that every page shows the same width in the shut book. The panels, their pictures and the fold lines are printed there.
+
+**Folding model** (`src/studio/folding.ts`, `fold3d.ts`, `ui/FoldView.tsx`): paper bends and does not stretch. Every point of the sheet is followed through each fold along an arc as long as the paper in it, one layer round the other. The mini zine's cross is solved as two strips joined at both ends. A design describes its movements in `folding` (cut, fold, push, wrap, staple, trim); three.js, loaded only for this view, draws the result with the printed sheets on it.
+
+Once the book is finished its pages turn by themselves (`pages.ts`). Each leaf is a strip that cannot stretch, with the stiffness its thickness gives it, its own weight, drag and a cushion of air, folds that spring back and give way when they are opened far, and contact with its neighbours and the table. The stiffness is solved implicitly, so thin paper and heavy card use the same step (1/960 s). The spine is held where the piles on both sides put it, and only one leaf is turned at a time. `reading.ts` ties every point of the folded sheet to those leaves. Fibres that rub on each other damp the swinging, in the page and most of all in its folds. The ×3 and ×8 views draw thicker paper that moves like the real one. How far folds spring back, and how stiff paper is, are typical values, not measurements.
+
+`risks.ts` lists what can still go wrong for a design on its paper. The printer test sheet measures how far the back lands from the front, and `backShift` moves the back in the print.
+
+**Work in a file** (`src/studio/projectFile.ts`): a `.photobook` file is a zip with the book as JSON, the original photos and their small copies.
+
+Photos are copied into the browser's storage, so printing never asks for the originals again. Each book maker keeps any number of projects. The address names the open one (`#project=…`), so every tab can have its own. Photos that no project uses are cleared out when the page opens and no other tab is at work.
+
+```
+npm run dev:photobook     # http://localhost:5174
+npm run build:photobook   # into dist-books/photobook
+BOOK=photobook scripts/publish-site.sh   # build and copy into the website repository
+```
+
 ## Hosting
 
 The build in `dist/` is a static site that works from any folder over HTTPS (HTTPS is required for folder access and the offline app).

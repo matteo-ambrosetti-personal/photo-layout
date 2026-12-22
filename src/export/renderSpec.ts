@@ -21,6 +21,8 @@ export interface RenderSpec {
     rotation: Rotation;
     flipH: boolean;
     filter: string;
+    /** One ink on white instead of the photo's colours: black, or any other (0 to 255 each). */
+    ink?: [number, number, number];
   }[];
   /** Photo borders, drawn inside the box after the photos. */
   borders: { box: Box; widthPx: number; color: string }[];
@@ -38,8 +40,31 @@ export interface RenderSpec {
     align: 'left' | 'center' | 'right';
     lines: string[];
   }[];
+  /** Where photos printed in one ink show their own colours. */
+  reveal?: PathOp[];
+  /** Parts of the finished photos drawn again: cut to a shape, with the photos moved under it. */
+  moved?: { d: string; scale: number; move: [number, number, number, number, number, number]; opacity?: number }[];
+  /** Free lines and shapes, drawn before the text. */
+  paths?: PathOp[];
+  /** Short pieces of text, each from its own starting point and at its own angle (radians). */
+  runs?: { text: string; x: number; y: number; angle: number; font: string; color: string }[];
   /** Output pieces cut from the canvas (one, or two when a spread is split into pages). */
   pieces: { suffix: string; box: Box; trim: Box }[];
+}
+
+/** An SVG path in its own units; `scale` turns them into pixels. */
+export interface PathOp {
+  d: string;
+  scale: number;
+  fill: string | null;
+  stroke: string | null;
+  widthMm: number;
+  cap: 'butt' | 'round';
+  dash?: number[];
+  blend?: 'multiply' | 'difference';
+  opacity?: number;
+  /** Drawn on top of this one, before `opacity` makes them see-through together. */
+  over?: Omit<PathOp, 'scale'>[];
 }
 
 export type ShapeOp = ({ kind: 'line'; x1: number; y1: number; x2: number; y2: number } | { kind: 'box'; box: Box; fill: string | null }) & {

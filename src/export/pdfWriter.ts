@@ -56,6 +56,10 @@ export interface PdfMask {
   widthPx: number;
   heightPx: number;
   place: Box;
+  /** Instead of `place`: where the unit square goes, as a PDF matrix, for masks that are turned. */
+  matrix?: number[];
+  /** Red, green and blue from 0 to 1. Black without it. Only for RGB files. */
+  colour?: [number, number, number];
 }
 
 export interface ComposedPage {
@@ -78,6 +82,8 @@ export interface PdfOptions {
   deflate?: (data: Uint8Array) => Uint8Array;
   /** Ask PDF viewers to print at actual size, never "fit to page" (printed sheets must not shrink). */
   actualSize?: boolean;
+  /** The app named in the file's properties. */
+  creator?: string;
 }
 
 const enc = new TextEncoder();
@@ -89,6 +95,8 @@ export class PdfWriter {
   private pages: number[] = [];
   private next = 4; // 1 catalog, 2 pages, 3 output / colour profile
   private opts: PdfOptions;
+  /** Masks already in the file, by their bits: a letter that comes back is stored once. */
+  private stored = new Map<Uint8Array, number>();
 
   constructor(
     private sink: (chunk: Uint8Array) => Promise<void>,
@@ -168,11 +176,16 @@ export class PdfWriter {
     }
     for (let i = 0; i < (p.masks?.length ?? 0); i++) {
       const m = p.masks![i];
-      const data = this.opts.deflate ? this.opts.deflate(m.bits) : m.bits;
-      const id = this.next++;
-      await this.obj(id, `<< /Type /XObject /Subtype /Image /Width ${m.widthPx} /Height ${m.heightPx} /ImageMask true /BitsPerComponent 1 /Decode [1 0]${this.opts.deflate ? ' /Filter /FlateDecode' : ''} /Length ${data.length} >>`, data);
+      let id = this.stored.get(m.bits);
+      if (id === undefined) {
+        const data = this.opts.deflate ? this.opts.deflate(m.bits) : m.bits;
+        id = this.next++;
+        this.stored.set(m.bits, id);
+        await this.obj(id, `<< /Type /XObject /Subtype /Image /Width ${m.widthPx} /Height ${m.heightPx} /ImageMask true /BitsPerComponent 1 /Decode [1 0]${this.opts.deflate ? ' /Filter /FlateDecode' : ''} /Length ${data.length} >>`, data);
+      }
       xobjects.push(`/Mk${i} ${id} 0 R`);
-      ops += `q 0 g ${n2(m.place.w)} 0 0 ${n2(m.place.h)} ${n2(m.place.x)} ${n2(m.place.y)} cm /Mk${i} Do Q\n`;
+      const cm = m.matrix ? m.matrix.map((v) => (Math.round(v * 1e5) / 1e5).toFixed(5)).join(' ') : `${n2(m.place.w)} 0 0 ${n2(m.place.h)} ${n2(m.place.x)} ${n2(m.place.y)}`;
+      ops += `q ${m.colour ? `/Cs0 cs ${m.colour.map((v) => v.toFixed(4)).join(' ')} scn` : '0 g'} ${cm} cm /Mk${i} Do Q\n`;
     }
     if (p.lines.length || p.circles?.length) {
       ops += `q ${this.lineColour} 1 J\n`;
@@ -192,7 +205,7 @@ export class PdfWriter {
     const bytes = enc.encode(ops);
     await this.obj(content, `<< /Length ${bytes.length} >>`, bytes);
     const t = p.trim ?? { x: 0, y: 0, w: p.mediaW, h: p.mediaH };
-    await this.obj(page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n2(p.mediaW)} ${n2(p.mediaH)}] /BleedBox [0 0 ${n2(p.mediaW)} ${n2(p.mediaH)}] /TrimBox [${n2(t.x)} ${n2(t.y)} ${n2(t.x + t.w)} ${n2(t.y + t.h)}] /Resources << /XObject << ${xobjects.join(' ')} >> >> /Contents ${content} 0 R >>`);
+    await this.obj(page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n2(p.mediaW)} ${n2(p.mediaH)}] /BleedBox [0 0 ${n2(p.mediaW)} ${n2(p.mediaH)}] /TrimBox [${n2(t.x)} ${n2(t.y)} ${n2(t.x + t.w)} ${n2(t.y + t.h)}] /Resources << /XObject << ${xobjects.join(' ')} >>${p.masks?.some((m) => m.colour) ? ' /ColorSpace << /Cs0 [/ICCBased 3 0 R] >>' : ''} >> /Contents ${content} 0 R >>`);
     this.pages.push(page);
   }
 
@@ -222,7 +235,7 @@ export class PdfWriter {
     if (this.opts.actualSize) catalogExtra += ' /ViewerPreferences << /PrintScaling /None >>';
     await this.obj(1, `<< /Type /Catalog /Pages 2 0 R${catalogExtra} >>`);
     const info = this.next++;
-    await this.obj(info, `<< /Title ${pdfText(title)} /Creator (Album Studio) /Producer (Album Studio) /CreationDate (${stamp}) /ModDate (${stamp}) /Trapped /False${infoExtra} >>`);
+    await this.obj(info, `<< /Title ${pdfText(title)} /Creator ${pdfLiteral(this.opts.creator ?? 'Album Studio')} /Producer ${pdfLiteral(this.opts.creator ?? 'Album Studio')} /CreationDate (${stamp}) /ModDate (${stamp}) /Trapped /False${infoExtra} >>`);
     const xref = this.pos;
     let table = `xref\n0 ${this.next}\n0000000000 65535 f \n`;
     for (let i = 1; i < this.next; i++) table += `${String(this.offsets[i] ?? 0).padStart(10, '0')} 00000 n \n`;
